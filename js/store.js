@@ -91,6 +91,7 @@ const Store = (() => {
       businesses: [],
       users: [],
       businessData: {},
+      licencias: [],
       auditLog: [],
       security: { loginAttempts: {} },
     };
@@ -183,6 +184,7 @@ const Store = (() => {
     next.businesses = Array.isArray(next.businesses) ? next.businesses : [];
     next.users = Array.isArray(next.users) ? next.users : [];
     next.auditLog = Array.isArray(next.auditLog) ? next.auditLog : [];
+    next.licencias = Array.isArray(next.licencias) ? next.licencias : [];
     next.businessData = next.businessData && typeof next.businessData === 'object' ? next.businessData : {};
     next.security = next.security && typeof next.security === 'object' ? next.security : { loginAttempts: {} };
     next.security.loginAttempts = next.security.loginAttempts || {};

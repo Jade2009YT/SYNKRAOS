@@ -125,12 +125,13 @@ index.html          Esqueleto: splash, acceso y contenedor de la app
 manifest.json       Metadatos de la PWA
 sw.js               Service worker (funcionamiento sin conexión)
 css/style.css       Sistema de diseño: tokens, primitivas y componentes
-js/core.js          Utilidades: DOM, formato, toasts, modales, formularios
+js/core.js          Utilidades: DOM, formato, toasts, modales, formularios, firma
+js/license.js       Licencias firmadas (ECDSA P-256)
 js/store.js         Modelo de datos, persistencia y migraciones
 js/auth.js          Acceso, verificación de credenciales y primer inicio
 js/views.js         Registro de vistas: cada pantalla y su HTML
 js/app.js           Arranque, navegación y manejadores de acciones
-assets/             Iconos
+assets/             Iconos y tipografías de marca
 ```
 
 ### Dos decisiones que conviene conocer
@@ -187,6 +188,10 @@ porque `localStorage` ronda los 5 MB por dominio y base64 infla un 33 %.
 - La sesión guarda solo identificadores y caduca a las 12 horas.
 - Los intentos de acceso fallidos se persisten: 5 fallos bloquean el email 10 minutos.
 - Todo el texto se escapa al pintarlo.
+- Los fichajes llevan **firma manuscrita** como prueba de presencia, guardada
+  como vector (unos cientos de bytes) en lugar de imagen (18 KB).
+- El acceso de cada negocio requiere una **licencia firmada** por Synkra. El
+  detalle operativo está en [DISTRIBUCION.md](DISTRIBUCION.md).
 
 > **Aviso importante.** Una aplicación que corre entera en el navegador **no es
 > un control de acceso real**: cualquiera con acceso al dispositivo y a las

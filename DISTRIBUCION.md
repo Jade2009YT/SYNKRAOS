@@ -91,7 +91,61 @@ barras, arranque automático, reinicio programado). Busca en Play Store
 
 ---
 
-## 4. Puesta en marcha de un negocio
+## 4. Licencias
+
+El acceso de cada negocio se controla con un archivo de licencia firmado.
+
+### Cómo funciona
+
+La app corre entera en el navegador, así que **los archivos siempre se pueden
+copiar**: eso no tiene solución técnica. Lo que sí se evita es que alguien se
+fabrique una licencia o se amplíe la caducidad.
+
+Synkra tiene una **pareja de claves**. La privada se queda en vuestro equipo y
+firma las licencias; la pública viaja dentro de la app y solo sirve para
+comprobarlas. Una licencia con la fecha retocada, o copiada a otro negocio,
+deja de validar en cuanto se toca un solo carácter.
+
+### Preparación (una sola vez)
+
+1. Entra como administrador de Synkra → **Licencias**.
+2. **Generar clave de firma**. Se descarga `synkra_clave_firma_PRIVADA.json`.
+3. Guarda ese archivo en lugar seguro y **haz una copia**. Si lo pierdes no
+   podrás emitir ni renovar licencias, y habrá que reinstalar la clave pública
+   en todos los dispositivos.
+4. Para que Santiago también pueda emitir: pásale el archivo por un canal
+   seguro y que use **Importar clave existente**.
+
+> Cualquiera con la clave privada puede emitir licencias de SynkraOS. No la
+> envíes por email ni por WhatsApp.
+
+### Emitir una licencia
+
+1. **Licencias → Emitir licencia**.
+2. Elige negocio, plan, número de dispositivos y días de vigencia
+   (**0 = perpetua**).
+3. Se descarga `licencia_CODIGO.json`.
+
+### Instalar en el dispositivo del cliente
+
+1. Copia el JSON a la tablet (cable, USB o correo).
+2. Abre la app e intenta entrar: aparecerá la pantalla de licencia.
+3. **Instalar licencia** y selecciona el archivo.
+
+Se guarda en el dispositivo, así que **el proceso se hace una vez por
+dispositivo**. Si el cliente tiene tablet, dos móviles y una tele, son cuatro
+instalaciones del mismo archivo.
+
+### Renovaciones
+
+Cuando quedan **15 días o menos**, el cliente ve un aviso al entrar. Desde
+**Licencias → Renovar** emites una nueva y se la instalas igual que la primera.
+La caducada deja de dar acceso, pero **los datos del negocio no se tocan**:
+al instalar la nueva vuelve todo tal y como estaba.
+
+---
+
+## 5. Puesta en marcha de un negocio
 
 1. Entra como **Synkra Admin**.
 2. **Negocios → Crear negocio**: rellena los datos y elige el sector.
@@ -104,7 +158,7 @@ barras, arranque automático, reinicio programado). Busca en Play Store
 
 ---
 
-## 5. Copias de seguridad
+## 6. Copias de seguridad
 
 Los datos viven **solo en el dispositivo**. Si se borran los datos del navegador,
 se desinstala la app o se restablece la tablet, se pierden.
@@ -117,7 +171,7 @@ datos actuales del dispositivo, así que pide confirmación antes.
 
 ---
 
-## 6. Publicar una versión nueva
+## 7. Publicar una versión nueva
 
 1. Sube los archivos modificados al hosting.
 2. Sube el número de `VERSION` en `sw.js` (por ejemplo `synkraos-v2.0.1`).
@@ -131,7 +185,7 @@ automáticas cuando cambia el esquema.
 
 ---
 
-## 7. Problemas frecuentes
+## 8. Problemas frecuentes
 
 **No aparece "Añadir a pantalla principal"**
 Comprueba que estás en HTTPS y que `manifest.json` carga (mira la pestaña Red de

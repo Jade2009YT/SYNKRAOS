@@ -72,13 +72,32 @@
     $('#brand-name').textContent = Store.business ? Store.business.name : 'SynkraOS';
 
     buildNavigation();
+    updateSupportFab();
     const views = Views.available();
     navigate(views.length ? views[0].id : 'ajustes');
   }
 
+  /**
+   * Botón flotante "Habla con Synkra". Solo lo ve el administrador del
+   * negocio, y muestra cuántas respuestas hay sin leer.
+   */
+  function updateSupportFab() {
+    const fab = $('#support-fab');
+    const badge = $('#support-badge');
+    if (!fab) return;
+
+    const visible = Store.isBusinessAdmin() && Store.hasModule('chat');
+    fab.hidden = !visible;
+    if (!visible) return;
+
+    const sinLeer = Store.bucket().chatMessages.filter((m) => m.fromUserId === 'synkra' && !m.leido).length;
+    badge.hidden = sinLeer === 0;
+    badge.textContent = sinLeer > 9 ? '9+' : String(sinLeer);
+  }
+
   /* --------------------------------------------------------- NAVEGACIÓN --- */
 
-  const MOBILE_NAV_SLOTS = 4;
+  const MOBILE_NAV_SLOTS = 5;
 
   function buildNavigation() {
     const views = Views.available();
@@ -133,6 +152,7 @@
     if (moreTab) moreTab.classList.toggle('is-active', !inBottomBar);
 
     attachViewHandlers(viewId);
+    updateSupportFab();
   }
 
   const refresh = () => navigate(currentView);
@@ -242,7 +262,7 @@
     /* — Navegación — */
     S.action('nav:go', ({ view }) => navigate(view));
     S.action('nav:more', showMoreMenu);
-    for (const shortcut of ['inicio', 'agenda', 'pos', 'ventas', 'inventario', 'tareas', 'equipo']) {
+    for (const shortcut of ['inicio', 'agenda', 'pos', 'ventas', 'inventario', 'tareas', 'equipo', 'soporte', 'clientes', 'vehiculos']) {
       S.action(`nav:${shortcut}`, () => navigate(shortcut));
     }
 
@@ -284,6 +304,11 @@
       }
     });
 
+    S.action('chat:read', () => {
+      for (const mensaje of Store.bucket().chatMessages) mensaje.leido = true;
+      commit('Mensajes marcados como leídos');
+    });
+
     registerAgendaActions();
     registerSalesActions();
     registerInventoryActions();
@@ -293,6 +318,7 @@
     registerHrActions();
     registerLoyaltyActions();
     registerWorkshopActions();
+    registerLicenseActions();
     registerSynkraActions();
     registerConfigActions();
   }
@@ -916,16 +942,36 @@
   /* --- Empleado: fichaje, tareas, vacaciones ------------------------------- */
 
   function registerEmployeeActions() {
-    S.action('fichaje:in', () => {
+    /**
+     * Pide la firma que acompaña a cada marcaje. Es la prueba de presencia
+     * que evita el fichaje fantasma: sin firma, no se registra nada.
+     */
+    async function pedirFirma(accion) {
+      const firma = await S.signatureModal({
+        title: accion,
+        subtitle: `${Store.user.name} · ${S.nowTime()} del ${S.formatDate(S.today())}`,
+      });
+      return firma;
+    }
+
+    S.action('fichaje:in', async () => {
       if (Views.openFichaje()) return S.toast('Ya tienes una jornada abierta.', 'warning');
+
+      const firma = await pedirFirma('Firma de entrada');
+      if (!firma) return;
+
       Store.bucket().fichajes.push({
         id: S.uid('fch'),
         userId: Store.user.id,
         fecha: S.today(),
         horaEntrada: S.nowTime(),
         horaSalida: null,
+        firmaEntrada: firma,
+        // Se guarda también la hora del dispositivo en formato completo: al
+        // sincronizar contra el servidor permitirá detectar relojes alterados.
+        entradaAt: new Date().toISOString(),
       });
-      Store.logAction('clock_in', 'Entrada registrada');
+      Store.logAction('clock_in', 'Entrada registrada con firma');
       commit('Entrada registrada. ¡Buena jornada!');
     });
 
@@ -943,10 +989,16 @@
           confirmLabel: 'Fichar salida',
         });
         if (!confirmed) return;
-        descanso.horaFin = S.nowTime();
       }
 
+      const firma = await pedirFirma('Firma de salida');
+      if (!firma) return;
+
+      if (descanso) descanso.horaFin = S.nowTime();
       fichaje.horaSalida = S.nowTime();
+      fichaje.firmaSalida = firma;
+      fichaje.salidaAt = new Date().toISOString();
+
       Store.logAction('clock_out', `Salida registrada · ${S.formatDuration(Views.workedMinutesToday())}`);
       commit(`Salida registrada. Hoy has trabajado ${S.formatDuration(Views.workedMinutesToday())}.`);
     });
@@ -985,10 +1037,15 @@
       commit('Descanso iniciado');
     });
 
-    S.action('fichaje:resume', () => {
+    S.action('fichaje:resume', async () => {
       const descanso = Views.openDescanso();
       if (!descanso) return S.toast('No tienes ningún descanso abierto.', 'warning');
+
+      const firma = await pedirFirma('Firma de fin de descanso');
+      if (!firma) return;
+
       descanso.horaFin = S.nowTime();
+      descanso.firmaFin = firma;
       commit(`Descanso de ${S.formatDuration(S.minutesBetween(descanso.horaInicio, descanso.horaFin))} registrado`);
     });
 
@@ -1184,6 +1241,7 @@
         createdBy: Store.user.id,
       });
       mesa.estado = 'ocupada';
+      S.beep({ times: 2 });
       commit('Comanda enviada a cocina');
     });
 
@@ -1258,6 +1316,7 @@
         createdBy: Store.user.id,
       });
       if (mesa) mesa.estado = 'ocupada';
+      S.beep({ times: 2 });
       commit('Comanda enviada a cocina');
     });
 
@@ -2250,6 +2309,179 @@
         );
         return body;
       },
+    });
+  }
+
+  /* --- Licencias (solo Synkra) ---------------------------------------------- */
+
+  function registerLicenseActions() {
+    S.action('licencias:genkey', async () => {
+      const negocios = Store.data.businesses.length;
+      const confirmed = await S.confirm({
+        title: 'Generar clave de firma',
+        message: `Se creará la pareja de claves de Synkra y, a partir de ese momento, cada negocio necesitará licencia para entrar.${
+          negocios ? ` Se emitirán automáticamente licencias de un año para los ${negocios} negocios que ya existen.` : ''
+        } Si ya había licencias emitidas con otra clave, dejarán de validar.`,
+        confirmLabel: 'Generar',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+
+      try {
+        const { privateJwk, publicJwk } = await License.generateKeyPair();
+        S.downloadFile(
+          JSON.stringify({ privateJwk, publicJwk, creada: new Date().toISOString() }, null, 2),
+          'synkra_clave_firma_PRIVADA.json'
+        );
+
+        // Sin esto, activar las licencias dejaría fuera de golpe a todos los
+        // negocios ya dados de alta.
+        for (const business of Store.data.businesses) {
+          const licencia = await License.issue({
+            businessId: business.id,
+            businessName: business.name,
+            plan: 'completo',
+            days: 365,
+            devices: 3,
+          });
+          Store.data.licencias.push({ id: S.uid('lic'), ...licencia });
+        }
+
+        Store.logAction('license_keygen', `Clave generada · ${negocios} licencias iniciales`);
+        commit(`Clave creada y ${negocios} licencias emitidas. Guarda el archivo descargado en lugar seguro.`);
+      } catch (error) {
+        S.toast(error.message, 'error', 7000);
+      }
+    });
+
+    S.action('licencias:importkey', () => {
+      const input = S.el('input', { type: 'file', accept: '.json' });
+      input.addEventListener('change', async () => {
+        const file = input.files[0];
+        if (!file) return;
+        try {
+          const { privateJwk, publicJwk } = JSON.parse(await S.readFileAsText(file));
+          if (!privateJwk || !publicJwk) throw new Error('Al archivo le faltan claves');
+          License.installSigningKey(privateJwk, publicJwk);
+          commit('Clave de firma instalada en este equipo');
+        } catch (error) {
+          S.toast(`No se pudo importar: ${error.message}`, 'error', 6000);
+        }
+      });
+      input.click();
+    });
+
+    S.action('licencias:exportkey', async () => {
+      const confirmed = await S.confirm({
+        title: 'Exportar clave privada',
+        message: 'Cualquiera con este archivo puede emitir licencias de SynkraOS. Compártelo solo por un canal seguro.',
+        confirmLabel: 'Exportar',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+      S.downloadFile(
+        JSON.stringify({ privateJwk: License.getSigningKey(), publicJwk: License.getPublicKey() }, null, 2),
+        'synkra_clave_firma_PRIVADA.json'
+      );
+      S.toast('Clave exportada', 'success');
+    });
+
+    /** Emite el JSON firmado y lo descarga listo para copiar en la tablet. */
+    async function emitir(business, days, plan, devices) {
+      const licencia = await License.issue({
+        businessId: business.id,
+        businessName: business.name,
+        plan,
+        days,
+        devices,
+      });
+      const registro = { id: S.uid('lic'), ...licencia };
+      Store.data.licencias.push(registro);
+      S.downloadFile(JSON.stringify(licencia, null, 2), `licencia_${business.code}.json`);
+      Store.logAction('license_issue', `${business.name} · ${days > 0 ? days + ' días' : 'perpetua'}`);
+      return registro;
+    }
+
+    S.action('licencias:issue', async () => {
+      if (!Store.data.businesses.length) return S.toast('Crea antes un negocio.', 'warning');
+
+      const values = await S.formModal({
+        title: 'Emitir licencia',
+        subtitle: 'Se descargará un archivo para instalar en el dispositivo del cliente',
+        fields: [
+          {
+            name: 'businessId', label: 'Negocio', type: 'select', required: true,
+            options: Store.data.businesses.map((b) => ({ value: b.id, label: `${b.name} (${b.code})` })),
+          },
+          {
+            name: 'plan', label: 'Plan', type: 'select', width: 'half',
+            options: [
+              { value: 'completo', label: 'Completo' },
+              { value: 'esencial', label: 'Esencial' },
+              { value: 'prueba', label: 'Prueba' },
+            ],
+          },
+          { name: 'devices', label: 'Dispositivos', type: 'number', min: 1, max: 50, width: 'half', value: 3 },
+          {
+            name: 'days', label: 'Días de vigencia', type: 'number', min: 0, max: 3650, value: 365,
+            hint: 'Pon 0 para una licencia perpetua',
+          },
+        ],
+        values: { plan: 'completo', devices: 3, days: 365 },
+        submitLabel: 'Emitir y descargar',
+      });
+      if (!values) return;
+
+      const business = Store.data.businesses.find((b) => b.id === values.businessId);
+      try {
+        await emitir(business, values.days, values.plan, values.devices);
+        commit(`Licencia de ${business.name} emitida y descargada`);
+      } catch (error) {
+        S.toast(error.message, 'error', 7000);
+      }
+    });
+
+    S.action('licencias:renew', async ({ id }) => {
+      const previa = Store.data.licencias.find((l) => l.id === id);
+      if (!previa) return;
+      const business = Store.data.businesses.find((b) => b.id === previa.businessId);
+      if (!business) return S.toast('El negocio de esa licencia ya no existe.', 'error');
+
+      const values = await S.formModal({
+        title: `Renovar ${business.name}`,
+        size: 'sm',
+        fields: [{ name: 'days', label: 'Días de vigencia', type: 'number', required: true, min: 0, max: 3650, value: 365 }],
+        values: { days: 365 },
+        submitLabel: 'Renovar y descargar',
+      });
+      if (!values) return;
+
+      try {
+        await emitir(business, values.days, previa.plan, previa.devices);
+        commit('Licencia renovada. Instala el archivo nuevo en el dispositivo.');
+      } catch (error) {
+        S.toast(error.message, 'error', 7000);
+      }
+    });
+
+    S.action('licencias:download', ({ id }) => {
+      const licencia = Store.data.licencias.find((l) => l.id === id);
+      if (!licencia) return;
+      const { id: _omit, ...archivo } = licencia;
+      S.downloadFile(JSON.stringify(archivo, null, 2), `licencia_${licencia.businessId}.json`);
+      S.toast('Licencia descargada', 'success');
+    });
+
+    S.action('licencias:delete', async ({ id }) => {
+      const confirmed = await S.confirm({
+        title: 'Borrar del registro',
+        message: 'Solo se borra de tu listado. La licencia ya instalada en el cliente seguirá funcionando hasta que caduque.',
+        confirmLabel: 'Borrar',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+      Store.data.licencias = Store.data.licencias.filter((l) => l.id !== id);
+      commit('Registro eliminado');
     });
   }
 

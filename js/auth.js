@@ -147,6 +147,15 @@ const Auth = (() => {
         return;
       }
 
+      // La licencia se comprueba tras validar las credenciales: así el usuario
+      // sabe que su contraseña es correcta y que el problema es la licencia.
+      const licencia = await License.status(business.id);
+      if (!licencia.valid) {
+        Store.recordLoginAttempt(email, true);
+        showLicenseScreen(licencia, business);
+        return;
+      }
+
       Store.recordLoginAttempt(email, true);
       Store.user = user;
       Store.business = business;
@@ -154,6 +163,10 @@ const Auth = (() => {
       Store.saveSession();
       Store.logAction('login', `Acceso a ${business.name}`);
       Store.save();
+
+      if (licencia.daysLeft !== null && licencia.daysLeft !== undefined && licencia.daysLeft <= 15) {
+        S.toast(`Tu licencia caduca en ${licencia.daysLeft} días. Contacta con Synkra para renovarla.`, 'warning', 8000);
+      }
       onAuthenticated();
     } catch (error) {
       console.error('[SynkraOS] Error durante el acceso:', error);
@@ -217,6 +230,33 @@ const Auth = (() => {
     hideSetPasswordForm();
     S.toast('Contraseña creada correctamente. ¡Bienvenido!', 'success');
     onAuthenticated();
+  }
+
+  /* -------------------------------------------------------- LICENCIAS --- */
+
+  /** Bloquea el acceso y explica por qué, sin dejar al usuario en un callejón. */
+  function showLicenseScreen(estado, business) {
+    $('#auth-screen').hidden = true;
+    $('#app').hidden = true;
+    $('#license-screen').hidden = false;
+
+    $('#license-reason').textContent = License.REASONS[estado.reason] || 'La licencia no se ha podido verificar.';
+
+    const licencia = estado.license;
+    const filas = [
+      ['Negocio', business ? business.name : licencia?.businessName || '—'],
+      licencia?.expiresAt ? ['Caducó el', S.formatDate(licencia.expiresAt.slice(0, 10), { day: 'numeric', month: 'long', year: 'numeric' })] : null,
+      licencia?.plan ? ['Plan', S.capitalize(licencia.plan)] : null,
+    ].filter(Boolean);
+
+    $('#license-details').innerHTML = filas
+      .map(([dt, dd]) => `<div><dt>${esc(dt)}</dt><dd>${esc(dd)}</dd></div>`)
+      .join('');
+  }
+
+  function hideLicenseScreen() {
+    $('#license-screen').hidden = true;
+    $('#auth-screen').hidden = false;
   }
 
   /* -------------------------------------------------- CUENTAS DE PRUEBA -- */
@@ -285,6 +325,35 @@ const Auth = (() => {
       input.type = isHidden ? 'text' : 'password';
       trigger.textContent = isHidden ? '🙈' : '👁️';
       trigger.setAttribute('aria-label', isHidden ? 'Ocultar contraseña' : 'Mostrar contraseña');
+    });
+
+    S.action('license:back', () => {
+      hideLicenseScreen();
+      show();
+    });
+
+    /** Instala en este dispositivo el JSON de licencia que emite Synkra. */
+    S.action('license:import', () => {
+      const input = S.el('input', { type: 'file', accept: '.json,application/json' });
+      input.addEventListener('change', async () => {
+        const file = input.files[0];
+        if (!file) return;
+        try {
+          const licencia = JSON.parse(await S.readFileAsText(file));
+          const estado = await License.verify(licencia, licencia.businessId);
+          if (!estado.valid) {
+            S.toast(License.REASONS[estado.reason] || 'Licencia no válida.', 'error', 6000);
+            return;
+          }
+          License.install(licencia);
+          S.toast(`Licencia de ${licencia.businessName} instalada correctamente.`, 'success', 5000);
+          hideLicenseScreen();
+          show();
+        } catch (_) {
+          S.toast('El archivo no es una licencia de SynkraOS.', 'error', 5000);
+        }
+      });
+      input.click();
     });
 
     S.action('auth:logout', async () => {

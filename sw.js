@@ -8,13 +8,14 @@
    - Recursos estáticos → caché primero y actualización en segundo plano.
    ========================================================================== */
 
-const VERSION = 'synkraos-v2.0.0';
+const VERSION = 'synkraos-v2.2.0';
 const SHELL = [
   './',
   './index.html',
   './manifest.json',
   './css/style.css',
   './js/core.js',
+  './js/license.js',
   './js/store.js',
   './js/auth.js',
   './js/views.js',
@@ -22,6 +23,10 @@ const SHELL = [
   './assets/icon.svg',
   './assets/icon-192.png',
   './assets/icon-512.png',
+  './assets/fonts/syne-latin.woff2',
+  './assets/fonts/syne-latin-ext.woff2',
+  './assets/fonts/dmsans-latin.woff2',
+  './assets/fonts/dmsans-latin-ext.woff2',
 ];
 
 self.addEventListener('install', (event) => {

@@ -771,7 +771,13 @@ const Views = (() => {
   function renderSoporte() {
     const mensajes = bucket().chatMessages;
     return `
-      ${pageHeader({ title: 'Soporte Synkra', subtitle: 'Escríbenos y te respondemos en menos de 24 h' })}
+      ${pageHeader({
+        title: 'Soporte Synkra',
+        subtitle: 'Escríbenos y te respondemos en menos de 24 h',
+        actions: mensajes.filter((m) => m.fromUserId === 'synkra' && !m.leido).length
+          ? [{ label: 'Marcar como leídos', action: 'chat:read', variant: 'btn--ghost', icon: '✓' }]
+          : [],
+      })}
       <div class="chat">
         <div class="chat__log" id="chat-log">
           ${
@@ -920,6 +926,7 @@ const Views = (() => {
               title: `Entrada ${f.horaEntrada}`,
               sub: f.horaSalida ? `Salida ${f.horaSalida}` : 'Jornada en curso',
               meta: formatDuration(minutesBetween(f.horaEntrada, f.horaSalida || S.nowTime())),
+              trailing: [S.signatureSvg(f.firmaEntrada), S.signatureSvg(f.firmaSalida)].join(''),
               badge: f.horaSalida ? '<span class="badge badge--ok">Cerrado</span>' : '<span class="badge badge--warn">Abierto</span>',
             }),
           { icon: '⏰', title: 'Sin fichajes hoy', text: 'Registra tu entrada para empezar la jornada.' }
@@ -1781,6 +1788,92 @@ const Views = (() => {
       )}`;
   }
 
+  /**
+   * Emisión de licencias. Solo el equipo de Synkra llega aquí: la clave
+   * privada de firma vive en este equipo y nunca se distribuye.
+   */
+  function renderLicencias() {
+    const tieneClave = License.hasSigningKey();
+    const publica = License.getPublicKey();
+    const emitidas = Store.data.licencias || [];
+
+    if (!tieneClave) {
+      return `
+        ${pageHeader({ title: 'Licencias', subtitle: 'Firma digital de Synkra' })}
+        ${section(
+          'Primer paso: crear la clave de firma',
+          `<p class="panel__text">
+            Aún no hay clave de firma en este equipo. Al generarla se crea una pareja de claves:
+            la privada se queda aquí y sirve para emitir licencias; la pública se incrusta en la
+            aplicación y solo sirve para comprobarlas.
+          </p>
+          <p class="note">Guarda una copia de la clave privada en lugar seguro. Si la pierdes, no podrás emitir ni renovar licencias, y habrá que reinstalar la clave pública en todos los dispositivos.</p>
+          <div class="panel__actions">
+            <button class="btn btn--primary" data-action="licencias:genkey">🔑 Generar clave de firma</button>
+            <button class="btn btn--ghost" data-action="licencias:importkey">Importar clave existente</button>
+          </div>`
+        )}`;
+    }
+
+    return `
+      ${pageHeader({
+        title: 'Licencias',
+        subtitle: 'Emisión y control de instalaciones',
+        actions: [{ label: 'Emitir licencia', action: 'licencias:issue', icon: '＋' }],
+      })}
+      ${statGrid([
+        { icon: '🔑', label: 'Clave de firma', value: 'Activa', sub: 'ECDSA P-256', tone: 'ok' },
+        { icon: '📜', label: 'Licencias emitidas', value: String(emitidas.length) },
+        { icon: '🏢', label: 'Negocios', value: String(Store.data.businesses.length) },
+        {
+          icon: '⏳', label: 'Caducan en 30 días',
+          value: String(emitidas.filter((l) => {
+            if (!l.expiresAt) return false;
+            const dias = Math.ceil((new Date(l.expiresAt) - Date.now()) / 86400000);
+            return dias >= 0 && dias <= 30;
+          }).length),
+          tone: 'warn',
+        },
+      ])}
+      ${listOf(
+        [...emitidas].sort((a, b) => String(b.issuedAt).localeCompare(a.issuedAt)),
+        (l) => {
+          const dias = l.expiresAt ? Math.ceil((new Date(l.expiresAt) - Date.now()) / 86400000) : null;
+          const badge = dias === null
+            ? '<span class="badge badge--info">Perpetua</span>'
+            : dias < 0
+            ? `<span class="badge badge--danger">Caducada hace ${Math.abs(dias)} d</span>`
+            : dias <= 30
+            ? `<span class="badge badge--warn">Caduca en ${dias} d</span>`
+            : `<span class="badge badge--ok">${dias} días</span>`;
+          return listRow({
+            title: l.businessName,
+            sub: `${l.businessId} · plan ${l.plan} · ${l.devices} ${l.devices === 1 ? 'dispositivo' : 'dispositivos'}`,
+            meta: `Emitida el ${formatDate(String(l.issuedAt).slice(0, 10))}${l.expiresAt ? ` · vence el ${formatDate(String(l.expiresAt).slice(0, 10))}` : ' · sin caducidad'}`,
+            badge,
+            actions: [
+              { icon: '⬇️', label: 'Descargar de nuevo', action: 'licencias:download', id: l.id },
+              { icon: '🔄', label: 'Renovar', action: 'licencias:renew', id: l.id, tone: 'ok' },
+              { icon: '🗑️', label: 'Borrar del registro', action: 'licencias:delete', id: l.id, tone: 'danger' },
+            ],
+          });
+        },
+        {
+          icon: '📜', title: 'Sin licencias emitidas',
+          text: 'Emite una licencia, descarga el archivo e instálalo en la tablet del cliente.',
+          action: { label: 'Emitir licencia', action: 'licencias:issue' },
+        }
+      )}
+      ${section(
+        'Clave pública',
+        `<p class="panel__text">Esta es la clave que llevan los dispositivos para comprobar las licencias. No sirve para emitirlas, así que puede distribuirse sin riesgo.</p>
+         <pre class="code-block">${esc(JSON.stringify(publica, null, 2))}</pre>
+         <div class="panel__actions">
+           <button class="btn btn--ghost" data-action="licencias:exportkey">Exportar clave privada</button>
+         </div>`
+      )}`;
+  }
+
   function renderActividad() {
     const log = Store.data.auditLog;
     return `
@@ -1931,6 +2024,7 @@ const Views = (() => {
     mensajes:    { label: 'Mensajes', icon: '💬', roles: ['empleado'], render: renderMensajes },
 
     negocios:    { label: 'Negocios', icon: '🏢', roles: ['synkra'], render: renderNegocios },
+    licencias:   { label: 'Licencias', icon: '🔑', roles: ['synkra'], render: renderLicencias },
     actividad:   { label: 'Actividad', icon: '📜', roles: ['synkra'], render: renderActividad },
 
     ajustes:     { label: 'Ajustes', icon: '⚙️', roles: ['admin', 'empleado', 'synkra'], render: renderAjustes },
@@ -1950,7 +2044,7 @@ const Views = (() => {
       'espacio', 'fichaje', 'agenda', 'vehiculos', 'ordenes', 'pos', 'cocina', 'mesas', 'delivery', 'inventario',
       'clientes', 'tareas', 'vacaciones', 'nominas', 'documentos', 'mensajes', 'ajustes',
     ],
-    synkra: ['negocios', 'actividad', 'ajustes'],
+    synkra: ['negocios', 'licencias', 'actividad', 'ajustes'],
   };
 
   /** Vistas disponibles para el usuario actual, en orden de menú. */

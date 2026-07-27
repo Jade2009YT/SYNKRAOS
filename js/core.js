@@ -520,6 +520,190 @@ const S = (() => {
     });
   }
 
+  /* --------------------------------------------------------------- AVISO */
+
+  /**
+   * Pitido de aviso sintetizado. Se genera con Web Audio en lugar de cargar
+   * un archivo: así funciona sin conexión y no añade peso.
+   *
+   * Los navegadores bloquean el audio hasta que el usuario interactúa con la
+   * página, así que el primer intento puede quedar en silencio.
+   */
+  let audioCtx = null;
+  function beep({ times = 1, frequency = 880, duration = 0.16, gap = 0.22 } = {}) {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      audioCtx = audioCtx || new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+
+      for (let i = 0; i < times; i += 1) {
+        const start = audioCtx.currentTime + i * gap;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = frequency;
+        // Rampa suave: un corte brusco produce un chasquido desagradable.
+        gain.gain.setValueAtTime(0, start);
+        gain.gain.linearRampToValueAtTime(0.22, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(start);
+        osc.stop(start + duration + 0.02);
+      }
+    } catch (_) {
+      /* el aviso sonoro nunca debe romper la app */
+    }
+  }
+
+  /* ----------------------------------------------------- FIRMA MANUSCRITA */
+
+  /** Dibuja los trazos de una firma sobre un lienzo. */
+  function paintSignature(ctx, strokes, scale = 1) {
+    ctx.lineWidth = 3.2 * scale;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#111';
+    for (const stroke of strokes) {
+      if (stroke.length < 2) continue;
+      ctx.beginPath();
+      ctx.moveTo(stroke[0][0] * scale, stroke[0][1] * scale);
+      for (let i = 1; i < stroke.length; i += 1) ctx.lineTo(stroke[i][0] * scale, stroke[i][1] * scale);
+      ctx.stroke();
+    }
+  }
+
+  /**
+   * Convierte una firma guardada en un SVG listo para mostrar.
+   * Devuelve cadena vacía si la firma no es válida.
+   */
+  function signatureSvg(signature, height = 34) {
+    if (!signature || !Array.isArray(signature.strokes)) return '';
+    const { w = 600, h = 260, strokes } = signature;
+    const d = strokes
+      .filter((stroke) => stroke.length)
+      .map((stroke) => `M${stroke.map(([x, y]) => `${x} ${y}`).join('L')}`)
+      .join('');
+    return `<svg class="sig-thumb" viewBox="0 0 ${w} ${h}" height="${height}" role="img" aria-label="Firma"
+      xmlns="http://www.w3.org/2000/svg"><path d="${d}" fill="none" stroke="currentColor"
+      stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+
+  /**
+   * Pide una firma dibujada a mano. Funciona con dedo, ratón y lápiz.
+   *
+   * Devuelve los trazos como vector (`{ w, h, strokes }`), no un PNG: una
+   * firma en PNG ocupa unos 18 KB y con dos marcajes diarios llenaría el
+   * localStorage en meses. En vector son unos cientos de bytes y además se
+   * puede mostrar a cualquier tamaño sin pixelarse.
+   */
+  function signatureModal({ title = 'Firma', subtitle = '' } = {}) {
+    return Modal.open({
+      title,
+      subtitle,
+      size: 'sm',
+      dismissible: false,
+      build: (api) => {
+        const canvas = el('canvas', { class: 'signature__canvas', width: 600, height: 260 });
+        const hint = el('p', { class: 'signature__hint', text: 'Firma dentro del recuadro con el dedo o el ratón' });
+        const ctx = canvas.getContext('2d');
+
+        // El lienzo se dibuja a 600×260 pero se muestra escalado: hay que
+        // convertir las coordenadas del puntero al espacio del lienzo.
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = '#111';
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        const strokes = [];
+        let current = null;
+        let last = null;
+
+        const pointOf = (event) => {
+          const rect = canvas.getBoundingClientRect();
+          return [
+            Math.round(((event.clientX - rect.left) / rect.width) * canvas.width),
+            Math.round(((event.clientY - rect.top) / rect.height) * canvas.height),
+          ];
+        };
+
+        const start = (event) => {
+          event.preventDefault();
+          current = [];
+          last = pointOf(event);
+          current.push(last);
+          strokes.push(current);
+          canvas.setPointerCapture(event.pointerId);
+        };
+
+        const move = (event) => {
+          if (!current) return;
+          event.preventDefault();
+          const point = pointOf(event);
+          // Se descartan los puntos casi pegados: recorta el tamaño del trazo
+          // a la mitad sin que se note en el dibujo.
+          if (Math.hypot(point[0] - last[0], point[1] - last[1]) < 3) return;
+
+          ctx.beginPath();
+          ctx.moveTo(last[0], last[1]);
+          ctx.lineTo(point[0], point[1]);
+          ctx.stroke();
+
+          current.push(point);
+          last = point;
+          hint.textContent = 'Firma dentro del recuadro con el dedo o el ratón';
+          hint.classList.remove('is-error');
+        };
+
+        const end = () => {
+          current = null;
+          last = null;
+        };
+
+        canvas.addEventListener('pointerdown', start);
+        canvas.addEventListener('pointermove', move);
+        canvas.addEventListener('pointerup', end);
+        canvas.addEventListener('pointercancel', end);
+        canvas.addEventListener('pointerleave', end);
+
+        const hasInk = () => strokes.some((stroke) => stroke.length > 1);
+
+        const clear = () => {
+          strokes.length = 0;
+          current = null;
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.strokeStyle = '#111';
+        };
+
+        const body = el('div', { class: 'modal__body signature' }, [
+          canvas,
+          hint,
+          el('div', { class: 'modal__actions' }, [
+            el('button', { class: 'btn btn--ghost', type: 'button', text: 'Borrar', on: { click: clear } }),
+            el('button', { class: 'btn btn--ghost', type: 'button', text: 'Cancelar', on: { click: () => api.close(null) } }),
+            el('button', {
+              class: 'btn btn--primary', type: 'button', text: 'Firmar',
+              on: {
+                click: () => {
+                  if (!hasInk()) {
+                    hint.textContent = 'Dibuja tu firma antes de continuar';
+                    hint.classList.add('is-error');
+                    return;
+                  }
+                  api.close({ w: canvas.width, h: canvas.height, strokes });
+                },
+              },
+            }),
+          ]),
+        ]);
+        return body;
+      },
+    });
+  }
+
   /* --------------------------------------------------------- DELEGACIÓN -- */
 
   const actions = new Map();
@@ -535,6 +719,11 @@ const S = (() => {
    * dentro de una cadena de código.
    */
   function bindDelegation() {
+    // Ningún formulario de la app usa envío nativo. Sin esto, pulsar Intro
+    // antes de que se enganchen los manejadores recarga la página y se pierde
+    // lo escrito: pasaba al enviar el acceso mientras aún se cargaban datos.
+    document.addEventListener('submit', (event) => event.preventDefault(), true);
+
     document.addEventListener('click', (event) => {
       const trigger = event.target.closest('[data-action]');
       if (!trigger || trigger.disabled) return;
@@ -612,7 +801,7 @@ const S = (() => {
     $, $$, el, esc, render,
     uid, money, number, today, nowTime, parseDate, formatDate, formatDateLong,
     minutesBetween, formatDuration, capitalize, normalize, debounce,
-    toast, Modal, confirm: confirmDialog, formModal,
+    toast, beep, Modal, confirm: confirmDialog, formModal, signatureModal, signatureSvg, paintSignature,
     action, bindDelegation,
     downloadFile, safeFilename, readFileAsDataURL, readFileAsText,
   };

@@ -109,19 +109,48 @@
     <aside class="sidebar">
       <nav class="sidebar__nav" id="sidebar-nav" aria-label="Navegación principal"></nav>
       <footer class="sidebar__foot">
-        <span class="sidebar__version">SynkraOS v2.0</span>
+        <span class="sidebar__version">SynkraOS v2.2</span>
       </footer>
     </aside>
 
     <main class="view" id="view" tabindex="-1"></main>
 
     <nav class="bottombar" id="bottom-nav" aria-label="Navegación"></nav>
+
+    <!-- Botón flotante de soporte: solo lo ve el administrador del negocio -->
+    <button class="fab" id="support-fab" data-action="nav:soporte" hidden
+            aria-label="Habla con Synkra">
+      <span class="fab__icon" aria-hidden="true">💬</span>
+      <span class="fab__badge" id="support-badge" hidden>0</span>
+    </button>
+  </div>
+
+  <!-- ========================= LICENCIA NO VÁLIDA ========================= -->
+  <div id="license-screen" class="license" hidden>
+    <div class="license__panel">
+      <span class="license__icon" aria-hidden="true">🔒</span>
+      <h2 class="license__title">Licencia no válida</h2>
+      <p class="license__reason" id="license-reason"></p>
+
+      <dl class="license__details" id="license-details"></dl>
+
+      <div class="license__actions">
+        <button class="btn btn--primary btn--block btn--lg" data-action="license:import">Instalar licencia</button>
+        <button class="btn btn--ghost btn--block" data-action="license:back">Volver al acceso</button>
+      </div>
+
+      <p class="license__contact">
+        Para renovar o activar tu licencia, escribe a
+        <a href="mailto:rodri@synkra.es">rodri@synkra.es</a>
+      </p>
+    </div>
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
   <div id="modal-host"></div>
 
   <script src="js/core.js"></script>
+  <script src="js/license.js"></script>
   <script src="js/store.js"></script>
   <script src="js/auth.js"></script>
   <script src="js/views.js"></script>
