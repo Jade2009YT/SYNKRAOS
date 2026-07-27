@@ -29,6 +29,20 @@
       await Store.seedDemoData();
     }
 
+    // Si el navegador prohíbe el almacenamiento (navegación privada estricta,
+    // cookies bloqueadas, iframe con origen opaco), la app funciona igual
+    // durante la sesión pero no guarda nada. Mejor decirlo que perder el
+    // trabajo del día sin avisar.
+    if (!S.storage.available) {
+      setTimeout(() => {
+        S.toast(
+          'Este navegador no permite guardar datos: puedes probar la app, pero los cambios se perderán al cerrar.',
+          'warning',
+          9000
+        );
+      }, 1600);
+    }
+
     Auth.init({ onAuthenticated: enterApp });
 
     if (Store.restoreSession()) enterApp();
@@ -50,6 +64,12 @@
 
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+
+    // El manifiesto solo existe en el despliegue completo. En la versión de un
+    // solo archivo no hay `sw.js` que registrar, y pedirlo dejaba un 404 en la
+    // consola en cada arranque.
+    if (!document.querySelector('link[rel="manifest"]')) return;
+
     navigator.serviceWorker.register('sw.js').catch((error) => {
       console.warn('[SynkraOS] Service worker no registrado:', error.message);
     });
@@ -3181,7 +3201,7 @@
 
       // Solo se borran las claves de SynkraOS, no todo el localStorage del dominio.
       for (const key of ['synkraos_data', 'synkraos_session', 'synkraos_prefs']) {
-        localStorage.removeItem(key);
+        S.storage.remove(key);
       }
       window.location.reload();
     });

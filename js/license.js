@@ -43,7 +43,7 @@ const License = (() => {
    */
   let PUBLIC_JWK = null;
   try {
-    PUBLIC_JWK = JSON.parse(localStorage.getItem('synkraos_pubkey') || 'null');
+    PUBLIC_JWK = JSON.parse(S.storage.get('synkraos_pubkey') || 'null');
   } catch (_) {
     PUBLIC_JWK = null;
   }
@@ -65,20 +65,20 @@ const License = (() => {
     const privateJwk = await subtle.exportKey('jwk', pair.privateKey);
     const publicJwk = await subtle.exportKey('jwk', pair.publicKey);
 
-    localStorage.setItem(KEYPAIR_KEY, JSON.stringify(privateJwk));
-    localStorage.setItem('synkraos_pubkey', JSON.stringify(publicJwk));
+    S.storage.set(KEYPAIR_KEY, JSON.stringify(privateJwk));
+    S.storage.set('synkraos_pubkey', JSON.stringify(publicJwk));
     PUBLIC_JWK = publicJwk;
 
     return { privateJwk, publicJwk };
   }
 
   function hasSigningKey() {
-    return Boolean(localStorage.getItem(KEYPAIR_KEY));
+    return Boolean(S.storage.get(KEYPAIR_KEY));
   }
 
   function getSigningKey() {
     try {
-      return JSON.parse(localStorage.getItem(KEYPAIR_KEY));
+      return JSON.parse(S.storage.get(KEYPAIR_KEY));
     } catch (_) {
       return null;
     }
@@ -86,8 +86,8 @@ const License = (() => {
 
   /** Importa la clave privada en otro equipo de Synkra (Álvaro ↔ Santiago). */
   function installSigningKey(privateJwk, publicJwk) {
-    localStorage.setItem(KEYPAIR_KEY, JSON.stringify(privateJwk));
-    localStorage.setItem('synkraos_pubkey', JSON.stringify(publicJwk));
+    S.storage.set(KEYPAIR_KEY, JSON.stringify(privateJwk));
+    S.storage.set('synkraos_pubkey', JSON.stringify(publicJwk));
     PUBLIC_JWK = publicJwk;
   }
 
@@ -176,18 +176,18 @@ const License = (() => {
 
   function getInstalled() {
     try {
-      return JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      return JSON.parse(S.storage.get(STORE_KEY) || 'null');
     } catch (_) {
       return null;
     }
   }
 
   function install(license) {
-    localStorage.setItem(STORE_KEY, JSON.stringify(license));
+    S.storage.set(STORE_KEY, JSON.stringify(license));
   }
 
   function uninstall() {
-    localStorage.removeItem(STORE_KEY);
+    S.storage.remove(STORE_KEY);
   }
 
   /** Estado de la licencia instalada en este dispositivo. */

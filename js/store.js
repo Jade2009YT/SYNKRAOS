@@ -257,12 +257,12 @@ const Store = (() => {
   function load() {
     let raw = null;
     try {
-      const stored = localStorage.getItem(DATA_KEY);
+      const stored = S.storage.get(DATA_KEY);
       raw = stored ? JSON.parse(stored) : null;
     } catch (error) {
       console.error('[SynkraOS] Datos corruptos en localStorage:', error);
       try {
-        localStorage.setItem(`${DATA_KEY}_corrupto_${Date.now()}`, localStorage.getItem(DATA_KEY) || '');
+        S.storage.set(`${DATA_KEY}_corrupto_${Date.now()}`, S.storage.get(DATA_KEY) || '');
       } catch (_) {
         /* sin espacio para la copia: seguimos igualmente */
       }
@@ -279,7 +279,7 @@ const Store = (() => {
       if (sizeMB > STORAGE_WARN_MB) {
         S.toast('Almacenamiento casi lleno. Exporta un backup y archiva datos antiguos.', 'warning', 6000);
       }
-      localStorage.setItem(DATA_KEY, payload);
+      S.storage.set(DATA_KEY, payload);
       return true;
     } catch (error) {
       const isQuota = error && (error.name === 'QuotaExceededError' || error.code === 22);
@@ -299,7 +299,7 @@ const Store = (() => {
   function saveSession() {
     if (!currentUser) return;
     try {
-      localStorage.setItem(
+      S.storage.set(
         SESSION_KEY,
         JSON.stringify({
           userId: currentUser.id,
@@ -320,7 +320,7 @@ const Store = (() => {
   function restoreSession() {
     let session = null;
     try {
-      const stored = localStorage.getItem(SESSION_KEY);
+      const stored = S.storage.get(SESSION_KEY);
       session = stored ? JSON.parse(stored) : null;
     } catch (_) {
       session = null;
@@ -350,7 +350,7 @@ const Store = (() => {
   function clearSession() {
     currentUser = null;
     currentBusiness = null;
-    localStorage.removeItem(SESSION_KEY);
+    S.storage.remove(SESSION_KEY);
     return false;
   }
 
@@ -499,7 +499,7 @@ const Store = (() => {
 
   function getPrefs() {
     try {
-      return JSON.parse(localStorage.getItem(PREFS_KEY)) || {};
+      return JSON.parse(S.storage.get(PREFS_KEY)) || {};
     } catch (_) {
       return {};
     }
@@ -509,7 +509,7 @@ const Store = (() => {
     const prefs = getPrefs();
     prefs[key] = value;
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      S.storage.set(PREFS_KEY, JSON.stringify(prefs));
     } catch (_) {
       /* preferencia no crítica */
     }

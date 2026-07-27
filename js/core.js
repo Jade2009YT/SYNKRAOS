@@ -136,6 +136,86 @@ const S = (() => {
     };
   }
 
+  /* ---------------------------------------------------------- ALMACÉN --- */
+
+  /**
+   * Acceso a `localStorage` que nunca lanza una excepción.
+   *
+   * Hay entornos donde el almacenamiento no solo está vacío, sino **prohibido**:
+   * navegación privada estricta, cookies bloqueadas o un iframe con origen
+   * opaco. Ahí, `localStorage` lanza SecurityError incluso al leer, y un solo
+   * acceso sin proteger tumbaba el arranque entero dejando la pantalla de
+   * carga para siempre.
+   *
+   * Cuando no está disponible se usa una copia en memoria: la aplicación
+   * funciona igual durante la sesión, pero se avisa de que no se guardará.
+   */
+  const storage = (() => {
+    let disponible = null;
+    const memoria = new Map();
+
+    function comprobar() {
+      if (disponible !== null) return disponible;
+      try {
+        const clave = '__synkra_test__';
+        window.localStorage.setItem(clave, '1');
+        window.localStorage.removeItem(clave);
+        disponible = true;
+      } catch (_) {
+        disponible = false;
+      }
+      return disponible;
+    }
+
+    return {
+      get available() { return comprobar(); },
+
+      get(clave) {
+        if (!comprobar()) return memoria.has(clave) ? memoria.get(clave) : null;
+        try {
+          return window.localStorage.getItem(clave);
+        } catch (_) {
+          return null;
+        }
+      },
+
+      /** Devuelve `false` si no se pudo guardar, para poder avisar. */
+      set(clave, valor) {
+        if (!comprobar()) {
+          memoria.set(clave, String(valor));
+          return false;
+        }
+        try {
+          window.localStorage.setItem(clave, valor);
+          return true;
+        } catch (error) {
+          memoria.set(clave, String(valor));
+          throw error; // cuota llena: quien llama decide qué decir
+        }
+      },
+
+      remove(clave) {
+        memoria.delete(clave);
+        if (!comprobar()) return;
+        try {
+          window.localStorage.removeItem(clave);
+        } catch (_) {
+          /* nada que hacer */
+        }
+      },
+
+      /** Lee y convierte de JSON, con valor por defecto si algo falla. */
+      json(clave, porDefecto = null) {
+        try {
+          const bruto = this.get(clave);
+          return bruto ? JSON.parse(bruto) : porDefecto;
+        } catch (_) {
+          return porDefecto;
+        }
+      },
+    };
+  })();
+
   /* ------------------------------------------------------------- TOASTS -- */
 
   const TOAST_ICONS = { success: '✅', error: '⛔', warning: '⚠️', info: '💡' };
@@ -786,7 +866,7 @@ const S = (() => {
     $, $$, el, esc, render,
     uid, money, number, today, nowTime, parseDate, formatDate, formatDateLong,
     minutesBetween, formatDuration, capitalize, normalize, debounce,
-    toast, beep, Modal, confirm: confirmDialog, formModal, signatureModal, signatureSvg,
+    storage, toast, beep, Modal, confirm: confirmDialog, formModal, signatureModal, signatureSvg,
     action, bindDelegation,
     downloadFile, safeFilename, readFileAsDataURL, readFileAsText,
   };

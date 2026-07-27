@@ -58,48 +58,89 @@ const js = ORDEN_SCRIPTS.map((archivo) => {
 
 /* -------------------------------------------------------------- HTML --- */
 
-let html = readFileSync('index.html', 'utf8');
+/**
+ * Las dos salidas se COMPONEN a partir de las piezas; nunca se recorta el
+ * resultado ya montado.
+ *
+ * Recortar era una trampa: `reports.js` genera documentos para imprimir y
+ * lleva la cadena `</body>` dentro de una plantilla. Al buscar `</body>` en
+ * el HTML final, el corte caía dentro del JavaScript y se perdía media
+ * aplicación con el `<script>` sin cerrar.
+ */
+const plantilla = readFileSync('index.html', 'utf8');
 
-// Fuera lo que no tiene sentido en un archivo suelto.
-html = html
-  .replace(/\n\s*<link rel="manifest"[^>]*>/, '')
-  .replace(/\n\s*<link rel="icon"[^>]*>/, '')
-  .replace(/\n\s*<link rel="apple-touch-icon"[^>]*>/, '')
-  .replace(/\n\s*<link rel="stylesheet"[^>]*>/, () => `\n  <style>\n${css}\n  </style>`);
+const cabecera = plantilla
+  .match(/<head>([\s\S]*?)<\/head>/)[1]
+  // En un archivo suelto no hay manifiesto ni iconos que enlazar.
+  .replace(/\n\s*<link rel="(manifest|icon|apple-touch-icon)"[^>]*>/g, '')
+  .replace(/\n\s*<link rel="stylesheet"[^>]*>/, '');
 
-// Todas las etiquetas <script src> se sustituyen por el código ya unido.
-html = html.replace(/\n\s*<script src="js\/[^"]+"><\/script>/g, '');
-html = html.replace('</body>', () => `  <script>\n${js}\n  </script>\n</body>`);
+// El marcado del cuerpo, sin las etiquetas <script src> del proyecto.
+const marcado = plantilla
+  .match(/<body>([\s\S]*?)<\/body>/)[1]
+  .replace(/\n\s*<script src="js\/[^"]+"><\/script>/g, '')
+  .trimEnd();
 
-// En un archivo local no hay service worker que registrar.
-html = html.replace(
-  "if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;",
-  "if (!('serviceWorker' in navigator) || location.protocol === 'file:' || !document.querySelector('link[rel=\"manifest\"]')) return;"
-);
+const estilos = `<style>\n${css}\n</style>`;
+// Sin manifiesto no hay service worker que registrar: la comprobación que ya
+// existe en app.js lo detecta sola, así que aquí no hace falta tocar nada.
+const codigo = `<script>\n${js}\n</script>`;
 
 const aviso = `<!--
   SynkraOS · versión de un solo archivo, generada con build.mjs
   Todo va dentro: estilos, tipografías y código. Funciona sin conexión.
   Para la versión instalable como app (PWA), usa el proyecto completo.
--->
-`;
-html = html.replace('<!DOCTYPE html>', () => `<!DOCTYPE html>\n${aviso}`);
+-->`;
+
+const completo = [
+  '<!DOCTYPE html>',
+  aviso,
+  '<html lang="es" data-theme="dark">',
+  '<head>',
+  cabecera.trim(),
+  estilos,
+  '</head>',
+  '<body>',
+  marcado,
+  codigo,
+  '</body>',
+  '</html>',
+  '',
+].join('\n');
+
+// Variante sin esqueleto, para publicadores que aportan el suyo.
+const soloContenido = [estilos, marcado, codigo, ''].join('\n');
 
 mkdirSync('dist', { recursive: true });
-writeFileSync('dist/synkraos.html', html);
-
-/* ------------------------------------------------------- VARIANTE WEB --- */
-
-/**
- * Segunda salida sin `<!DOCTYPE>`, `<html>`, `<head>` ni `<body>`: solo el
- * contenido. Hace falta para publicadores que envuelven el archivo en su
- * propio esqueleto; si se les entrega un documento completo, queda anidado.
- */
-const estilos = html.match(/<style>[\s\S]*?<\/style>/)[0];
-const cuerpo = html.replace(/^[\s\S]*?<body>\n?/, '').replace(/<\/body>[\s\S]*$/, '');
-const soloContenido = `${estilos}\n${cuerpo}`;
-
+writeFileSync('dist/synkraos.html', completo);
 writeFileSync('dist/embed.html', soloContenido);
 
-console.log(`\n✓ dist/synkraos.html · ${kb(html)}   (documento completo, doble clic)`);
-console.log(`✓ dist/embed.html    · ${kb(soloContenido)}   (solo contenido, para incrustar)`);
+/* ------------------------------------------------- COMPROBACIONES ------ */
+
+const revisar = (nombre, texto, esperados) => {
+  const fallos = [];
+  if ((texto.match(/<script>/g) || []).length !== (texto.match(/<\/script>/g) || []).length) {
+    fallos.push('etiquetas <script> descompensadas');
+  }
+  for (const [que, patron] of Object.entries(esperados)) {
+    if (!patron.test(texto)) fallos.push(`falta ${que}`);
+  }
+  console.log(`${fallos.length ? '✗' : '✓'} ${nombre.padEnd(20)} ${kb(texto).padStart(7)}${fallos.length ? '  → ' + fallos.join(', ') : ''}`);
+  return fallos.length === 0;
+};
+
+console.log('');
+const comunes = {
+  'el arranque': /DOMContentLoaded/,
+  'los 7 módulos': /js\/app\.js ===/,
+  'las tipografías': /data:font\/woff2/,
+  'el cierre del código': /\}\)\(\);\s*<\/script>/,
+};
+const ok1 = revisar('dist/synkraos.html', completo, { ...comunes, 'el doctype': /^<!DOCTYPE html>/ });
+const ok2 = revisar('dist/embed.html', soloContenido, comunes);
+
+if (!ok1 || !ok2) {
+  console.error('\nEl empaquetado no ha salido íntegro.');
+  process.exit(1);
+}
+console.log(`\n${(statSync('dist/synkraos.html').size / 1024 / 1024).toFixed(2)} MB · listo`);
