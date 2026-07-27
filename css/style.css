@@ -1440,6 +1440,85 @@ select.field__control {
 .theme-option:hover { color: var(--text); border-color: var(--border-strong); }
 .theme-option.is-active { color: var(--text); border-color: var(--accent); background: var(--accent-soft); }
 
+/* ------------------------------------------------- EMBUDO Y CRONOLOGÍA -- */
+
+.funnel { display: grid; gap: 8px; }
+.funnel__row {
+  display: grid;
+  grid-template-columns: 96px 1fr 28px 74px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+}
+.funnel__stage { color: var(--text-muted); }
+.funnel__bar {
+  height: 8px;
+  background: var(--surface-3);
+  border-radius: 99px;
+  overflow: hidden;
+}
+.funnel__bar i {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-strong));
+  transition: width 0.4s var(--ease);
+}
+.funnel__count { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.funnel__value { text-align: right; color: var(--text-subtle); font-variant-numeric: tabular-nums; }
+
+.timeline { display: grid; gap: 4px; position: relative; }
+.timeline__item {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 12px;
+  padding: 10px 0;
+  position: relative;
+}
+/* Línea vertical que une los hitos. */
+.timeline__item:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 24px;
+  bottom: -4px;
+  width: 1px;
+  background: var(--border-strong);
+}
+.timeline__dot {
+  width: 9px;
+  height: 9px;
+  margin-top: 6px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.timeline__text { font-size: 14px; }
+.timeline__meta { font-size: 11.5px; color: var(--text-subtle); margin-top: 2px; }
+
+/* --------------------------------------------------------------- WIKI --- */
+
+.wiki { display: grid; gap: 12px; }
+.wiki__note {
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.wiki__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.wiki__title { font-size: 15px; }
+.wiki__meta { font-size: 11.5px; color: var(--text-subtle); margin-top: 3px; }
+.wiki__actions { display: flex; gap: 6px; flex-shrink: 0; }
+.wiki__body {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+}
+
 /* ------------------------------------------------------------- LICENCIA -- */
 
 .license {

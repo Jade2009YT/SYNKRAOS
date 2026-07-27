@@ -12,7 +12,7 @@ Un mismo sistema sirve a tres perfiles distintos, y cada uno ve solo lo suyo:
 
 | Perfil | Qué ve |
 |---|---|
-| **Synkra Admin** | Alta y baja de negocios, activación de módulos, registro de actividad, copias de seguridad |
+| **Synkra Admin** | Panel de la empresa, negocios, CRM, facturación, contratos, licencias, referidos, nóminas propias, alertas, wiki y actividad |
 | **Administración del negocio** | Agenda, TPV, ventas, cocina, sala, delivery, inventario, clientes, servicios, equipo, turnos, tareas, ausencias, nóminas, mensajes, contratos, soporte |
 | **Empleado** | Su espacio, fichaje, tareas, vacaciones, nóminas, documentos, mensajes, y los módulos operativos que le correspondan |
 
@@ -130,6 +130,7 @@ js/license.js       Licencias firmadas (ECDSA P-256)
 js/store.js         Modelo de datos, persistencia y migraciones
 js/auth.js          Acceso, verificación de credenciales y primer inicio
 js/views.js         Registro de vistas: cada pantalla y su HTML
+js/reports.js       Informes imprimibles (cierre diario, balance, facturas)
 js/app.js           Arranque, navegación y manejadores de acciones
 assets/             Iconos y tipografías de marca
 ```
@@ -171,6 +172,59 @@ if (!values) return; // el usuario canceló
 
 La navegación se genera sola a partir del registro, así que el menú nunca puede
 enlazar a una pantalla que no exista.
+
+---
+
+## Synkra por dentro
+
+El panel de administración no gestiona solo a los clientes: **Synkra se gestiona
+con su propio producto**.
+
+| Sección | Para qué |
+|---|---|
+| **Panel** | Ingresos recurrentes, cobros del mes, avisos y embudo comercial |
+| **CRM** | Oportunidades con etapa e historial. Un lead ganado se convierte en negocio con un clic |
+| **Facturación** | Facturas a los clientes, control de vencidas y factura imprimible con IVA |
+| **Contratos** | Cuota y alta de cada cliente. Facturar la cuota del mes es un botón |
+| **Licencias** | Emisión, renovación y clave de firma |
+| **Referidos** | Quién recomienda a quién y qué recompensa queda por pagar |
+| **Nóminas** | Retribución del equipo de Synkra |
+| **Alertas** | Licencias por vencer, facturas impagadas, clientes inactivos |
+| **Wiki** | Guion de venta, pasos de instalación, política de precios |
+
+Las alertas **se calculan al vuelo**, no se almacenan: un aviso guardado se queda
+obsoleto en cuanto cambia el dato que lo provocó.
+
+## Informes
+
+`js/reports.js` genera **cierre diario**, **balance mensual** y **facturas** como
+documento imprimible, y abre el diálogo del sistema — donde "Guardar como PDF"
+está a un clic, tanto en Android como en escritorio.
+
+No se usa ninguna librería de PDF. El código antiguo llamaba a jsPDF sin cargarla
+nunca, así que fallaba siempre; incrustarla habrían sido 350 KB. Con HTML y
+estilos de impresión el resultado es igual de bueno, funciona sin conexión y no
+añade peso.
+
+---
+
+## Preparado para sincronizar
+
+El montaje de tablet en barra + móviles + pantalla de cocina necesita que los
+dispositivos compartan datos. La base ya está puesta:
+
+- Cada registro que se crea o edita pasa por `Store.touch()`, que sella
+  `updatedAt` y `updatedBy`.
+- Todo cambio se anota en un **registro de salida** (`data.outbox`) con número de
+  secuencia, colección, identificador y operación.
+- **Los borrados dejan lápida.** Si un borrado solo quitara el registro del array,
+  el siguiente dispositivo que sincronizara lo devolvería a la vida.
+- `Store.pendingChanges()` da lo que falta por subir y `Store.markSynced(seq)`
+  confirma hasta dónde aceptó el servidor.
+
+Falta la otra mitad: el servidor y la política de conflictos por entidad. No
+todos se resuelven igual — en una ficha de cliente gana la última edición, pero
+en el stock hay que **sumar los dos descuentos**, no quedarse con uno.
 
 ---
 

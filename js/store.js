@@ -84,6 +84,9 @@ const Store = (() => {
   let currentUser = null;
   let currentBusiness = null;
 
+  /** Colecciones internas de Synkra: la empresa gestionada con su propio producto. */
+  const SYNKRA_COLLECTIONS = ['leads', 'facturas', 'contratos', 'nominas', 'referidos', 'wiki'];
+
   function emptyData() {
     return {
       schemaVersion: SCHEMA_VERSION,
@@ -92,7 +95,10 @@ const Store = (() => {
       users: [],
       businessData: {},
       licencias: [],
+      synkra: { leads: [], facturas: [], contratos: [], nominas: [], referidos: [], wiki: [] },
       auditLog: [],
+      // Registro de cambios pendientes de subir al servidor. Ver `track()`.
+      outbox: [],
       security: { loginAttempts: {} },
     };
   }
@@ -185,6 +191,11 @@ const Store = (() => {
     next.users = Array.isArray(next.users) ? next.users : [];
     next.auditLog = Array.isArray(next.auditLog) ? next.auditLog : [];
     next.licencias = Array.isArray(next.licencias) ? next.licencias : [];
+    next.outbox = Array.isArray(next.outbox) ? next.outbox : [];
+    next.synkra = next.synkra && typeof next.synkra === 'object' ? next.synkra : {};
+    for (const key of SYNKRA_COLLECTIONS) {
+      if (!Array.isArray(next.synkra[key])) next.synkra[key] = [];
+    }
     next.businessData = next.businessData && typeof next.businessData === 'object' ? next.businessData : {};
     next.security = next.security && typeof next.security === 'object' ? next.security : { loginAttempts: {} };
     next.security.loginAttempts = next.security.loginAttempts || {};
@@ -369,6 +380,54 @@ const Store = (() => {
       record.count += 1;
       record.lastAttempt = Date.now();
       data.security.loginAttempts[email] = record;
+    }
+    save();
+  }
+
+  /* ------------------------------------------------- BASE DE SINCRONIZACIÓN */
+
+  const OUTBOX_LIMIT = 5000;
+
+  /**
+   * Anota un cambio para poder subirlo después al servidor.
+   *
+   * Un borrado no puede limitarse a quitar el registro del array: si no queda
+   * constancia, el siguiente dispositivo que sincronice lo devolvería a la
+   * vida. Por eso los borrados dejan una lápida en el registro de cambios.
+   */
+  function track(collection, id, op = 'upsert', businessId = currentBusiness?.id || null) {
+    data.outbox.push({
+      seq: data.outbox.length ? data.outbox[data.outbox.length - 1].seq + 1 : 1,
+      businessId,
+      collection,
+      id,
+      op,
+      at: new Date().toISOString(),
+      by: currentUser ? currentUser.id : null,
+    });
+    if (data.outbox.length > OUTBOX_LIMIT) data.outbox.splice(0, data.outbox.length - OUTBOX_LIMIT);
+  }
+
+  /**
+   * Marca un registro como modificado y lo anota. Todo lo que se cree o edite
+   * debe pasar por aquí para que la sincronización sepa qué enviar.
+   */
+  function touch(collection, record, businessId) {
+    if (!record) return record;
+    record.updatedAt = new Date().toISOString();
+    if (currentUser) record.updatedBy = currentUser.id;
+    track(collection, record.id, 'upsert', businessId);
+    return record;
+  }
+
+  /** Cambios aún no confirmados por el servidor. */
+  const pendingChanges = () => data.outbox.filter((entry) => !entry.syncedAt);
+
+  /** Marca como sincronizados los cambios hasta un número de secuencia. */
+  function markSynced(untilSeq) {
+    const at = new Date().toISOString();
+    for (const entry of data.outbox) {
+      if (entry.seq <= untilSeq && !entry.syncedAt) entry.syncedAt = at;
     }
     save();
   }
@@ -666,6 +725,91 @@ const Store = (() => {
       { id: S.uid('vta'), concepto: 'OR-0000 · Diagnosis electrónica', importe: 40, metodo: 'tarjeta', fecha: hoy, hora: '11:20', createdBy: userId('miguel@talleresnervion.com') },
     ];
 
+    /* --- Synkra por dentro ------------------------------------------------ */
+    const hace = (dias) => {
+      const date = new Date();
+      date.setDate(date.getDate() - dias);
+      return date.toISOString().slice(0, 10);
+    };
+    const enDiasIso = (dias) => {
+      const date = new Date();
+      date.setDate(date.getDate() + dias);
+      return date.toISOString().slice(0, 10);
+    };
+    const iso = (dias) => {
+      const date = new Date();
+      date.setDate(date.getDate() - dias);
+      return date.toISOString();
+    };
+
+    data.synkra.leads = [
+      {
+        id: S.uid('lead'), nombre: 'Bar La Esquina', contacto: 'Rosa Iglesias', sector: 'restaurante',
+        telefono: '+34 611 900 100', email: 'rosa@barlaesquina.es', valor: 700, estado: 'propuesta',
+        notas: 'Quiere sustituir el TPV antiguo. Le preocupa el traspaso de datos.',
+        timeline: [
+          { at: iso(12), texto: 'Oportunidad creada', by: 'Álvaro Rodrigo' },
+          { at: iso(9), texto: 'Llamada: le interesa sobre todo el control horario', by: 'Álvaro Rodrigo' },
+          { at: iso(4), texto: 'Demo: enseñada la sala y la cocina en tablet', by: 'Santiago López' },
+          { at: iso(2), texto: 'Etapa → Propuesta enviada', by: 'Santiago López' },
+        ],
+        createdAt: iso(12),
+      },
+      {
+        id: S.uid('lead'), nombre: 'Clínica Dental Sonrisa', contacto: 'Dr. Ferrán', sector: 'clinica',
+        telefono: '+34 611 900 200', email: 'info@clinicasonrisa.es', valor: 900, estado: 'demo',
+        notas: 'Tres sillones. Necesita agenda con recordatorios.',
+        timeline: [
+          { at: iso(6), texto: 'Oportunidad creada', by: 'Nerea Ortiz' },
+          { at: iso(3), texto: 'Demo: muy buena acogida de la agenda', by: 'Nerea Ortiz' },
+        ],
+        createdAt: iso(6),
+      },
+      {
+        id: S.uid('lead'), nombre: 'Peluquería Nova', contacto: 'Marta', sector: 'peluqueria',
+        telefono: '+34 611 900 300', email: '', valor: 588, estado: 'nuevo', notas: 'Contacto en frío desde Instagram.',
+        timeline: [{ at: iso(1), texto: 'Oportunidad creada', by: 'Álvaro Rodrigo' }],
+        createdAt: iso(1),
+      },
+    ];
+
+    data.synkra.contratos = [
+      { id: S.uid('csk'), businessId: 'PELU-001', plan: 'completo', cuota: 49, alta: 199, inicio: hace(120), fin: enDiasIso(245), estado: 'activo', notas: '', createdAt: iso(120) },
+      { id: S.uid('csk'), businessId: 'REST-001', plan: 'multi', cuota: 99, alta: 299, inicio: hace(80), fin: enDiasIso(30), estado: 'activo', notas: 'Dos salas.', createdAt: iso(80) },
+      { id: S.uid('csk'), businessId: 'TALL-001', plan: 'completo', cuota: 49, alta: 199, inicio: hace(35), fin: null, estado: 'activo', notas: '', createdAt: iso(35) },
+    ];
+
+    const year = new Date().getFullYear();
+    data.synkra.facturas = [
+      { id: S.uid('fac'), numero: `F${year}-0001`, businessId: 'PELU-001', concepto: 'Alta e instalación · plan completo', importe: 199, fecha: hace(120), vencimiento: hace(105), estado: 'cobrada', cobradaEl: hace(112) },
+      { id: S.uid('fac'), numero: `F${year}-0002`, businessId: 'REST-001', concepto: 'Alta e instalación · plan multi-local', importe: 299, fecha: hace(80), vencimiento: hace(65), estado: 'cobrada', cobradaEl: hace(72) },
+      { id: S.uid('fac'), numero: `F${year}-0003`, businessId: 'PELU-001', concepto: 'Cuota SynkraOS · mes en curso', importe: 49, fecha: hace(20), vencimiento: hace(5), estado: 'emitida' },
+      { id: S.uid('fac'), numero: `F${year}-0004`, businessId: 'TALL-001', concepto: 'Cuota SynkraOS · mes en curso', importe: 49, fecha: hace(6), vencimiento: enDiasIso(9), estado: 'emitida' },
+    ];
+
+    data.synkra.referidos = [
+      { id: S.uid('ref'), referidoPor: 'PELU-001', nombre: 'Barbería Central', contacto: 'Diego', recompensa: 49, estado: 'convertido', recompensaPagada: false, notas: 'María se lo comentó a un amigo.', fecha: hace(14) },
+      { id: S.uid('ref'), referidoPor: 'REST-001', nombre: 'Cafetería Mónaco', contacto: '', recompensa: 49, estado: 'pendiente', recompensaPagada: false, notas: '', fecha: hace(3) },
+    ];
+
+    data.synkra.wiki = [
+      {
+        id: S.uid('wik'), titulo: 'Guion de la primera llamada', categoria: 'Ventas',
+        contenido: 'Objetivo: conseguir una demo de 20 minutos en su local, no vender por teléfono.\n\n1. ¿Cómo lleváis hoy el control horario? (casi todos dicen papel o Excel)\n2. Recordar que el registro de jornada es obligatorio y que Inspección lo puede pedir.\n3. Ofrecer pasar 20 minutos a enseñarlo en su propia tablet.\n\nSi objetan el precio: comparar con lo que ya pagan en herramientas sueltas.',
+        createdAt: iso(40), updatedAt: iso(10),
+      },
+      {
+        id: S.uid('wik'), titulo: 'Pasos de instalación en el cliente', categoria: 'Instalación',
+        contenido: '1. Crear el negocio desde el panel y ajustar los módulos de su sector.\n2. Emitir la licencia y descargar el JSON.\n3. En cada dispositivo: abrir la URL, Añadir a pantalla de inicio, instalar la licencia.\n4. Activar el fijado de pantalla en la tablet de barra.\n5. Dar de alta al equipo y explicar que cada uno crea su contraseña al entrar.\n6. Dejar hecho el primer fichaje con ellos delante.',
+        createdAt: iso(30), updatedAt: iso(30),
+      },
+      {
+        id: S.uid('wik'), titulo: 'Precios y descuentos', categoria: 'Ventas',
+        contenido: 'Alta: 199 €. Cuota: 49 €/mes o 490 €/año.\nMulti-local: 99 €/mes.\n\nMargen de negociación: se puede dejar el alta a mitad para cerrar, pero NUNCA bajar la cuota por debajo de 29 €: por debajo se pierde dinero con el soporte.',
+        createdAt: iso(25), updatedAt: iso(5),
+      },
+    ];
+
     logAction('seed', 'Datos de demostración generados');
     save();
     return data;
@@ -696,6 +840,10 @@ const Store = (() => {
 
     // Consultas
     bucket, staff, hasModule, isSynkraAdmin, isBusinessAdmin, nextBusinessCode,
+
+    // Sincronización
+    track, touch, pendingChanges, markSynced,
+    get synkra() { return data.synkra; },
 
     // Auditoría y preferencias
     logAction, getPrefs, setPref,

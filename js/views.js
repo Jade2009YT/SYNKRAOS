@@ -117,8 +117,8 @@ const Views = (() => {
 
   /** Estado efímero de la interfaz (filtros, búsqueda, ticket abierto). */
   const ui = {
-    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all', ausencias: 'pendiente', ordenes: 'abiertas' },
-    search: { productos: '', equipo: '', clientes: '', vehiculos: '' },
+    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all', ausencias: 'pendiente', ordenes: 'abiertas', crm: 'abiertos', facturas: 'all' },
+    search: { productos: '', equipo: '', clientes: '', vehiculos: '', wiki: '' },
     posTicket: [],
     selectedMesa: null,
     selectedChat: null,
@@ -432,7 +432,9 @@ const Views = (() => {
         subtitle: S.capitalize(S.formatDateLong(today)),
         actions: [
           { label: 'Registrar venta', action: 'ventas:new', icon: '＋' },
-          { label: 'Cierre del día', action: 'ventas:export', variant: 'btn--ghost', icon: '⬇️' },
+          { label: 'Cierre del día', action: 'informes:diario', variant: 'btn--ghost', icon: '🖨️' },
+          { label: 'Balance mensual', action: 'informes:mensual', variant: 'btn--ghost', icon: '📈' },
+          { label: 'CSV', action: 'ventas:export', variant: 'btn--ghost', icon: '⬇️' },
         ],
       })}
       ${statGrid([
@@ -1874,6 +1876,427 @@ const Views = (() => {
       )}`;
   }
 
+  /* ==================== SYNKRA: LA EMPRESA POR DENTRO ==================== */
+
+  const synkra = () => Store.synkra;
+  const businessName = (id) => Store.data.businesses.find((b) => b.id === id)?.name || 'Negocio eliminado';
+
+  /** Días que faltan para una fecha; negativo si ya pasó. */
+  const daysTo = (iso) => (iso ? Math.ceil((new Date(iso) - Date.now()) / 86400000) : null);
+
+  /**
+   * Avisos que exigen acción. Se calculan al vuelo en lugar de almacenarse:
+   * un aviso guardado se queda obsoleto en cuanto cambia el dato que lo causó.
+   */
+  function computeAlertas() {
+    const alertas = [];
+
+    for (const licencia of Store.data.licencias) {
+      const dias = daysTo(licencia.expiresAt);
+      if (dias === null) continue;
+      if (dias < 0) {
+        alertas.push({ tone: 'danger', icon: '🔒', titulo: `Licencia caducada · ${licencia.businessName}`, detalle: `Venció hace ${Math.abs(dias)} días`, accion: 'nav:licencias' });
+      } else if (dias <= 30) {
+        alertas.push({ tone: 'warn', icon: '⏳', titulo: `Licencia por renovar · ${licencia.businessName}`, detalle: `Caduca en ${dias} días`, accion: 'nav:licencias' });
+      }
+    }
+
+    for (const factura of synkra().facturas) {
+      if (factura.estado === 'cobrada') continue;
+      const dias = daysTo(factura.vencimiento);
+      if (dias !== null && dias < 0) {
+        alertas.push({ tone: 'danger', icon: '💸', titulo: `Factura vencida · ${businessName(factura.businessId)}`, detalle: `${factura.numero} · ${money(factura.importe)} · ${Math.abs(dias)} días de retraso`, accion: 'nav:facturacion' });
+      }
+    }
+
+    for (const contrato of synkra().contratos) {
+      const dias = daysTo(contrato.fin);
+      if (contrato.estado === 'activo' && dias !== null && dias >= 0 && dias <= 45) {
+        alertas.push({ tone: 'warn', icon: '📄', titulo: `Contrato por renovar · ${businessName(contrato.businessId)}`, detalle: `Termina en ${dias} días`, accion: 'nav:contratosSynkra' });
+      }
+    }
+
+    for (const business of Store.data.businesses) {
+      if (!Store.data.licencias.some((l) => l.businessId === business.id)) {
+        alertas.push({ tone: 'warn', icon: '🔑', titulo: `Sin licencia · ${business.name}`, detalle: 'El negocio no podrá entrar si el control de licencias está activo', accion: 'nav:licencias' });
+      }
+      const bucket = Store.data.businessData[business.id];
+      const ultimaVenta = bucket?.ventas?.length ? bucket.ventas[bucket.ventas.length - 1].fecha : null;
+      if (ultimaVenta) {
+        const inactivo = Math.floor((Date.now() - new Date(ultimaVenta)) / 86400000);
+        if (inactivo > 21) {
+          alertas.push({ tone: 'warn', icon: '😴', titulo: `Cliente inactivo · ${business.name}`, detalle: `Sin ventas desde hace ${inactivo} días`, accion: 'nav:negocios' });
+        }
+      }
+    }
+
+    const orden = { danger: 0, warn: 1, info: 2 };
+    return alertas.sort((a, b) => orden[a.tone] - orden[b.tone]);
+  }
+
+  /* --- Panel interno --------------------------------------------------- */
+
+  function renderPanelSynkra() {
+    const negocios = Store.data.businesses;
+    const facturas = synkra().facturas;
+    const mes = S.today().slice(0, 7);
+
+    const mrr = synkra().contratos.filter((c) => c.estado === 'activo').reduce((sum, c) => sum + (Number(c.cuota) || 0), 0);
+    const cobradoMes = facturas.filter((f) => f.estado === 'cobrada' && String(f.fecha).startsWith(mes)).reduce((sum, f) => sum + Number(f.importe || 0), 0);
+    const pendiente = facturas.filter((f) => f.estado !== 'cobrada').reduce((sum, f) => sum + Number(f.importe || 0), 0);
+    const alertas = computeAlertas();
+
+    const embudo = ['nuevo', 'contactado', 'demo', 'propuesta', 'ganado', 'perdido'];
+    const leads = synkra().leads;
+
+    return `
+      ${pageHeader({ title: 'Panel Synkra', subtitle: 'La empresa de un vistazo' })}
+      ${statGrid([
+        { icon: '🔁', label: 'Ingresos recurrentes', value: money(mrr), sub: 'Cuotas activas al mes', tone: 'ok' },
+        { icon: '🏢', label: 'Clientes', value: String(negocios.length), sub: `${Store.data.users.length} usuarios` },
+        { icon: '💶', label: 'Cobrado este mes', value: money(cobradoMes) },
+        { icon: '⏰', label: 'Pendiente de cobro', value: money(pendiente), tone: pendiente ? 'warn' : undefined },
+      ])}
+
+      <div class="quick-actions">
+        <button class="quick-action" data-action="crm:new"><span class="quick-action__icon">🎯</span><span class="quick-action__label">Nuevo lead</span></button>
+        <button class="quick-action" data-action="facturacion:new"><span class="quick-action__icon">🧾</span><span class="quick-action__label">Emitir factura</span></button>
+        <button class="quick-action" data-action="negocios:new"><span class="quick-action__icon">🏢</span><span class="quick-action__label">Alta de negocio</span></button>
+        <button class="quick-action" data-action="licencias:issue"><span class="quick-action__icon">🔑</span><span class="quick-action__label">Emitir licencia</span></button>
+      </div>
+
+      <div class="grid-2">
+        ${section(
+          'Avisos que requieren acción',
+          listOf(
+            alertas.slice(0, 6),
+            (a) =>
+              listRow({
+                title: `${a.icon} ${a.titulo}`,
+                sub: a.detalle,
+                badge: `<span class="badge badge--${a.tone}">${a.tone === 'danger' ? 'Urgente' : 'Atención'}</span>`,
+              }),
+            { icon: '✅', title: 'Todo en orden', text: 'Ni licencias por vencer ni facturas pendientes.' }
+          ),
+          alertas.length > 6 ? `<button class="link-btn" data-action="nav:alertas">Ver ${alertas.length}</button>` : ''
+        )}
+        ${section(
+          'Embudo comercial',
+          leads.length
+            ? `<div class="funnel">
+                ${embudo
+                  .map((etapa) => {
+                    const items = leads.filter((l) => l.estado === etapa);
+                    const valor = items.reduce((sum, l) => sum + (Number(l.valor) || 0), 0);
+                    return `<div class="funnel__row">
+                      <span class="funnel__stage">${esc(S.capitalize(etapa))}</span>
+                      <span class="funnel__bar"><i style="width:${leads.length ? (items.length / leads.length) * 100 : 0}%"></i></span>
+                      <span class="funnel__count">${items.length}</span>
+                      <span class="funnel__value">${esc(money(valor))}</span>
+                    </div>`;
+                  })
+                  .join('')}
+              </div>`
+            : emptyState({ icon: '🎯', title: 'Sin oportunidades', text: 'Registra tus contactos comerciales para seguirlos.', action: { label: 'Nuevo lead', action: 'crm:new' } }),
+          `<button class="link-btn" data-action="nav:crm">Ver CRM</button>`
+        )}
+      </div>`;
+  }
+
+  /* --- CRM ------------------------------------------------------------- */
+
+  const LEAD_STAGES = [
+    { value: 'nuevo', label: 'Nuevo', tone: 'muted' },
+    { value: 'contactado', label: 'Contactado', tone: 'info' },
+    { value: 'demo', label: 'Demo hecha', tone: 'info' },
+    { value: 'propuesta', label: 'Propuesta enviada', tone: 'warn' },
+    { value: 'ganado', label: 'Ganado', tone: 'ok' },
+    { value: 'perdido', label: 'Perdido', tone: 'danger' },
+  ];
+
+  function renderCrm() {
+    const filter = ui.filters.crm;
+    const all = [...synkra().leads].sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt));
+    const leads = filter === 'all' ? all : filter === 'abiertos' ? all.filter((l) => !['ganado', 'perdido'].includes(l.estado)) : all.filter((l) => l.estado === filter);
+
+    const abiertos = all.filter((l) => !['ganado', 'perdido'].includes(l.estado));
+    const ganados = all.filter((l) => l.estado === 'ganado');
+    const tasa = all.length ? Math.round((ganados.length / all.length) * 100) : 0;
+
+    return `
+      ${pageHeader({
+        title: 'CRM',
+        subtitle: 'Oportunidades comerciales y seguimiento',
+        actions: [{ label: 'Nuevo lead', action: 'crm:new', icon: '＋' }],
+      })}
+      ${statGrid([
+        { icon: '🎯', label: 'Oportunidades abiertas', value: String(abiertos.length), sub: money(abiertos.reduce((s, l) => s + (Number(l.valor) || 0), 0)) },
+        { icon: '🏆', label: 'Ganados', value: String(ganados.length), sub: `${tasa}% de conversión`, tone: 'ok' },
+        { icon: '📞', label: 'Sin contactar', value: String(all.filter((l) => l.estado === 'nuevo').length), tone: all.some((l) => l.estado === 'nuevo') ? 'warn' : undefined },
+        { icon: '💶', label: 'Valor en cartera', value: money(abiertos.reduce((s, l) => s + (Number(l.valor) || 0), 0)) },
+      ])}
+      ${filterBar('crm', [
+        { value: 'abiertos', label: 'Abiertos' },
+        ...LEAD_STAGES.map((s) => ({ value: s.value, label: s.label })),
+        { value: 'all', label: 'Todos' },
+      ], filter)}
+      ${listOf(
+        leads,
+        (lead) => {
+          const etapa = LEAD_STAGES.find((s) => s.value === lead.estado) || LEAD_STAGES[0];
+          const ultimo = lead.timeline?.[lead.timeline.length - 1];
+          return listRow({
+            title: lead.nombre,
+            sub: `${Store.BUSINESS_TYPES[lead.sector]?.label || lead.sector || 'Sector sin definir'}${lead.contacto ? ' · ' + lead.contacto : ''}`,
+            meta: [lead.telefono, lead.email].filter(Boolean).join(' · ') + (ultimo ? ` · último: ${ultimo.texto}` : ''),
+            trailing: lead.valor ? `<strong class="row__amount">${esc(money(lead.valor))}</strong>` : '',
+            badge: `<span class="badge badge--${etapa.tone}">${esc(etapa.label)}</span>`,
+            actions: [
+              { icon: '📝', label: 'Añadir seguimiento', action: 'crm:log', id: lead.id, tone: 'ok' },
+              { icon: '📋', label: 'Ver historial', action: 'crm:timeline', id: lead.id },
+              { icon: '✏️', label: 'Editar', action: 'crm:edit', id: lead.id },
+              lead.estado === 'ganado' && { icon: '🏢', label: 'Convertir en negocio', action: 'crm:convert', id: lead.id },
+              { icon: '🗑️', label: 'Eliminar', action: 'crm:delete', id: lead.id, tone: 'danger' },
+            ],
+          });
+        },
+        { icon: '🎯', title: 'Sin oportunidades', text: 'Cada conversación con un negocio potencial vive aquí.', action: { label: 'Nuevo lead', action: 'crm:new' } }
+      )}`;
+  }
+
+  /* --- Facturación ------------------------------------------------------ */
+
+  function renderFacturacion() {
+    const filter = ui.filters.facturas;
+    const all = [...synkra().facturas].sort((a, b) => String(b.numero).localeCompare(a.numero));
+    const facturas = filter === 'all' ? all : all.filter((f) => f.estado === filter);
+
+    const pendientes = all.filter((f) => f.estado !== 'cobrada');
+    const vencidas = pendientes.filter((f) => daysTo(f.vencimiento) < 0);
+    const mes = S.today().slice(0, 7);
+
+    return `
+      ${pageHeader({
+        title: 'Facturación',
+        subtitle: 'Facturas emitidas a los negocios',
+        actions: [{ label: 'Emitir factura', action: 'facturacion:new', icon: '＋' }],
+      })}
+      ${statGrid([
+        { icon: '💶', label: 'Cobrado este mes', value: money(all.filter((f) => f.estado === 'cobrada' && String(f.fecha).startsWith(mes)).reduce((s, f) => s + Number(f.importe || 0), 0)), tone: 'ok' },
+        { icon: '⏰', label: 'Pendiente', value: money(pendientes.reduce((s, f) => s + Number(f.importe || 0), 0)), sub: `${pendientes.length} facturas` },
+        { icon: '🚨', label: 'Vencidas', value: String(vencidas.length), sub: money(vencidas.reduce((s, f) => s + Number(f.importe || 0), 0)), tone: vencidas.length ? 'danger' : undefined },
+        { icon: '📄', label: 'Emitidas', value: String(all.length) },
+      ])}
+      ${filterBar('facturas', [
+        { value: 'all', label: 'Todas' },
+        { value: 'emitida', label: 'Pendientes' },
+        { value: 'cobrada', label: 'Cobradas' },
+      ], filter)}
+      ${listOf(
+        facturas,
+        (f) => {
+          const dias = daysTo(f.vencimiento);
+          const vencida = f.estado !== 'cobrada' && dias !== null && dias < 0;
+          return listRow({
+            title: `${f.numero} · ${businessName(f.businessId)}`,
+            sub: f.concepto,
+            meta: `Emitida ${formatDate(f.fecha)} · vence ${formatDate(f.vencimiento)}${vencida ? ` · ${Math.abs(dias)} días de retraso` : ''}`,
+            trailing: `<strong class="row__amount">${esc(money(f.importe))}</strong>`,
+            badge: f.estado === 'cobrada'
+              ? '<span class="badge badge--ok">Cobrada</span>'
+              : vencida
+              ? '<span class="badge badge--danger">Vencida</span>'
+              : '<span class="badge badge--warn">Pendiente</span>',
+            actions: [
+              f.estado !== 'cobrada' && { icon: '✅', label: 'Marcar cobrada', action: 'facturacion:paid', id: f.id, tone: 'ok' },
+              { icon: '🖨️', label: 'Imprimir o guardar en PDF', action: 'facturacion:print', id: f.id },
+              { icon: '🗑️', label: 'Eliminar', action: 'facturacion:delete', id: f.id, tone: 'danger' },
+            ],
+          });
+        },
+        { icon: '🧾', title: 'Sin facturas', text: 'Emite la primera factura a un cliente.', action: { label: 'Emitir factura', action: 'facturacion:new' } }
+      )}`;
+  }
+
+  /* --- Contratos con clientes ------------------------------------------- */
+
+  function renderContratosSynkra() {
+    const contratos = [...synkra().contratos].sort((a, b) => String(b.inicio).localeCompare(a.inicio));
+    const activos = contratos.filter((c) => c.estado === 'activo');
+
+    return `
+      ${pageHeader({
+        title: 'Contratos',
+        subtitle: 'Acuerdos con cada negocio cliente',
+        actions: [{ label: 'Nuevo contrato', action: 'contratosSynkra:new', icon: '＋' }],
+      })}
+      ${statGrid([
+        { icon: '📄', label: 'Activos', value: String(activos.length), tone: 'ok' },
+        { icon: '🔁', label: 'Cuota mensual', value: money(activos.reduce((s, c) => s + Number(c.cuota || 0), 0)) },
+        { icon: '💶', label: 'Altas cobradas', value: money(contratos.reduce((s, c) => s + Number(c.alta || 0), 0)) },
+        { icon: '⏳', label: 'Vencen en 45 días', value: String(contratos.filter((c) => c.estado === 'activo' && daysTo(c.fin) !== null && daysTo(c.fin) <= 45 && daysTo(c.fin) >= 0).length), tone: 'warn' },
+      ])}
+      ${listOf(
+        contratos,
+        (c) =>
+          listRow({
+            title: businessName(c.businessId),
+            sub: `Plan ${c.plan} · ${money(c.cuota)}/mes · alta ${money(c.alta)}`,
+            meta: `Desde ${formatDate(c.inicio)}${c.fin ? ` hasta ${formatDate(c.fin)}` : ' · sin fecha de fin'}${c.notas ? ' · ' + c.notas : ''}`,
+            badge: stateBadge(c.estado),
+            actions: [
+              c.estado === 'activo' && { icon: '🧾', label: 'Facturar la cuota', action: 'contratosSynkra:invoice', id: c.id, tone: 'ok' },
+              c.estado === 'activo' && { icon: '⏹️', label: 'Dar de baja', action: 'contratosSynkra:end', id: c.id },
+              { icon: '🗑️', label: 'Eliminar', action: 'contratosSynkra:delete', id: c.id, tone: 'danger' },
+            ],
+          }),
+        { icon: '📄', title: 'Sin contratos', text: 'Registra el acuerdo con cada cliente para controlar la cuota.', action: { label: 'Nuevo contrato', action: 'contratosSynkra:new' } }
+      )}`;
+  }
+
+  /* --- Nóminas del equipo Synkra ---------------------------------------- */
+
+  function renderNominasSynkra() {
+    const nominas = [...synkra().nominas].sort((a, b) => String(b.mes).localeCompare(a.mes));
+    const mes = S.today().slice(0, 7);
+    const delMes = nominas.filter((n) => n.mes === mes);
+
+    return `
+      ${pageHeader({
+        title: 'Nóminas del equipo',
+        subtitle: 'Retribución del equipo de Synkra',
+        actions: [{ label: 'Registrar nómina', action: 'nominasSynkra:new', icon: '＋' }],
+      })}
+      ${statGrid([
+        { icon: '👥', label: 'Equipo', value: String(Store.data.synkraUsers.length) },
+        { icon: '💳', label: 'Coste este mes', value: money(delMes.reduce((s, n) => s + Number(n.total || 0), 0)) },
+        { icon: '📆', label: 'Registradas', value: String(nominas.length) },
+      ])}
+      ${listOf(
+        nominas,
+        (n) =>
+          listRow({
+            title: `${Store.data.synkraUsers.find((u) => u.id === n.userId)?.name || 'Persona eliminada'} · ${n.mes}`,
+            sub: `Base ${money(n.base)}${n.variable ? ` · variable ${money(n.variable)}` : ''}`,
+            meta: n.notas || '',
+            trailing: `<strong class="row__amount">${esc(money(n.total))}</strong>`,
+            badge: n.pagada ? '<span class="badge badge--ok">Pagada</span>' : '<span class="badge badge--warn">Pendiente</span>',
+            actions: [
+              !n.pagada && { icon: '✅', label: 'Marcar pagada', action: 'nominasSynkra:paid', id: n.id, tone: 'ok' },
+              { icon: '🗑️', label: 'Eliminar', action: 'nominasSynkra:delete', id: n.id, tone: 'danger' },
+            ],
+          }),
+        { icon: '💳', title: 'Sin nóminas registradas', text: 'Lleva aquí la retribución del equipo.', action: { label: 'Registrar nómina', action: 'nominasSynkra:new' } }
+      )}`;
+  }
+
+  /* --- Referidos --------------------------------------------------------- */
+
+  function renderReferidos() {
+    const referidos = [...synkra().referidos].sort((a, b) => String(b.fecha).localeCompare(a.fecha));
+    const convertidos = referidos.filter((r) => r.estado === 'convertido');
+
+    return `
+      ${pageHeader({
+        title: 'Referidos',
+        subtitle: 'Clientes que traen clientes',
+        actions: [{ label: 'Registrar referido', action: 'referidos:new', icon: '＋' }],
+      })}
+      ${statGrid([
+        { icon: '🤝', label: 'Referidos', value: String(referidos.length) },
+        { icon: '🏆', label: 'Convertidos', value: String(convertidos.length), sub: referidos.length ? `${Math.round((convertidos.length / referidos.length) * 100)}% de éxito` : '', tone: 'ok' },
+        { icon: '🎁', label: 'Recompensas pendientes', value: money(referidos.filter((r) => r.estado === 'convertido' && !r.recompensaPagada).reduce((s, r) => s + Number(r.recompensa || 0), 0)), tone: 'warn' },
+      ])}
+      <p class="note">Sugerencia: un mes gratis para quien recomienda y descuento en el alta para el recomendado. Es la vía de captación más barata que tienes.</p>
+      ${listOf(
+        referidos,
+        (r) =>
+          listRow({
+            title: r.nombre,
+            sub: `Recomendado por ${businessName(r.referidoPor)}${r.contacto ? ' · ' + r.contacto : ''}`,
+            meta: `${formatDate(r.fecha)}${r.recompensa ? ` · recompensa ${money(r.recompensa)}` : ''}${r.notas ? ' · ' + r.notas : ''}`,
+            badge: r.estado === 'convertido'
+              ? `<span class="badge badge--${r.recompensaPagada ? 'ok' : 'warn'}">${r.recompensaPagada ? 'Recompensa pagada' : 'Recompensa pendiente'}</span>`
+              : stateBadge(r.estado),
+            actions: [
+              r.estado === 'pendiente' && { icon: '🏆', label: 'Marcar convertido', action: 'referidos:convert', id: r.id, tone: 'ok' },
+              r.estado === 'convertido' && !r.recompensaPagada && { icon: '🎁', label: 'Recompensa pagada', action: 'referidos:reward', id: r.id, tone: 'ok' },
+              { icon: '🗑️', label: 'Eliminar', action: 'referidos:delete', id: r.id, tone: 'danger' },
+            ],
+          }),
+        { icon: '🤝', title: 'Sin referidos', text: 'Pide recomendaciones a tus clientes contentos.', action: { label: 'Registrar referido', action: 'referidos:new' } }
+      )}`;
+  }
+
+  /* --- Centro de alertas -------------------------------------------------- */
+
+  function renderAlertas() {
+    const alertas = computeAlertas();
+    return `
+      ${pageHeader({ title: 'Alertas', subtitle: `${alertas.length} avisos abiertos` })}
+      ${statGrid([
+        { icon: '🚨', label: 'Urgentes', value: String(alertas.filter((a) => a.tone === 'danger').length), tone: 'danger' },
+        { icon: '⚠️', label: 'Requieren atención', value: String(alertas.filter((a) => a.tone === 'warn').length), tone: 'warn' },
+      ])}
+      ${listOf(
+        alertas,
+        (a) =>
+          listRow({
+            title: `${a.icon} ${a.titulo}`,
+            sub: a.detalle,
+            badge: `<span class="badge badge--${a.tone}">${a.tone === 'danger' ? 'Urgente' : 'Atención'}</span>`,
+            actions: [{ icon: '→', label: 'Ir', action: a.accion, id: '' }],
+          }),
+        { icon: '✅', title: 'Nada pendiente', text: 'No hay licencias por vencer, facturas impagadas ni clientes inactivos.' }
+      )}`;
+  }
+
+  /* --- Wiki interna -------------------------------------------------------- */
+
+  function renderWiki() {
+    const query = S.normalize(ui.search.wiki);
+    let notas = [...synkra().wiki].sort((a, b) => String(b.updatedAt).localeCompare(a.updatedAt));
+    if (query) {
+      notas = notas.filter((n) => S.normalize(n.titulo).includes(query) || S.normalize(n.contenido).includes(query) || S.normalize(n.categoria).includes(query));
+    }
+    const categorias = [...new Set(synkra().wiki.map((n) => n.categoria).filter(Boolean))];
+
+    return `
+      ${pageHeader({
+        title: 'Wiki interna',
+        subtitle: 'Procedimientos, precios y respuestas tipo',
+        actions: [{ label: 'Nueva nota', action: 'wiki:new', icon: '＋' }],
+      })}
+      <label class="search">
+        <span class="search__icon" aria-hidden="true">🔍</span>
+        <input type="search" class="search__input" placeholder="Buscar en la wiki…"
+               value="${esc(ui.search.wiki)}" data-input="wiki:search" aria-label="Buscar en la wiki">
+      </label>
+      ${categorias.length ? `<p class="note">Categorías: ${categorias.map((c) => esc(c)).join(' · ')}</p>` : ''}
+      ${
+        notas.length
+          ? `<div class="wiki">${notas
+              .map(
+                (n) => `
+        <article class="wiki__note">
+          <header class="wiki__head">
+            <div>
+              <h3 class="wiki__title">${esc(n.titulo)}</h3>
+              <p class="wiki__meta">${esc(n.categoria || 'Sin categoría')} · actualizada el ${esc(formatDate(String(n.updatedAt).slice(0, 10)))}</p>
+            </div>
+            <div class="wiki__actions">
+              <button class="icon-btn" data-action="wiki:edit" data-id="${esc(n.id)}" aria-label="Editar">✏️</button>
+              <button class="icon-btn icon-btn--danger" data-action="wiki:delete" data-id="${esc(n.id)}" aria-label="Eliminar">🗑️</button>
+            </div>
+          </header>
+          <p class="wiki__body">${esc(n.contenido)}</p>
+        </article>`
+              )
+              .join('')}</div>`
+          : emptyState({ icon: '📚', title: 'Wiki vacía', text: 'Guarda aquí lo que repetís: guion de venta, precios, pasos de instalación.', action: { label: 'Nueva nota', action: 'wiki:new' } })
+      }`;
+  }
+
   function renderActividad() {
     const log = Store.data.auditLog;
     return `
@@ -2023,7 +2446,15 @@ const Views = (() => {
     documentos:  { label: 'Documentos', icon: '📁', roles: ['empleado'], render: renderDocumentos },
     mensajes:    { label: 'Mensajes', icon: '💬', roles: ['empleado'], render: renderMensajes },
 
-    negocios:    { label: 'Negocios', icon: '🏢', roles: ['synkra'], render: renderNegocios },
+    panel:            { label: 'Panel', icon: '📊', roles: ['synkra'], render: renderPanelSynkra },
+    negocios:         { label: 'Negocios', icon: '🏢', roles: ['synkra'], render: renderNegocios },
+    crm:              { label: 'CRM', icon: '🎯', roles: ['synkra'], render: renderCrm },
+    facturacion:      { label: 'Facturación', icon: '🧾', roles: ['synkra'], render: renderFacturacion },
+    contratosSynkra:  { label: 'Contratos', icon: '📄', roles: ['synkra'], render: renderContratosSynkra },
+    nominasSynkra:    { label: 'Nóminas', icon: '💳', roles: ['synkra'], render: renderNominasSynkra },
+    referidos:        { label: 'Referidos', icon: '🤝', roles: ['synkra'], render: renderReferidos },
+    alertas:          { label: 'Alertas', icon: '🔔', roles: ['synkra'], render: renderAlertas },
+    wiki:             { label: 'Wiki', icon: '📚', roles: ['synkra'], render: renderWiki },
     licencias:   { label: 'Licencias', icon: '🔑', roles: ['synkra'], render: renderLicencias },
     actividad:   { label: 'Actividad', icon: '📜', roles: ['synkra'], render: renderActividad },
 
@@ -2044,7 +2475,10 @@ const Views = (() => {
       'espacio', 'fichaje', 'agenda', 'vehiculos', 'ordenes', 'pos', 'cocina', 'mesas', 'delivery', 'inventario',
       'clientes', 'tareas', 'vacaciones', 'nominas', 'documentos', 'mensajes', 'ajustes',
     ],
-    synkra: ['negocios', 'licencias', 'actividad', 'ajustes'],
+    synkra: [
+      'panel', 'negocios', 'crm', 'facturacion', 'contratosSynkra', 'licencias',
+      'referidos', 'nominasSynkra', 'alertas', 'wiki', 'actividad', 'ajustes',
+    ],
   };
 
   /** Vistas disponibles para el usuario actual, en orden de menú. */
@@ -2062,5 +2496,6 @@ const Views = (() => {
     staffName, openFichaje, openDescanso, workedMinutesToday, agendaItems, isRestaurant,
     monthMinutes, monthExtraMinutes, EXTRA_RATE,
     vehiculoLabel, clienteName, daysUntil, ORDEN_FLOW,
+    computeAlertas, businessName, LEAD_STAGES,
   };
 })();

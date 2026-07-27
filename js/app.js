@@ -242,9 +242,29 @@
   }
 
   const findIn = (collection, id) => Store.bucket()[collection].find((item) => item.id === id);
+
+  /**
+   * Borra un registro dejando constancia del borrado. Sin esa lápida, el
+   * siguiente dispositivo que sincronice devolvería el registro a la vida.
+   */
   const removeFrom = (collection, id) => {
     const bucket = Store.bucket();
     bucket[collection] = bucket[collection].filter((item) => item.id !== id);
+    Store.track(collection, id, 'delete');
+  };
+
+  /** Añade un registro nuevo a una colección del negocio activo. */
+  const addTo = (collection, record) => {
+    Store.bucket()[collection].push(record);
+    Store.touch(collection, record);
+    return record;
+  };
+
+  /** Aplica cambios sobre un registro existente. */
+  const editIn = (collection, record, changes) => {
+    Object.assign(record, changes);
+    Store.touch(collection, record);
+    return record;
   };
 
   async function confirmDelete(what) {
@@ -262,7 +282,7 @@
     /* — Navegación — */
     S.action('nav:go', ({ view }) => navigate(view));
     S.action('nav:more', showMoreMenu);
-    for (const shortcut of ['inicio', 'agenda', 'pos', 'ventas', 'inventario', 'tareas', 'equipo', 'soporte', 'clientes', 'vehiculos']) {
+    for (const shortcut of ['inicio', 'agenda', 'pos', 'ventas', 'inventario', 'tareas', 'equipo', 'soporte', 'clientes', 'vehiculos', 'licencias', 'facturacion', 'contratosSynkra', 'crm', 'alertas', 'negocios']) {
       S.action(`nav:${shortcut}`, () => navigate(shortcut));
     }
 
@@ -319,6 +339,8 @@
     registerLoyaltyActions();
     registerWorkshopActions();
     registerLicenseActions();
+    registerSynkraInternalActions();
+    registerReportActions();
     registerSynkraActions();
     registerConfigActions();
   }
@@ -2483,6 +2505,491 @@
       Store.data.licencias = Store.data.licencias.filter((l) => l.id !== id);
       commit('Registro eliminado');
     });
+  }
+
+  /* --- Synkra por dentro: CRM, facturación, contratos, wiki ------------------ */
+
+  const sk = () => Store.synkra;
+
+  /** Añade a una colección interna de Synkra dejando rastro para sincronizar. */
+  function addSynkra(collection, record) {
+    sk()[collection].push(record);
+    Store.touch(`synkra.${collection}`, record, null);
+    return record;
+  }
+
+  function removeSynkra(collection, id) {
+    sk()[collection] = sk()[collection].filter((item) => item.id !== id);
+    Store.track(`synkra.${collection}`, id, 'delete', null);
+  }
+
+  const businessOptions = () =>
+    Store.data.businesses.map((b) => ({ value: b.id, label: `${b.name} (${b.code})` }));
+
+  function registerSynkraInternalActions() {
+    /* — CRM — */
+    const leadFields = () => [
+      { name: 'nombre', label: 'Negocio o contacto', type: 'text', required: true },
+      { name: 'contacto', label: 'Persona de contacto', type: 'text', width: 'half' },
+      {
+        name: 'sector', label: 'Sector', type: 'select', width: 'half',
+        options: Object.entries(Store.BUSINESS_TYPES).map(([value, meta]) => ({ value, label: `${meta.icon} ${meta.label}` })),
+      },
+      { name: 'telefono', label: 'Teléfono', type: 'tel', width: 'half' },
+      { name: 'email', label: 'Email', type: 'email', width: 'half' },
+      { name: 'valor', label: 'Valor estimado (€/año)', type: 'number', min: 0, width: 'half' },
+      {
+        name: 'estado', label: 'Etapa', type: 'select', width: 'half',
+        options: Views.LEAD_STAGES.map((s) => ({ value: s.value, label: s.label })),
+      },
+      { name: 'notas', label: 'Notas', type: 'textarea', rows: 2 },
+    ];
+
+    S.action('crm:new', async () => {
+      const values = await S.formModal({
+        title: 'Nueva oportunidad',
+        fields: leadFields(),
+        values: { estado: 'nuevo', sector: 'peluqueria', valor: 588 },
+        submitLabel: 'Guardar',
+      });
+      if (!values) return;
+      addSynkra('leads', {
+        id: S.uid('lead'),
+        ...values,
+        timeline: [{ at: new Date().toISOString(), texto: 'Oportunidad creada', by: Store.user.name }],
+        createdAt: new Date().toISOString(),
+      });
+      commit('Oportunidad registrada');
+    });
+
+    S.action('crm:edit', async ({ id }) => {
+      const lead = sk().leads.find((l) => l.id === id);
+      if (!lead) return;
+      const antes = lead.estado;
+      const values = await S.formModal({ title: 'Editar oportunidad', fields: leadFields(), values: lead, submitLabel: 'Guardar cambios' });
+      if (!values) return;
+
+      Object.assign(lead, values);
+      // Un cambio de etapa se anota solo: el historial es lo que da valor al CRM.
+      if (antes !== values.estado) {
+        lead.timeline = lead.timeline || [];
+        lead.timeline.push({
+          at: new Date().toISOString(),
+          texto: `Etapa: ${Views.LEAD_STAGES.find((s) => s.value === antes)?.label || antes} → ${Views.LEAD_STAGES.find((s) => s.value === values.estado)?.label || values.estado}`,
+          by: Store.user.name,
+        });
+      }
+      Store.touch('synkra.leads', lead, null);
+      commit('Oportunidad actualizada');
+    });
+
+    S.action('crm:log', async ({ id }) => {
+      const lead = sk().leads.find((l) => l.id === id);
+      if (!lead) return;
+      const values = await S.formModal({
+        title: `Seguimiento · ${lead.nombre}`,
+        size: 'sm',
+        submitLabel: 'Anotar',
+        fields: [
+          {
+            name: 'tipo', label: 'Tipo', type: 'select',
+            options: [
+              { value: 'Llamada', label: '📞 Llamada' },
+              { value: 'Email', label: '✉️ Email' },
+              { value: 'Visita', label: '🚶 Visita' },
+              { value: 'Demo', label: '🖥️ Demo' },
+              { value: 'Nota', label: '📝 Nota' },
+            ],
+          },
+          { name: 'texto', label: '¿Qué ha pasado?', type: 'textarea', rows: 3, required: true },
+          {
+            name: 'estado', label: 'Mover a etapa', type: 'select',
+            options: Views.LEAD_STAGES.map((s) => ({ value: s.value, label: s.label })),
+          },
+        ],
+        values: { tipo: 'Llamada', estado: lead.estado },
+      });
+      if (!values) return;
+
+      lead.timeline = lead.timeline || [];
+      lead.timeline.push({ at: new Date().toISOString(), texto: `${values.tipo}: ${values.texto}`, by: Store.user.name });
+      if (values.estado !== lead.estado) {
+        lead.timeline.push({ at: new Date().toISOString(), texto: `Etapa → ${Views.LEAD_STAGES.find((s) => s.value === values.estado)?.label}`, by: Store.user.name });
+        lead.estado = values.estado;
+      }
+      Store.touch('synkra.leads', lead, null);
+      commit('Seguimiento anotado');
+    });
+
+    S.action('crm:timeline', ({ id }) => {
+      const lead = sk().leads.find((l) => l.id === id);
+      if (!lead) return;
+      S.Modal.open({
+        title: lead.nombre,
+        subtitle: `${lead.contacto || 'Sin contacto'} · ${Views.LEAD_STAGES.find((s) => s.value === lead.estado)?.label || lead.estado}`,
+        size: 'lg',
+        build: () => {
+          const body = S.el('div', { class: 'modal__body' });
+          const eventos = [...(lead.timeline || [])].reverse();
+          if (!eventos.length) {
+            body.append(S.el('p', { class: 'field__static', text: 'Sin actividad registrada todavía.' }));
+          }
+          const line = S.el('div', { class: 'timeline' });
+          for (const evento of eventos) {
+            line.append(
+              S.el('div', { class: 'timeline__item' }, [
+                S.el('span', { class: 'timeline__dot' }),
+                S.el('div', {}, [
+                  S.el('p', { class: 'timeline__text', text: evento.texto }),
+                  S.el('p', { class: 'timeline__meta', text: `${new Date(evento.at).toLocaleString('es-ES')} · ${evento.by || ''}` }),
+                ]),
+              ])
+            );
+          }
+          body.append(line);
+          return body;
+        },
+      });
+    });
+
+    S.action('crm:convert', async ({ id }) => {
+      const lead = sk().leads.find((l) => l.id === id);
+      if (!lead) return;
+      const confirmed = await S.confirm({
+        title: `Convertir ${lead.nombre} en negocio`,
+        message: 'Se creará el negocio con los módulos de su sector y su cuenta de administración.',
+        confirmLabel: 'Crear negocio',
+      });
+      if (!confirmed) return;
+      if (!lead.email) return S.toast('El lead necesita un email para crear la cuenta de administración.', 'warning', 6000);
+
+      const code = Store.nextBusinessCode(lead.sector);
+      const business = Store.normalizeBusiness({
+        id: code, code, name: lead.nombre, type: lead.sector,
+        address: lead.notas || '', phone: lead.telefono || '', email: lead.email,
+        modules: Store.BUSINESS_PRESETS[lead.sector] || [],
+        createdAt: new Date().toISOString(),
+      });
+      Store.data.businesses.push(business);
+      Store.ensureBusinessData(code);
+      Store.data.users.push({
+        id: S.uid('usr'), businessId: code, name: `Administración · ${lead.nombre}`,
+        email: lead.email, role: 'admin', position: 'Administrador', phone: lead.telefono || '',
+        salary: 0, status: 'activo', mustSetPassword: true, createdAt: new Date().toISOString(),
+      });
+
+      lead.estado = 'ganado';
+      lead.businessId = code;
+      lead.timeline = lead.timeline || [];
+      lead.timeline.push({ at: new Date().toISOString(), texto: `Convertido en negocio ${code}`, by: Store.user.name });
+      Store.touch('synkra.leads', lead, null);
+      Store.logAction('lead_convert', `${lead.nombre} → ${code}`);
+      commit(`Negocio ${code} creado a partir de la oportunidad`);
+    });
+
+    S.action('crm:delete', async ({ id }) => {
+      if (!(await confirmDelete('esta oportunidad'))) return;
+      removeSynkra('leads', id);
+      commit('Oportunidad eliminada');
+    });
+
+    /* — Facturación — */
+    function nextInvoiceNumber() {
+      const year = new Date().getFullYear();
+      const delAno = sk().facturas.filter((f) => String(f.numero).includes(String(year)));
+      return `F${year}-${String(delAno.length + 1).padStart(4, '0')}`;
+    }
+
+    async function emitirFactura({ businessId, concepto, importe, dias = 15 }) {
+      const vence = new Date();
+      vence.setDate(vence.getDate() + Number(dias));
+      return addSynkra('facturas', {
+        id: S.uid('fac'),
+        numero: nextInvoiceNumber(),
+        businessId, concepto,
+        importe: Number(importe) || 0,
+        fecha: S.today(),
+        vencimiento: vence.toISOString().slice(0, 10),
+        estado: 'emitida',
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    S.action('facturacion:new', async () => {
+      if (!Store.data.businesses.length) return S.toast('Crea antes un negocio.', 'warning');
+      const values = await S.formModal({
+        title: 'Emitir factura',
+        fields: [
+          { name: 'businessId', label: 'Cliente', type: 'select', required: true, options: businessOptions() },
+          { name: 'concepto', label: 'Concepto', type: 'text', required: true, placeholder: 'Cuota mensual SynkraOS · julio 2026' },
+          { name: 'importe', label: 'Importe sin IVA (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
+          { name: 'dias', label: 'Días de vencimiento', type: 'number', min: 0, max: 120, width: 'half', value: 15 },
+        ],
+        values: { importe: 49, dias: 15 },
+        submitLabel: 'Emitir',
+      });
+      if (!values) return;
+      const factura = await emitirFactura(values);
+      commit(`Factura ${factura.numero} emitida`);
+    });
+
+    S.action('facturacion:paid', ({ id }) => {
+      const factura = sk().facturas.find((f) => f.id === id);
+      if (!factura) return;
+      factura.estado = 'cobrada';
+      factura.cobradaEl = S.today();
+      Store.touch('synkra.facturas', factura, null);
+      commit(`${factura.numero} marcada como cobrada`);
+    });
+
+    S.action('facturacion:print', ({ id }) => {
+      const factura = sk().facturas.find((f) => f.id === id);
+      if (factura) Reports.invoice(factura);
+    });
+
+    S.action('facturacion:delete', async ({ id }) => {
+      if (!(await confirmDelete('esta factura'))) return;
+      removeSynkra('facturas', id);
+      commit('Factura eliminada');
+    });
+
+    /* — Contratos con clientes — */
+    S.action('contratosSynkra:new', async () => {
+      if (!Store.data.businesses.length) return S.toast('Crea antes un negocio.', 'warning');
+      const values = await S.formModal({
+        title: 'Nuevo contrato',
+        fields: [
+          { name: 'businessId', label: 'Cliente', type: 'select', required: true, options: businessOptions() },
+          {
+            name: 'plan', label: 'Plan', type: 'select', width: 'half',
+            options: [
+              { value: 'esencial', label: 'Esencial' },
+              { value: 'completo', label: 'Completo' },
+              { value: 'multi', label: 'Multi-local' },
+            ],
+          },
+          { name: 'cuota', label: 'Cuota mensual (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
+          { name: 'alta', label: 'Alta única (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
+          { name: 'inicio', label: 'Inicio', type: 'date', required: true, width: 'half' },
+          { name: 'fin', label: 'Fin', type: 'date', width: 'half', hint: 'Vacío si es indefinido' },
+          { name: 'notas', label: 'Notas', type: 'textarea', rows: 2 },
+          { name: 'facturarAlta', label: 'Emitir ya la factura del alta', type: 'checkbox', value: true },
+        ],
+        values: { plan: 'completo', cuota: 49, alta: 199, inicio: S.today() },
+        submitLabel: 'Crear contrato',
+        onValidate: (data) => (data.fin && data.fin < data.inicio ? { fin: 'La fecha de fin es anterior al inicio' } : null),
+      });
+      if (!values) return;
+
+      addSynkra('contratos', {
+        id: S.uid('csk'),
+        businessId: values.businessId,
+        plan: values.plan,
+        cuota: values.cuota,
+        alta: values.alta || 0,
+        inicio: values.inicio,
+        fin: values.fin || null,
+        notas: values.notas,
+        estado: 'activo',
+        createdAt: new Date().toISOString(),
+      });
+
+      if (values.facturarAlta && values.alta > 0) {
+        await emitirFactura({
+          businessId: values.businessId,
+          concepto: `Alta e instalación · plan ${values.plan}`,
+          importe: values.alta,
+        });
+      }
+      commit(values.facturarAlta && values.alta > 0 ? 'Contrato creado y factura de alta emitida' : 'Contrato creado');
+    });
+
+    S.action('contratosSynkra:invoice', async ({ id }) => {
+      const contrato = sk().contratos.find((c) => c.id === id);
+      if (!contrato) return;
+      const mes = new Date().toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+      const factura = await emitirFactura({
+        businessId: contrato.businessId,
+        concepto: `Cuota SynkraOS · plan ${contrato.plan} · ${mes}`,
+        importe: contrato.cuota,
+      });
+      commit(`Factura ${factura.numero} emitida por ${money(contrato.cuota)}`);
+    });
+
+    S.action('contratosSynkra:end', async ({ id }) => {
+      const contrato = sk().contratos.find((c) => c.id === id);
+      if (!contrato) return;
+      const confirmed = await S.confirm({
+        title: 'Dar de baja el contrato',
+        message: 'Dejará de contar en los ingresos recurrentes. Los datos del cliente no se tocan.',
+        confirmLabel: 'Dar de baja',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+      contrato.estado = 'terminado';
+      contrato.fin = S.today();
+      Store.touch('synkra.contratos', contrato, null);
+      commit('Contrato dado de baja');
+    });
+
+    S.action('contratosSynkra:delete', async ({ id }) => {
+      if (!(await confirmDelete('este contrato'))) return;
+      removeSynkra('contratos', id);
+      commit('Contrato eliminado');
+    });
+
+    /* — Nóminas del equipo Synkra — */
+    S.action('nominasSynkra:new', async () => {
+      const values = await S.formModal({
+        title: 'Registrar nómina',
+        fields: [
+          {
+            name: 'userId', label: 'Persona', type: 'select', required: true,
+            options: Store.data.synkraUsers.map((u) => ({ value: u.id, label: u.name })),
+          },
+          { name: 'mes', label: 'Mes', type: 'text', required: true, width: 'half', placeholder: 'AAAA-MM', validate: (v) => (/^\d{4}-\d{2}$/.test(v) ? null : 'Formato AAAA-MM') },
+          { name: 'base', label: 'Base (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
+          { name: 'variable', label: 'Variable (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
+          { name: 'notas', label: 'Notas', type: 'text' },
+        ],
+        values: { mes: S.today().slice(0, 7), base: 0, variable: 0 },
+        submitLabel: 'Registrar',
+      });
+      if (!values) return;
+      addSynkra('nominas', {
+        id: S.uid('nsk'),
+        ...values,
+        total: (Number(values.base) || 0) + (Number(values.variable) || 0),
+        pagada: false,
+        createdAt: new Date().toISOString(),
+      });
+      commit('Nómina registrada');
+    });
+
+    S.action('nominasSynkra:paid', ({ id }) => {
+      const nomina = sk().nominas.find((n) => n.id === id);
+      if (!nomina) return;
+      nomina.pagada = true;
+      nomina.pagadaEl = S.today();
+      Store.touch('synkra.nominas', nomina, null);
+      commit('Nómina marcada como pagada');
+    });
+
+    S.action('nominasSynkra:delete', async ({ id }) => {
+      if (!(await confirmDelete('esta nómina'))) return;
+      removeSynkra('nominas', id);
+      commit('Nómina eliminada');
+    });
+
+    /* — Referidos — */
+    S.action('referidos:new', async () => {
+      if (!Store.data.businesses.length) return S.toast('Necesitas al menos un cliente que recomiende.', 'warning');
+      const values = await S.formModal({
+        title: 'Registrar referido',
+        fields: [
+          { name: 'referidoPor', label: 'Quién recomienda', type: 'select', required: true, options: businessOptions() },
+          { name: 'nombre', label: 'Negocio recomendado', type: 'text', required: true },
+          { name: 'contacto', label: 'Contacto', type: 'text', width: 'half' },
+          { name: 'recompensa', label: 'Recompensa (€)', type: 'number', min: 0, step: '0.01', width: 'half', value: 49 },
+          { name: 'notas', label: 'Notas', type: 'textarea', rows: 2 },
+        ],
+        values: { recompensa: 49 },
+        submitLabel: 'Registrar',
+      });
+      if (!values) return;
+      addSynkra('referidos', {
+        id: S.uid('ref'),
+        ...values,
+        estado: 'pendiente',
+        recompensaPagada: false,
+        fecha: S.today(),
+        createdAt: new Date().toISOString(),
+      });
+      commit('Referido registrado');
+    });
+
+    S.action('referidos:convert', async ({ id }) => {
+      const referido = sk().referidos.find((r) => r.id === id);
+      if (!referido) return;
+      referido.estado = 'convertido';
+      Store.touch('synkra.referidos', referido, null);
+
+      // El referido convertido entra en el CRM para seguirlo como cualquier otro.
+      addSynkra('leads', {
+        id: S.uid('lead'),
+        nombre: referido.nombre,
+        contacto: referido.contacto || '',
+        sector: 'peluqueria',
+        telefono: '', email: '',
+        valor: 588,
+        estado: 'contactado',
+        notas: `Referido por ${Views.businessName(referido.referidoPor)}`,
+        timeline: [{ at: new Date().toISOString(), texto: `Llega recomendado por ${Views.businessName(referido.referidoPor)}`, by: Store.user.name }],
+        createdAt: new Date().toISOString(),
+      });
+      commit('Referido convertido y añadido al CRM');
+    });
+
+    S.action('referidos:reward', ({ id }) => {
+      const referido = sk().referidos.find((r) => r.id === id);
+      if (!referido) return;
+      referido.recompensaPagada = true;
+      Store.touch('synkra.referidos', referido, null);
+      commit('Recompensa marcada como pagada');
+    });
+
+    S.action('referidos:delete', async ({ id }) => {
+      if (!(await confirmDelete('este referido'))) return;
+      removeSynkra('referidos', id);
+      commit('Referido eliminado');
+    });
+
+    /* — Wiki — */
+    const wikiFields = [
+      { name: 'titulo', label: 'Título', type: 'text', required: true },
+      { name: 'categoria', label: 'Categoría', type: 'text', placeholder: 'Ventas, Instalación, Soporte…' },
+      { name: 'contenido', label: 'Contenido', type: 'textarea', rows: 8, required: true },
+    ];
+
+    S.action('wiki:new', async () => {
+      const values = await S.formModal({ title: 'Nueva nota', fields: wikiFields, submitLabel: 'Guardar', size: 'lg' });
+      if (!values) return;
+      addSynkra('wiki', { id: S.uid('wik'), ...values, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+      commit('Nota guardada');
+    });
+
+    S.action('wiki:edit', async ({ id }) => {
+      const nota = sk().wiki.find((n) => n.id === id);
+      if (!nota) return;
+      const values = await S.formModal({ title: 'Editar nota', fields: wikiFields, values: nota, submitLabel: 'Guardar cambios', size: 'lg' });
+      if (!values) return;
+      Object.assign(nota, values);
+      Store.touch('synkra.wiki', nota, null);
+      commit('Nota actualizada');
+    });
+
+    S.action('wiki:delete', async ({ id }) => {
+      if (!(await confirmDelete('esta nota'))) return;
+      removeSynkra('wiki', id);
+      commit('Nota eliminada');
+    });
+
+    S.action('wiki:search', (_, input) => {
+      Views.ui.search.wiki = input.value;
+      refresh();
+      const field = $('[data-input="wiki:search"]');
+      if (field) {
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);
+      }
+    });
+  }
+
+  /* --- Informes -------------------------------------------------------------- */
+
+  function registerReportActions() {
+    S.action('informes:diario', () => Reports.daily());
+    S.action('informes:mensual', () => Reports.monthly());
   }
 
   /* --- Ajustes -------------------------------------------------------------- */
