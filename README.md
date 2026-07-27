@@ -34,6 +34,8 @@ peluquería nunca ve la pantalla de mesas y un restaurante sí.
 | `kitchen` | Mapa de sala y pantalla de cocina |
 | `delivery` | Pedidos a domicilio |
 | `loyalty` | Fichas de cliente y programa de puntos |
+| `vehicles` | Fichas de vehículo con avisos de ITV y revisión |
+| `workorders` | Presupuestos que se convierten en órdenes de reparación |
 | `chat` | Soporte con el equipo de Synkra |
 
 Al crear un negocio se preseleccionan los módulos habituales de su sector
@@ -53,6 +55,27 @@ Estas funciones solo tienen sentido completas, así que ambos extremos existen:
   ve lo asignado y lo suyo propio.
 - **Comandas** — se toman en *Sala* o en *Cocina*, avanzan de pendiente a
   preparación y a servida, y al servir la última la mesa se libera sola.
+- **Órdenes de taller** — un presupuesto se aprueba, entra en taller
+  (descontando recambios del stock), se termina y se factura. Al facturar se
+  registra la venta, se anota la próxima revisión y el titular suma puntos.
+
+### Verticales
+
+Un módulo aporta una función; un **vertical** aporta el vocabulario y las
+entidades propias de un sector. El de taller (`vehicles` + `workorders`) es la
+referencia de cómo se construyen:
+
+- La ficha es del **vehículo**, no del cliente: el historial sobrevive al cambio
+  de dueño, y un cliente de flota puede tener varios coches.
+- La **matrícula** es la identidad. No se puede repetir, y es por donde se busca.
+- La **mano de obra** reutiliza `servicios` (precio = tarifa) y los **recambios**
+  reutilizan `productos`. No hay colecciones nuevas para lo que ya existía.
+- Los avisos de **ITV y revisión** se calculan solos y son el motivo por el que
+  un taller vuelve a llamar al cliente.
+- Un vehículo con órdenes en su historial **no se puede borrar**.
+
+Para añadir otro vertical se repite el patrón: entidades propias, reutilizar lo
+genérico, y registrar las vistas con su `module`.
 
 ---
 
@@ -87,6 +110,8 @@ botones que rellenan las credenciales directamente:
 | `maria@estilomadrid.com` | `maria123` | Peluquería · Administración |
 | `carlos@lacocina.com` | `carlos123` | Restaurante · Administración |
 | `ana@lacocina.com` | `ana123` | Restaurante · Empleada |
+| `miguel@talleresnervion.com` | `miguel123` | Taller · Administración |
+| `ivan@talleresnervion.com` | `ivan123` | Taller · Mecánico |
 
 No hace falta introducir el código de negocio: se deduce del email. Solo se pide
 si ese email existe en varios negocios a la vez.

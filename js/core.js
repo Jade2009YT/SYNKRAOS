@@ -337,9 +337,14 @@ const S = (() => {
       autocomplete: field.autocomplete || 'off',
     };
 
+    // Prioridad: el valor recibido en `values` gana al `value` por defecto del
+    // descriptor del campo. Antes solo las casillas miraban `field.value`, así
+    // que preseleccionar una opción de un desplegable no tenía ningún efecto.
+    const initial = value ?? field.value;
+
     if (field.type === 'textarea') {
       const node = el('textarea', { ...common, rows: field.rows || 3 });
-      node.value = value ?? '';
+      node.value = initial ?? '';
       return node;
     }
 
@@ -349,13 +354,16 @@ const S = (() => {
         const { value: optValue, label } = typeof option === 'string' ? { value: option, label: option } : option;
         node.append(el('option', { value: optValue, text: label }));
       }
-      node.value = value ?? (field.options?.[0]?.value ?? field.options?.[0] ?? '');
+      const fallback = field.options?.[0]?.value ?? field.options?.[0] ?? '';
+      node.value = initial ?? fallback;
+      // Un valor que no corresponde a ninguna opción deja el select vacío.
+      if (node.selectedIndex === -1) node.value = fallback;
       return node;
     }
 
     if (field.type === 'checkbox') {
       const node = el('input', { ...common, type: 'checkbox', class: 'field__checkbox' });
-      node.checked = Boolean(value ?? field.value);
+      node.checked = Boolean(initial);
       return node;
     }
 
@@ -369,7 +377,7 @@ const S = (() => {
       minlength: field.minlength,
       inputmode: field.inputmode,
     });
-    node.value = value ?? '';
+    node.value = initial ?? '';
     return node;
   }
 

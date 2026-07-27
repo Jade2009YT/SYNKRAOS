@@ -292,6 +292,7 @@
     registerRestaurantActions();
     registerHrActions();
     registerLoyaltyActions();
+    registerWorkshopActions();
     registerSynkraActions();
     registerConfigActions();
   }
@@ -365,6 +366,18 @@
       });
     } else {
       base.push({ name: 'servicio', label: 'Servicio', type: 'text', required: true, placeholder: 'Ej. Corte, revisión…' });
+    }
+
+    // En un taller se cita un coche, no una persona: sin la matrícula el
+    // mecánico no sabe qué le entra por la puerta.
+    if (Store.hasModule('vehicles')) {
+      const vehiculos = Store.bucket().vehiculos;
+      if (vehiculos.length) {
+        base.push({
+          name: 'vehiculoId', label: 'Vehículo', type: 'select',
+          options: [{ value: '', label: 'Sin vehículo asignado' }, ...vehiculos.map((v) => ({ value: v.id, label: `${v.matricula} · ${v.marca} ${v.modelo}` }))],
+        });
+      }
     }
 
     base.push({
@@ -1678,6 +1691,364 @@
       cliente.puntos -= 100;
       Store.logAction('loyalty_redeem', `${cliente.nombre} canjeó 100 puntos`);
       commit('Premio canjeado');
+    });
+  }
+
+  /* --- Vertical taller: vehículos y órdenes de reparación -------------------- */
+
+  function registerWorkshopActions() {
+    const clienteOptions = () => Store.bucket().clientes.map((c) => ({ value: c.id, label: c.nombre }));
+
+    const vehicleFields = () => [
+      { name: 'matricula', label: 'Matrícula', type: 'text', required: true, placeholder: '0000 XXX', width: 'half' },
+      {
+        name: 'clienteId', label: 'Titular', type: 'select', required: true,
+        options: clienteOptions(), width: 'half',
+        hint: 'La ficha guarda el historial del coche aunque cambie de dueño',
+      },
+      { name: 'marca', label: 'Marca', type: 'text', required: true, width: 'half', placeholder: 'Seat' },
+      { name: 'modelo', label: 'Modelo', type: 'text', required: true, width: 'half', placeholder: 'León 1.5 TSI' },
+      { name: 'anio', label: 'Año', type: 'number', min: 1950, max: new Date().getFullYear() + 1, width: 'half' },
+      { name: 'km', label: 'Kilómetros', type: 'number', min: 0, width: 'half' },
+      {
+        name: 'combustible', label: 'Combustible', type: 'select', width: 'half',
+        options: [
+          { value: 'gasolina', label: 'Gasolina' },
+          { value: 'diesel', label: 'Diésel' },
+          { value: 'hibrido', label: 'Híbrido' },
+          { value: 'electrico', label: 'Eléctrico' },
+          { value: 'glp', label: 'GLP' },
+        ],
+      },
+      { name: 'bastidor', label: 'Bastidor (VIN)', type: 'text', width: 'half', placeholder: 'Opcional' },
+      { name: 'proximaItv', label: 'Próxima ITV', type: 'date', width: 'half' },
+      { name: 'proximaRevision', label: 'Próxima revisión', type: 'date', width: 'half' },
+      { name: 'notas', label: 'Notas', type: 'textarea', rows: 2, placeholder: 'Manías del cliente, avisos, historial…' },
+    ];
+
+    /** La matrícula identifica al vehículo: no puede repetirse en el taller. */
+    const plateTaken = (matricula, exceptId) =>
+      Store.bucket().vehiculos.some(
+        (v) => v.id !== exceptId && S.normalize(v.matricula).replace(/\s+/g, '') === S.normalize(matricula).replace(/\s+/g, '')
+      );
+
+    S.action('vehiculos:new', async () => {
+      if (!Store.bucket().clientes.length) {
+        S.toast('Antes de dar de alta un vehículo, crea la ficha de su titular en Clientes.', 'warning', 6000);
+        return navigate('clientes');
+      }
+      const values = await S.formModal({
+        title: 'Nuevo vehículo',
+        fields: vehicleFields(),
+        values: { combustible: 'gasolina', km: 0 },
+        submitLabel: 'Guardar ficha',
+        onValidate: (data) => (plateTaken(data.matricula) ? { matricula: 'Ya existe un vehículo con esa matrícula' } : null),
+      });
+      if (!values) return;
+
+      Store.bucket().vehiculos.push({ id: S.uid('veh'), ...values, createdAt: new Date().toISOString() });
+      Store.logAction('vehiculo_create', `${values.matricula} · ${values.marca} ${values.modelo}`);
+      commit('Vehículo dado de alta');
+    });
+
+    S.action('vehiculos:edit', async ({ id }) => {
+      const vehiculo = findIn('vehiculos', id);
+      if (!vehiculo) return;
+      const values = await S.formModal({
+        title: `Ficha de ${vehiculo.matricula}`,
+        fields: vehicleFields(),
+        values: vehiculo,
+        submitLabel: 'Guardar cambios',
+        onValidate: (data) => (plateTaken(data.matricula, id) ? { matricula: 'Otra ficha ya usa esa matrícula' } : null),
+      });
+      if (!values) return;
+      Object.assign(vehiculo, values, { updatedAt: new Date().toISOString() });
+      commit('Ficha actualizada');
+    });
+
+    S.action('vehiculos:delete', async ({ id }) => {
+      const ordenes = Store.bucket().ordenes.filter((o) => o.vehiculoId === id);
+      if (ordenes.length) {
+        return S.toast(`No se puede borrar: el vehículo tiene ${ordenes.length} órdenes en su historial.`, 'error', 6000);
+      }
+      if (!(await confirmDelete('esta ficha de vehículo'))) return;
+      removeFrom('vehiculos', id);
+      commit('Ficha eliminada');
+    });
+
+    S.action('vehiculos:history', ({ id }) => {
+      const vehiculo = findIn('vehiculos', id);
+      if (!vehiculo) return;
+      const ordenes = Store.bucket()
+        .ordenes.filter((o) => o.vehiculoId === id)
+        .sort((a, b) => String(b.fecha).localeCompare(a.fecha));
+
+      S.Modal.open({
+        title: `${vehiculo.matricula} · ${vehiculo.marca} ${vehiculo.modelo}`,
+        subtitle: `${Views.clienteName(vehiculo.clienteId)} · ${S.number(vehiculo.km)} km`,
+        size: 'lg',
+        build: () => {
+          const body = S.el('div', { class: 'modal__body' });
+          const gastado = ordenes.filter((o) => o.estado === 'facturada').reduce((sum, o) => sum + o.total, 0);
+
+          body.append(
+            S.el('p', { class: 'panel__text', text: `${ordenes.length} intervenciones · ${S.money(gastado)} facturados en total.` })
+          );
+
+          if (!ordenes.length) {
+            body.append(S.el('p', { class: 'field__static', text: 'Este vehículo aún no tiene intervenciones registradas.' }));
+          }
+          for (const orden of ordenes) {
+            const detalle = orden.lineas.map((l) => `${l.cantidad}× ${l.nombre}`).join(', ');
+            body.append(
+              S.el('article', { class: 'row' }, [
+                S.el('div', { class: 'row__main' }, [
+                  S.el('p', { class: 'row__title', text: `${orden.numero} · ${S.formatDate(orden.fecha)}` }),
+                  S.el('p', { class: 'row__sub', text: detalle }),
+                  S.el('p', { class: 'row__meta', text: `${(Views.ORDEN_FLOW[orden.estado] || {}).label || orden.estado}${orden.kmEntrada ? ' · ' + S.number(orden.kmEntrada) + ' km' : ''}` }),
+                ]),
+                S.el('strong', { class: 'row__amount', text: S.money(orden.total) }),
+              ])
+            );
+          }
+          return body;
+        },
+      });
+    });
+
+    /* — Presupuestos y órdenes — */
+
+    /** Numeración correlativa por negocio: OR-0001, OR-0002… */
+    function nextOrderNumber() {
+      const numeros = Store.bucket()
+        .ordenes.map((o) => Number(String(o.numero).replace(/\D/g, '')))
+        .filter(Number.isFinite);
+      return `OR-${String((numeros.length ? Math.max(...numeros) : 0) + 1).padStart(4, '0')}`;
+    }
+
+    S.action('ordenes:new', async ({ id }) => {
+      const bucket = Store.bucket();
+      if (!bucket.vehiculos.length) {
+        S.toast('Da de alta un vehículo antes de presupuestar.', 'warning');
+        return navigate('vehiculos');
+      }
+
+      const manoObra = bucket.servicios.filter((s) => s.activo);
+      const piezas = bucket.productos;
+
+      const values = await S.formModal({
+        title: 'Nuevo presupuesto',
+        subtitle: 'Indica unidades de mano de obra y recambios',
+        size: 'lg',
+        fields: [
+          {
+            name: 'vehiculoId', label: 'Vehículo', type: 'select', required: true,
+            options: bucket.vehiculos.map((v) => ({ value: v.id, label: `${v.matricula} · ${v.marca} ${v.modelo}` })),
+            value: id || undefined,
+          },
+          { name: 'kmEntrada', label: 'Kilómetros de entrada', type: 'number', min: 0, width: 'half' },
+          ...manoObra.map((s) => ({
+            name: `o_${s.id}`, label: `${s.nombre} · ${money(s.precio)}`,
+            type: 'number', min: 0, width: 'half', value: 0,
+          })),
+          ...piezas.map((p) => ({
+            name: `p_${p.id}`, label: `${p.nombre} · ${money(p.precio)} (${p.stock} uds)`,
+            type: 'number', min: 0, width: 'half', value: 0,
+          })),
+          { name: 'notas', label: 'Notas y avería declarada', type: 'textarea', rows: 2, placeholder: 'Qué dice el cliente que le pasa…' },
+        ],
+        submitLabel: 'Crear presupuesto',
+        onValidate: (data) => {
+          const algo = [...manoObra, ...piezas].some((item) => Number(data[`o_${item.id}`]) || Number(data[`p_${item.id}`]));
+          return algo ? null : { notas: 'Añade al menos una línea de mano de obra o un recambio' };
+        },
+      });
+      if (!values) return;
+
+      const lineas = [
+        ...manoObra
+          .map((s) => ({ tipo: 'obra', refId: s.id, nombre: s.nombre, precio: Number(s.precio), cantidad: Number(values[`o_${s.id}`]) || 0 }))
+          .filter((l) => l.cantidad > 0),
+        ...piezas
+          .map((p) => ({ tipo: 'pieza', refId: p.id, nombre: p.nombre, precio: Number(p.precio), cantidad: Number(values[`p_${p.id}`]) || 0 }))
+          .filter((l) => l.cantidad > 0),
+      ].map((l) => ({ ...l, subtotal: l.precio * l.cantidad }));
+
+      const vehiculo = bucket.vehiculos.find((v) => v.id === values.vehiculoId);
+      if (values.kmEntrada && vehiculo) vehiculo.km = values.kmEntrada;
+
+      bucket.ordenes.push({
+        id: S.uid('ord'),
+        numero: nextOrderNumber(),
+        vehiculoId: values.vehiculoId,
+        clienteId: vehiculo ? vehiculo.clienteId : null,
+        kmEntrada: values.kmEntrada || null,
+        lineas,
+        total: lineas.reduce((sum, l) => sum + l.subtotal, 0),
+        estado: 'pendiente',
+        notas: values.notas,
+        fecha: S.today(),
+        createdBy: Store.user.id,
+        createdAt: new Date().toISOString(),
+      });
+
+      Store.logAction('orden_create', `${vehiculo ? vehiculo.matricula : ''} · ${money(lineas.reduce((s, l) => s + l.subtotal, 0))}`);
+      commit('Presupuesto creado. Pendiente de que el cliente lo apruebe.');
+      navigate('ordenes');
+    });
+
+    S.action('ordenes:advance', async ({ id, next }) => {
+      const orden = findIn('ordenes', id);
+      if (!orden) return;
+      const bucket = Store.bucket();
+
+      // Al entrar en taller se descuentan los recambios: es el momento en que
+      // salen físicamente del almacén, no cuando se presupuestan.
+      if (next === 'en_reparacion') {
+        const sinStock = orden.lineas
+          .filter((l) => l.tipo === 'pieza')
+          .map((l) => ({ linea: l, producto: bucket.productos.find((p) => p.id === l.refId) }))
+          .filter(({ linea, producto }) => producto && Number(producto.stock) < linea.cantidad);
+
+        if (sinStock.length) {
+          const detalle = sinStock.map(({ linea, producto }) => `${linea.nombre} (hay ${producto.stock}, hacen falta ${linea.cantidad})`).join('; ');
+          const seguir = await S.confirm({
+            title: 'No hay recambios suficientes',
+            message: `${detalle}. Puedes continuar y dejar el stock a cero, pero tendrás que pedir material.`,
+            confirmLabel: 'Continuar igualmente',
+            tone: 'danger',
+          });
+          if (!seguir) return;
+        }
+
+        for (const linea of orden.lineas.filter((l) => l.tipo === 'pieza')) {
+          const producto = bucket.productos.find((p) => p.id === linea.refId);
+          if (producto) producto.stock = Math.max(0, Number(producto.stock) - linea.cantidad);
+        }
+      }
+
+      // Al facturar se registra la venta y se propone la próxima revisión.
+      if (next === 'facturada') {
+        const values = await S.formModal({
+          title: `Facturar ${orden.numero}`,
+          subtitle: `${Views.vehiculoLabel(orden.vehiculoId)} · ${money(orden.total)}`,
+          size: 'sm',
+          submitLabel: 'Facturar y entregar',
+          fields: [
+            {
+              name: 'metodo', label: 'Forma de pago', type: 'select',
+              options: [
+                { value: 'efectivo', label: 'Efectivo' },
+                { value: 'tarjeta', label: 'Tarjeta' },
+                { value: 'transferencia', label: 'Transferencia' },
+              ],
+            },
+            { name: 'proximaRevision', label: 'Próxima revisión', type: 'date', hint: 'Deja la fecha para poder avisar al cliente' },
+          ],
+        });
+        if (!values) return;
+
+        bucket.ventas.push({
+          id: S.uid('vta'),
+          concepto: `${orden.numero} · ${Views.vehiculoLabel(orden.vehiculoId)}`,
+          importe: orden.total,
+          metodo: values.metodo,
+          fecha: S.today(),
+          hora: S.nowTime(),
+          ordenId: orden.id,
+          createdBy: Store.user.id,
+        });
+
+        const vehiculo = bucket.vehiculos.find((v) => v.id === orden.vehiculoId);
+        if (vehiculo && values.proximaRevision) vehiculo.proximaRevision = values.proximaRevision;
+
+        // Si hay fidelización activa, la reparación suma puntos al titular.
+        const cliente = bucket.clientes.find((c) => c.id === orden.clienteId);
+        if (cliente) {
+          cliente.visitas = (Number(cliente.visitas) || 0) + 1;
+          cliente.gastado = (Number(cliente.gastado) || 0) + orden.total;
+          if (Store.hasModule('loyalty')) cliente.puntos = (Number(cliente.puntos) || 0) + Math.floor(orden.total);
+          cliente.ultimaVisita = S.today();
+        }
+      }
+
+      orden.estado = next;
+      orden[`${next}At`] = new Date().toISOString();
+      Store.logAction('orden_' + next, `${orden.numero} · ${money(orden.total)}`);
+      commit(
+        next === 'facturada' ? `${orden.numero} facturada · ${money(orden.total)}`
+        : next === 'en_reparacion' ? 'Vehículo en taller, recambios descontados'
+        : next === 'aprobada' ? 'Presupuesto aprobado por el cliente'
+        : 'Trabajo terminado, listo para facturar'
+      );
+    });
+
+    S.action('ordenes:reject', async ({ id }) => {
+      const orden = findIn('ordenes', id);
+      if (!orden) return;
+      const confirmed = await S.confirm({
+        title: `El cliente rechaza ${orden.numero}`,
+        message: 'La orden se archiva como rechazada. El historial del vehículo la conserva.',
+        confirmLabel: 'Marcar rechazada',
+      });
+      if (!confirmed) return;
+      orden.estado = 'rechazada';
+      commit('Presupuesto rechazado');
+    });
+
+    S.action('ordenes:delete', async ({ id }) => {
+      if (!(await confirmDelete('esta orden'))) return;
+      removeFrom('ordenes', id);
+      commit('Orden eliminada');
+    });
+
+    S.action('ordenes:print', ({ id }) => {
+      const orden = findIn('ordenes', id);
+      if (!orden) return;
+      const vehiculo = Store.bucket().vehiculos.find((v) => v.id === orden.vehiculoId);
+      const ancho = 46;
+      const linea = (l) => `${String(l.cantidad).padStart(3)} x ${l.nombre}`.padEnd(ancho) + money(l.subtotal).padStart(12);
+
+      const texto = [
+        Store.business.name,
+        Store.business.address || '',
+        Store.business.phone || '',
+        '',
+        `PRESUPUESTO ${orden.numero}`,
+        `Fecha: ${S.formatDate(orden.fecha)}`,
+        '',
+        `Cliente:  ${Views.clienteName(orden.clienteId)}`,
+        `Vehículo: ${vehiculo ? `${vehiculo.matricula} · ${vehiculo.marca} ${vehiculo.modelo}` : '—'}`,
+        vehiculo?.bastidor ? `Bastidor: ${vehiculo.bastidor}` : '',
+        orden.kmEntrada ? `KM:       ${S.number(orden.kmEntrada)}` : '',
+        '',
+        '-'.repeat(ancho + 12),
+        'MANO DE OBRA',
+        ...orden.lineas.filter((l) => l.tipo === 'obra').map(linea),
+        '',
+        'RECAMBIOS',
+        ...orden.lineas.filter((l) => l.tipo === 'pieza').map(linea),
+        '-'.repeat(ancho + 12),
+        'TOTAL'.padEnd(ancho) + money(orden.total).padStart(12),
+        '',
+        orden.notas ? `Observaciones: ${orden.notas}` : '',
+        '',
+        'Presupuesto sin compromiso. Impuestos no incluidos.',
+        'Documento generado por SynkraOS.',
+      ].filter((row) => row !== '').join('\n');
+
+      S.downloadFile(texto, `${orden.numero}_${vehiculo ? vehiculo.matricula : 'presupuesto'}.txt`, 'text/plain;charset=utf-8');
+      S.toast('Presupuesto descargado', 'success');
+    });
+
+    S.action('vehiculos:search', (_, input) => {
+      Views.ui.search.vehiculos = input.value;
+      refresh();
+      const field = $('[data-input="vehiculos:search"]');
+      if (field) {
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);
+      }
     });
   }
 

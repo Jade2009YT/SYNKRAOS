@@ -233,6 +233,7 @@ const Auth = (() => {
       { email: 'alvaro@synkra.es', password: 'admin123', label: 'Synkra Admin', detail: 'Panel global de negocios', icon: '🛡️' },
       { email: 'maria@estilomadrid.com', password: 'maria123', label: 'Peluquería · Admin', detail: 'Estilo Madrid', icon: '💇' },
       { email: 'carlos@lacocina.com', password: 'carlos123', label: 'Restaurante · Admin', detail: 'La Cocina', icon: '🍽️' },
+      { email: 'miguel@talleresnervion.com', password: 'miguel123', label: 'Taller · Admin', detail: 'Vehículos y órdenes', icon: '🔧' },
       { email: 'ana@lacocina.com', password: 'ana123', label: 'Restaurante · Empleada', detail: 'Vista de empleado', icon: '👤' },
     ];
 

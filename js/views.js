@@ -117,8 +117,8 @@ const Views = (() => {
 
   /** Estado efímero de la interfaz (filtros, búsqueda, ticket abierto). */
   const ui = {
-    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all', ausencias: 'pendiente' },
-    search: { productos: '', equipo: '', clientes: '' },
+    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all', ausencias: 'pendiente', ordenes: 'abiertas' },
+    search: { productos: '', equipo: '', clientes: '', vehiculos: '' },
     posTicket: [],
     selectedMesa: null,
     selectedChat: null,
@@ -136,7 +136,11 @@ const Views = (() => {
     const data = bucket();
     return isRestaurant()
       ? data.reservas.map((r) => ({ ...r, _kind: 'reserva', detalle: `${r.personas} personas` }))
-      : data.citas.map((c) => ({ ...c, _kind: 'cita', detalle: c.servicio }));
+      : data.citas.map((c) => ({
+          ...c,
+          _kind: 'cita',
+          detalle: c.vehiculoId ? `${c.servicio} · ${vehiculoLabel(c.vehiculoId)}` : c.servicio,
+        }));
   }
 
   function filterByRange(items, range) {
@@ -1542,6 +1546,184 @@ const Views = (() => {
       )}`;
   }
 
+  /* ======================= VERTICAL: TALLER ============================== */
+
+  const clienteName = (id) => bucket().clientes.find((c) => c.id === id)?.nombre || 'Sin cliente';
+
+  /** Ficha corta de un vehículo: "4521 KDR · Seat León". */
+  function vehiculoLabel(id) {
+    const v = bucket().vehiculos.find((item) => item.id === id);
+    return v ? `${v.matricula} · ${v.marca} ${v.modelo}` : 'Vehículo no encontrado';
+  }
+
+  /** Días que faltan para una fecha; negativo si ya pasó. */
+  const daysUntil = (iso) => {
+    const date = S.parseDate(iso);
+    if (!date) return null;
+    const today = S.parseDate(S.today());
+    return Math.round((date - today) / 86400000);
+  };
+
+  /** Aviso de vencimiento (ITV, revisión) con su tono correspondiente. */
+  function dueBadge(iso, label) {
+    const dias = daysUntil(iso);
+    if (dias === null) return '';
+    if (dias < 0) return `<span class="badge badge--danger">${esc(label)} vencida hace ${Math.abs(dias)} d</span>`;
+    if (dias <= 30) return `<span class="badge badge--warn">${esc(label)} en ${dias} d</span>`;
+    return '';
+  }
+
+  function renderVehiculos() {
+    const query = S.normalize(ui.search.vehiculos);
+    const all = bucket().vehiculos;
+    let vehiculos = [...all].sort((a, b) => String(a.matricula).localeCompare(b.matricula));
+
+    if (query) {
+      vehiculos = vehiculos.filter(
+        (v) =>
+          S.normalize(v.matricula).includes(query) ||
+          S.normalize(`${v.marca} ${v.modelo}`).includes(query) ||
+          S.normalize(clienteName(v.clienteId)).includes(query)
+      );
+    }
+
+    const itvVencida = all.filter((v) => daysUntil(v.proximaItv) !== null && daysUntil(v.proximaItv) < 0);
+    const itvProxima = all.filter((v) => {
+      const d = daysUntil(v.proximaItv);
+      return d !== null && d >= 0 && d <= 30;
+    });
+
+    return `
+      ${pageHeader({
+        title: 'Vehículos',
+        subtitle: `${all.length} fichas en el taller`,
+        actions: [{ label: 'Nuevo vehículo', action: 'vehiculos:new', icon: '＋' }],
+      })}
+      ${statGrid([
+        { icon: '🚗', label: 'Vehículos', value: String(all.length) },
+        { icon: '⛔', label: 'ITV vencida', value: String(itvVencida.length), sub: itvVencida.map((v) => v.matricula).join(', ') || 'Ninguno', tone: itvVencida.length ? 'danger' : 'ok' },
+        { icon: '⏳', label: 'ITV este mes', value: String(itvProxima.length), sub: 'Oportunidad de aviso', tone: itvProxima.length ? 'warn' : undefined },
+        { icon: '🧾', label: 'Órdenes abiertas', value: String(bucket().ordenes.filter((o) => !['facturada', 'rechazada'].includes(o.estado)).length) },
+      ])}
+      <label class="search">
+        <span class="search__icon" aria-hidden="true">🔍</span>
+        <input type="search" class="search__input" placeholder="Buscar por matrícula, marca o cliente…"
+               value="${esc(ui.search.vehiculos)}" data-input="vehiculos:search" aria-label="Buscar vehículos">
+      </label>
+      ${listOf(
+        vehiculos,
+        (v) => {
+          const ordenes = bucket().ordenes.filter((o) => o.vehiculoId === v.id);
+          const abierta = ordenes.find((o) => !['facturada', 'rechazada'].includes(o.estado));
+          return listRow({
+            title: `${v.matricula} · ${v.marca} ${v.modelo}`,
+            sub: `${clienteName(v.clienteId)} · ${v.anio || '—'} · ${S.number(v.km)} km${v.combustible ? ' · ' + S.capitalize(v.combustible) : ''}`,
+            meta: `ITV ${formatDate(v.proximaItv)} · revisión ${formatDate(v.proximaRevision)}${v.notas ? ' · ' + v.notas : ''}`,
+            badge: dueBadge(v.proximaItv, 'ITV') || dueBadge(v.proximaRevision, 'Revisión') || (abierta ? '<span class="badge badge--info">En taller</span>' : ''),
+            actions: [
+              { icon: '🧾', label: 'Nuevo presupuesto', action: 'ordenes:new', id: v.id, tone: 'ok' },
+              { icon: '📋', label: 'Ver historial', action: 'vehiculos:history', id: v.id },
+              { icon: '✏️', label: 'Editar ficha', action: 'vehiculos:edit', id: v.id },
+              { icon: '🗑️', label: 'Eliminar', action: 'vehiculos:delete', id: v.id, tone: 'danger' },
+            ],
+          });
+        },
+        { icon: '🚗', title: 'Sin vehículos', text: 'Cada ficha guarda el historial completo del coche, aunque cambie de dueño.', action: { label: 'Nuevo vehículo', action: 'vehiculos:new' } }
+      )}`;
+  }
+
+  /**
+   * Flujo del taller: un presupuesto se aprueba, entra en reparación
+   * (descontando recambios del stock), se termina y se factura.
+   */
+  const ORDEN_FLOW = {
+    pendiente:     { label: 'Presupuestado', next: 'aprobada',      nextLabel: 'Cliente lo aprueba', icon: '👍' },
+    aprobada:      { label: 'Aprobada',      next: 'en_reparacion', nextLabel: 'Entrar en taller',   icon: '🔧' },
+    en_reparacion: { label: 'En reparación', next: 'terminada',     nextLabel: 'Trabajo terminado',  icon: '✅' },
+    terminada:     { label: 'Terminada',     next: 'facturada',     nextLabel: 'Facturar y entregar', icon: '💶' },
+    facturada:     { label: 'Facturada',     next: null },
+    rechazada:     { label: 'Rechazada',     next: null },
+  };
+
+  const ORDEN_TONE = {
+    pendiente: 'warn', aprobada: 'info', en_reparacion: 'info',
+    terminada: 'ok', facturada: 'muted', rechazada: 'danger',
+  };
+
+  function renderOrdenes() {
+    const filter = ui.filters.ordenes;
+    const all = [...bucket().ordenes].sort((a, b) => String(b.numero).localeCompare(a.numero));
+    const ordenes = filter === 'all' ? all : filter === 'abiertas'
+      ? all.filter((o) => !['facturada', 'rechazada'].includes(o.estado))
+      : all.filter((o) => o.estado === filter);
+
+    const abiertas = all.filter((o) => !['facturada', 'rechazada'].includes(o.estado));
+    const porAprobar = all.filter((o) => o.estado === 'pendiente');
+    const facturado = all.filter((o) => o.estado === 'facturada').reduce((sum, o) => sum + o.total, 0);
+
+    return `
+      ${pageHeader({
+        title: 'Presupuestos y órdenes',
+        subtitle: `${abiertas.length} abiertas · ${porAprobar.length} esperando aprobación`,
+        actions: [{ label: 'Nuevo presupuesto', action: 'ordenes:new', icon: '＋' }],
+      })}
+      ${statGrid([
+        { icon: '🧾', label: 'Abiertas', value: String(abiertas.length), sub: `${money(abiertas.reduce((s, o) => s + o.total, 0))} en curso` },
+        { icon: '⏳', label: 'Esperando al cliente', value: String(porAprobar.length), tone: porAprobar.length ? 'warn' : undefined },
+        { icon: '🔧', label: 'En el taller', value: String(all.filter((o) => o.estado === 'en_reparacion').length), tone: 'info' },
+        { icon: '💶', label: 'Facturado', value: money(facturado), tone: 'ok' },
+      ])}
+      ${filterBar('ordenes', [
+        { value: 'abiertas', label: 'Abiertas' },
+        { value: 'pendiente', label: 'Por aprobar' },
+        { value: 'en_reparacion', label: 'En reparación' },
+        { value: 'facturada', label: 'Facturadas' },
+        { value: 'all', label: 'Todas' },
+      ], filter)}
+      ${
+        ordenes.length
+          ? `<div class="list">${ordenes
+              .map((o) => {
+                const flow = ORDEN_FLOW[o.estado] || ORDEN_FLOW.pendiente;
+                const obra = o.lineas.filter((l) => l.tipo === 'obra');
+                const piezas = o.lineas.filter((l) => l.tipo === 'pieza');
+                return `
+            <article class="order">
+              <header class="order__head">
+                <div>
+                  <p class="order__number">${esc(o.numero)} · ${esc(vehiculoLabel(o.vehiculoId))}</p>
+                  <p class="order__client">${esc(clienteName(o.clienteId))}${o.kmEntrada ? ` · ${esc(S.number(o.kmEntrada))} km` : ''} · ${esc(formatDate(o.fecha))}</p>
+                </div>
+                <span class="badge badge--${ORDEN_TONE[o.estado]}">${esc(flow.label)}</span>
+              </header>
+              <div class="order__lines">
+                ${obra.length ? `<p class="order__group">Mano de obra</p>` : ''}
+                ${obra.map((l) => `<p class="order__line"><span>${esc(l.cantidad)}× ${esc(l.nombre)}</span><span>${esc(money(l.subtotal))}</span></p>`).join('')}
+                ${piezas.length ? `<p class="order__group">Recambios</p>` : ''}
+                ${piezas.map((l) => `<p class="order__line"><span>${esc(l.cantidad)}× ${esc(l.nombre)}</span><span>${esc(money(l.subtotal))}</span></p>`).join('')}
+              </div>
+              ${o.notas ? `<p class="order__note">📝 ${esc(o.notas)}</p>` : ''}
+              <footer class="order__foot">
+                <span class="order__total">Total <strong>${esc(money(o.total))}</strong></span>
+                <div class="order__actions">
+                  ${flow.next ? `<button class="btn btn--primary btn--sm" data-action="ordenes:advance" data-id="${esc(o.id)}" data-next="${esc(flow.next)}">${flow.icon} ${esc(flow.nextLabel)}</button>` : ''}
+                  ${o.estado === 'pendiente' ? `<button class="btn btn--ghost btn--sm" data-action="ordenes:reject" data-id="${esc(o.id)}">No lo aprueba</button>` : ''}
+                  <button class="icon-btn" data-action="ordenes:print" data-id="${esc(o.id)}" aria-label="Descargar presupuesto">⬇️</button>
+                  <button class="icon-btn icon-btn--danger" data-action="ordenes:delete" data-id="${esc(o.id)}" aria-label="Eliminar">🗑️</button>
+                </div>
+              </footer>
+            </article>`;
+              })
+              .join('')}</div>`
+          : emptyState({
+              icon: '🧾',
+              title: 'Sin órdenes en este filtro',
+              text: 'Un presupuesto aprobado se convierte en orden de reparación y descuenta los recambios del stock.',
+              action: { label: 'Nuevo presupuesto', action: 'ordenes:new' },
+            })
+      }`;
+  }
+
   /* --- Panel Synkra ------------------------------------------------------- */
 
   function renderNegocios() {
@@ -1730,6 +1912,8 @@ const Views = (() => {
     delivery:    { label: 'Delivery', icon: '🚴', roles: ['admin', 'empleado'], module: 'delivery', render: renderDelivery },
     servicios:   { label: 'Servicios', icon: '💇', roles: ['admin'], module: 'appointments', render: renderServicios },
     clientes:    { label: 'Clientes', icon: '⭐', roles: ['admin', 'empleado'], module: 'loyalty', render: renderClientes },
+    vehiculos:   { label: 'Vehículos', icon: '🚗', roles: ['admin', 'empleado'], module: 'vehicles', render: renderVehiculos },
+    ordenes:     { label: 'Órdenes', icon: '🧾', roles: ['admin', 'empleado'], module: 'workorders', render: renderOrdenes },
     equipo:      { label: 'Equipo', icon: '👥', roles: ['admin'], module: 'employees', render: renderEquipo },
     turnos:      { label: 'Turnos', icon: '🗓️', roles: ['admin'], module: 'shifts', render: renderTurnos },
     ausencias:   { label: 'Ausencias', icon: '🏖️', roles: ['admin'], module: 'employees', render: renderAusencias },
@@ -1758,12 +1942,12 @@ const Views = (() => {
    */
   const MENU_ORDER = {
     admin: [
-      'inicio', 'agenda', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario',
+      'inicio', 'agenda', 'vehiculos', 'ordenes', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario',
       'clientes', 'servicios', 'equipo', 'turnos', 'tareas', 'ausencias', 'nominasAdmin',
       'bandeja', 'contratos', 'soporte', 'ajustes',
     ],
     empleado: [
-      'espacio', 'fichaje', 'agenda', 'pos', 'cocina', 'mesas', 'delivery', 'inventario',
+      'espacio', 'fichaje', 'agenda', 'vehiculos', 'ordenes', 'pos', 'cocina', 'mesas', 'delivery', 'inventario',
       'clientes', 'tareas', 'vacaciones', 'nominas', 'documentos', 'mensajes', 'ajustes',
     ],
     synkra: ['negocios', 'actividad', 'ajustes'],
@@ -1783,5 +1967,6 @@ const Views = (() => {
     stateBadge, emptyState, listRow, section,
     staffName, openFichaje, openDescanso, workedMinutesToday, agendaItems, isRestaurant,
     monthMinutes, monthExtraMinutes, EXTRA_RATE,
+    vehiculoLabel, clienteName, daysUntil, ORDEN_FLOW,
   };
 })();

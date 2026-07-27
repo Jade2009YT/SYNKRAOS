@@ -26,6 +26,7 @@ const Store = (() => {
     'citas', 'reservas', 'productos', 'servicios', 'ventas', 'fichajes',
     'descansos', 'vacaciones', 'tareas', 'contratos', 'turnos', 'nominas',
     'mesas', 'pedidos', 'deliveryOrders', 'chatMessages', 'mensajes', 'clientes',
+    'vehiculos', 'ordenes',
   ];
 
   /**
@@ -46,6 +47,8 @@ const Store = (() => {
     kitchen: { name: 'Cocina y mesas', icon: '🍳' },
     delivery: { name: 'Delivery', icon: '🚴' },
     loyalty: { name: 'Fidelización', icon: '⭐' },
+    vehicles: { name: 'Vehículos', icon: '🚗' },
+    workorders: { name: 'Presupuestos y órdenes', icon: '🧾' },
     chat: { name: 'Soporte Synkra', icon: '💬' },
   };
 
@@ -62,7 +65,7 @@ const Store = (() => {
     restaurante: ['kitchen', 'appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'delivery', 'documents', 'chat'],
     tienda: ['sales', 'pos', 'inventory', 'employees', 'shifts', 'delivery', 'documents', 'loyalty', 'chat'],
     clinica: ['appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'documents', 'chat'],
-    taller: ['appointments', 'sales', 'pos', 'inventory', 'employees', 'documents', 'chat'],
+    taller: ['vehicles', 'workorders', 'appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'documents', 'loyalty', 'chat'],
   };
 
   const DEFAULT_HOURS = {
@@ -473,7 +476,14 @@ const Store = (() => {
       createdAt: new Date().toISOString(), modules: BUSINESS_PRESETS.tienda,
     });
 
-    data.businesses = [peluqueria, restaurante, tienda];
+    const taller = normalizeBusiness({
+      id: 'TALL-001', code: 'TALL-001', name: 'Talleres Nervión', type: 'taller',
+      address: 'Polígono Store 12, Madrid', phone: '+34 600 777 888', email: 'info@talleresnervion.com',
+      createdAt: new Date().toISOString(), modules: BUSINESS_PRESETS.taller,
+      config: { hours: { ...DEFAULT_HOURS, sat: { open: '', close: '' } } },
+    });
+
+    data.businesses = [peluqueria, restaurante, tienda, taller];
 
     data.users = [
       await make('María García', 'maria@estilomadrid.com', 'maria123', 'admin',
@@ -488,6 +498,10 @@ const Store = (() => {
         { businessId: 'TIEN-001', position: 'Encargado', phone: '+34 600 555 666', salary: 2000, status: 'activo' }),
       await make('Laura Díaz', 'laura@electromadrid.com', 'laura123', 'empleado',
         { businessId: 'TIEN-001', position: 'Dependienta', phone: '+34 600 666 777', salary: 1450, status: 'activo' }),
+      await make('Miguel Torres', 'miguel@talleresnervion.com', 'miguel123', 'admin',
+        { businessId: 'TALL-001', position: 'Jefe de taller', phone: '+34 600 777 888', salary: 2300, status: 'activo' }),
+      await make('Iván Prieto', 'ivan@talleresnervion.com', 'ivan123', 'empleado',
+        { businessId: 'TALL-001', position: 'Mecánico', phone: '+34 600 888 999', salary: 1700, status: 'activo' }),
     ];
 
     const hoy = S.today();
@@ -561,6 +575,93 @@ const Store = (() => {
     ];
     tien.ventas = [
       { id: S.uid('vta'), concepto: 'Auriculares Bluetooth', importe: 49.9, metodo: 'tarjeta', fecha: hoy, hora: '10:05', createdBy: userId('pedro@electromadrid.com') },
+    ];
+
+    /* --- Taller: vehículos, mano de obra, recambios y órdenes ------------- */
+    const tall = ensureBusinessData('TALL-001');
+    const enDias = (dias) => {
+      const date = new Date();
+      date.setDate(date.getDate() + dias);
+      return date.toISOString().slice(0, 10);
+    };
+
+    tall.clientes = [
+      { id: S.uid('cli'), nombre: 'Ana Belén Ruiz', telefono: '+34 655 111 222', email: 'anabelen@ejemplo.com', puntos: 0, visitas: 4, gastado: 820, notas: '' },
+      { id: S.uid('cli'), nombre: 'Transportes Gómez S.L.', telefono: '+34 655 333 444', email: 'flota@gomez.es', puntos: 0, visitas: 12, gastado: 4310, notas: 'Flota de 3 furgonetas · factura a 30 días' },
+    ];
+    const clienteTaller = (index) => tall.clientes[index].id;
+
+    tall.vehiculos = [
+      {
+        id: S.uid('veh'), clienteId: clienteTaller(0), matricula: '4521 KDR', marca: 'Seat', modelo: 'León 1.5 TSI',
+        anio: 2019, km: 87400, bastidor: 'VSSZZZ5FZK1234567', combustible: 'gasolina',
+        proximaItv: enDias(24), proximaRevision: enDias(120), notas: 'Cliente pide siempre recambio original.',
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: S.uid('veh'), clienteId: clienteTaller(1), matricula: '7788 LMN', marca: 'Renault', modelo: 'Kangoo Furgón',
+        anio: 2021, km: 142300, bastidor: 'VF1FW51J1MY123456', combustible: 'diesel',
+        proximaItv: enDias(-6), proximaRevision: enDias(15), notas: 'Vehículo de flota. Avisar al gestor antes de reparar.',
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: S.uid('veh'), clienteId: clienteTaller(1), matricula: '1234 BCD', marca: 'Citroën', modelo: 'Berlingo',
+        anio: 2018, km: 198750, bastidor: 'VF7ABCDEF12345678', combustible: 'diesel',
+        proximaItv: enDias(210), proximaRevision: enDias(4), notas: '',
+        createdAt: new Date().toISOString(),
+      },
+    ];
+
+    // La mano de obra reutiliza `servicios`: precio = tarifa por unidad de trabajo.
+    tall.servicios = [
+      { id: S.uid('srv'), nombre: 'Hora de taller', descripcion: 'Mano de obra general', precio: 45, duracion: 60, activo: true },
+      { id: S.uid('srv'), nombre: 'Cambio de ruedas', descripcion: 'Desmontaje, montaje y equilibrado (juego de 4)', precio: 60, duracion: 60, activo: true },
+      { id: S.uid('srv'), nombre: 'Cambio de aceite y filtros', descripcion: 'Incluye revisión de niveles', precio: 55, duracion: 45, activo: true },
+      { id: S.uid('srv'), nombre: 'Pastillas de freno (eje)', descripcion: 'Sustitución por eje', precio: 70, duracion: 90, activo: true },
+      { id: S.uid('srv'), nombre: 'Diagnosis electrónica', descripcion: 'Lectura de centralita e informe', precio: 40, duracion: 30, activo: true },
+      { id: S.uid('srv'), nombre: 'Pre-ITV', descripcion: 'Revisión completa antes de pasar la ITV', precio: 35, duracion: 40, activo: true },
+    ];
+
+    tall.productos = [
+      { id: S.uid('prd'), nombre: 'Neumático 205/55 R16', categoria: 'Neumáticos', stock: 12, min: 4, precio: 78.5, showInPos: true },
+      { id: S.uid('prd'), nombre: 'Neumático 225/65 R16C', categoria: 'Neumáticos', stock: 2, min: 4, precio: 96, showInPos: true },
+      { id: S.uid('prd'), nombre: 'Aceite 5W30 (litro)', categoria: 'Lubricantes', stock: 48, min: 20, precio: 9.9, showInPos: true },
+      { id: S.uid('prd'), nombre: 'Filtro de aceite', categoria: 'Filtros', stock: 15, min: 6, precio: 12.4, showInPos: true },
+      { id: S.uid('prd'), nombre: 'Filtro de aire', categoria: 'Filtros', stock: 3, min: 6, precio: 18.75, showInPos: true },
+      { id: S.uid('prd'), nombre: 'Juego pastillas freno delantero', categoria: 'Frenos', stock: 7, min: 3, precio: 46.2, showInPos: true },
+      { id: S.uid('prd'), nombre: 'Batería 70Ah', categoria: 'Eléctrico', stock: 0, min: 2, precio: 89.9, showInPos: true },
+    ];
+
+    const lineas = [
+      { tipo: 'obra', nombre: 'Cambio de ruedas', cantidad: 1, precio: 60, subtotal: 60 },
+      { tipo: 'pieza', nombre: 'Neumático 205/55 R16', cantidad: 4, precio: 78.5, subtotal: 314 },
+    ];
+    tall.ordenes = [
+      {
+        id: S.uid('ord'), numero: 'OR-0001', vehiculoId: tall.vehiculos[0].id, clienteId: clienteTaller(0),
+        kmEntrada: 87400, lineas, total: 374, estado: 'pendiente', notas: 'Cliente avisa de vibración a partir de 110 km/h.',
+        fecha: hoy, createdAt: new Date().toISOString(),
+      },
+      {
+        id: S.uid('ord'), numero: 'OR-0002', vehiculoId: tall.vehiculos[1].id, clienteId: clienteTaller(1),
+        kmEntrada: 142300,
+        lineas: [
+          { tipo: 'obra', nombre: 'Cambio de aceite y filtros', cantidad: 1, precio: 55, subtotal: 55 },
+          { tipo: 'pieza', nombre: 'Aceite 5W30 (litro)', cantidad: 5, precio: 9.9, subtotal: 49.5 },
+          { tipo: 'pieza', nombre: 'Filtro de aceite', cantidad: 1, precio: 12.4, subtotal: 12.4 },
+        ],
+        total: 116.9, estado: 'en_reparacion', notas: 'Urgente, la furgoneta entra en ruta el jueves.',
+        fecha: hoy, createdAt: new Date().toISOString(),
+      },
+    ];
+
+    tall.citas = [
+      { id: S.uid('cita'), cliente: 'Ana Belén Ruiz', vehiculoId: tall.vehiculos[0].id, fecha: hoy, hora: '09:30', servicio: 'Cambio de ruedas', estado: 'confirmada', createdAt: new Date().toISOString() },
+      { id: S.uid('cita'), cliente: 'Transportes Gómez S.L.', vehiculoId: tall.vehiculos[2].id, fecha: hoy, hora: '16:00', servicio: 'Pre-ITV', estado: 'pendiente', createdAt: new Date().toISOString() },
+    ];
+
+    tall.ventas = [
+      { id: S.uid('vta'), concepto: 'OR-0000 · Diagnosis electrónica', importe: 40, metodo: 'tarjeta', fecha: hoy, hora: '11:20', createdBy: userId('miguel@talleresnervion.com') },
     ];
 
     logAction('seed', 'Datos de demostración generados');
