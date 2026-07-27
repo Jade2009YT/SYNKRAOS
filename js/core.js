@@ -556,9 +556,21 @@ const S = (() => {
 
   /* ------------------------------------------------------------ ARCHIVOS -- */
 
+  /**
+   * Nombre de archivo seguro: los acentos y símbolos hacen que el navegador
+   * ignore el atributo `download` y guarde el fichero como "download".
+   */
+  function safeFilename(name) {
+    return String(name)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^\w.\-]+/g, '_')
+      .replace(/_+/g, '_');
+  }
+
   function downloadFile(content, filename, type = 'application/json') {
     const url = URL.createObjectURL(new Blob([content], { type }));
-    const link = el('a', { href: url, download: filename });
+    const link = el('a', { href: url, download: safeFilename(filename) });
     document.body.append(link);
     link.click();
     link.remove();
@@ -594,6 +606,6 @@ const S = (() => {
     minutesBetween, formatDuration, capitalize, normalize, debounce,
     toast, Modal, confirm: confirmDialog, formModal,
     action, bindDelegation,
-    downloadFile, readFileAsDataURL, readFileAsText,
+    downloadFile, safeFilename, readFileAsDataURL, readFileAsText,
   };
 })();

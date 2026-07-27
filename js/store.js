@@ -25,8 +25,15 @@ const Store = (() => {
   const COLLECTIONS = [
     'citas', 'reservas', 'productos', 'servicios', 'ventas', 'fichajes',
     'descansos', 'vacaciones', 'tareas', 'contratos', 'turnos', 'nominas',
-    'mesas', 'pedidos', 'deliveryOrders', 'chatMessages', 'mensajes',
+    'mesas', 'pedidos', 'deliveryOrders', 'chatMessages', 'mensajes', 'clientes',
   ];
+
+  /**
+   * Tamaño máximo de un adjunto incrustado. localStorage ronda los 5 MB por
+   * dominio y base64 infla un 33 %, así que por encima de esto se guarda solo
+   * la referencia y se avisa al usuario en lugar de reventar la cuota.
+   */
+  const MAX_ATTACHMENT_MB = 0.8;
 
   const MODULE_CATALOG = {
     appointments: { name: 'Citas y reservas', icon: '📅' },
@@ -508,7 +515,21 @@ const Store = (() => {
       { id: S.uid('vta'), concepto: 'Champú profesional', importe: 15.99, metodo: 'efectivo', fecha: hoy, hora: '11:40', createdBy: userId('juan@estilomadrid.com') },
     ];
     pelu.tareas = [
-      { id: S.uid('tsk'), userId: userId('juan@estilomadrid.com'), titulo: 'Reponer expositor de producto', descripcion: 'Revisar caducidades', prioridad: 'media', estado: 'pendiente', fecha: hoy },
+      { id: S.uid('tsk'), userId: userId('juan@estilomadrid.com'), titulo: 'Reponer expositor de producto', descripcion: 'Revisar caducidades', prioridad: 'media', estado: 'pendiente', fecha: hoy, assignedBy: userId('maria@estilomadrid.com') },
+    ];
+    pelu.clientes = [
+      { id: S.uid('cli'), nombre: 'Laura Martínez', telefono: '+34 611 222 333', email: 'laura@ejemplo.com', puntos: 145, visitas: 9, gastado: 245, notas: 'Prefiere cita por la tarde', ultimaVisita: hoy },
+      { id: S.uid('cli'), nombre: 'Carlos Rodríguez', telefono: '+34 622 333 444', email: '', puntos: 60, visitas: 3, gastado: 60, notas: '' },
+      { id: S.uid('cli'), nombre: 'Sofía Vidal', telefono: '+34 633 444 555', email: 'sofia@ejemplo.com', puntos: 20, visitas: 1, gastado: 20, notas: 'Alergia a tintes con amoniaco' },
+    ];
+    // Una solicitud pendiente para que la bandeja de ausencias no nazca vacía.
+    pelu.vacaciones = [
+      {
+        id: S.uid('vac'), userId: userId('juan@estilomadrid.com'),
+        fechaInicio: '2026-08-10', fechaFin: '2026-08-16', dias: 7,
+        motivo: 'Vacaciones de verano', justificante: null, justificanteDatos: null,
+        estado: 'pendiente', respuesta: '', fechaSolicitud: hoy, createdAt: new Date().toISOString(),
+      },
     ];
 
     const rest = ensureBusinessData('REST-001');
@@ -552,7 +573,7 @@ const Store = (() => {
   return {
     // Constantes
     MODULE_CATALOG, BUSINESS_TYPES, BUSINESS_PRESETS, DEFAULT_HOURS,
-    MAX_USERS_PER_BUSINESS, MAX_LOGIN_ATTEMPTS,
+    MAX_USERS_PER_BUSINESS, MAX_LOGIN_ATTEMPTS, MAX_ATTACHMENT_MB,
 
     // Acceso al estado
     get data() { return data; },

@@ -13,7 +13,7 @@ Un mismo sistema sirve a tres perfiles distintos, y cada uno ve solo lo suyo:
 | Perfil | Qué ve |
 |---|---|
 | **Synkra Admin** | Alta y baja de negocios, activación de módulos, registro de actividad, copias de seguridad |
-| **Administración del negocio** | Agenda, TPV, ventas, inventario, sala, delivery, servicios, equipo, turnos, contratos, soporte |
+| **Administración del negocio** | Agenda, TPV, ventas, cocina, sala, delivery, inventario, clientes, servicios, equipo, turnos, tareas, ausencias, nóminas, mensajes, contratos, soporte |
 | **Empleado** | Su espacio, fichaje, tareas, vacaciones, nóminas, documentos, mensajes, y los módulos operativos que le correspondan |
 
 Cada negocio activa solo los **módulos** que necesita (citas, TPV, cocina,
@@ -22,11 +22,37 @@ peluquería nunca ve la pantalla de mesas y un restaurante sí.
 
 ## Módulos disponibles
 
-`appointments` · `sales` · `pos` · `inventory` · `employees` · `shifts` ·
-`documents` · `kitchen` · `delivery` · `loyalty` · `chat`
+| Módulo | Qué añade |
+|---|---|
+| `appointments` | Citas (o reservas en restaurantes) y catálogo de servicios |
+| `sales` | Registro de ventas y cierre diario en CSV |
+| `pos` | Caja / TPV con cobro en efectivo, tarjeta y Bizum |
+| `inventory` | Inventario con avisos de stock bajo |
+| `employees` | Equipo, fichajes, tareas, ausencias, nóminas y mensajes |
+| `shifts` | Planificación de turnos |
+| `documents` | Contratos con documento adjunto |
+| `kitchen` | Mapa de sala y pantalla de cocina |
+| `delivery` | Pedidos a domicilio |
+| `loyalty` | Fichas de cliente y programa de puntos |
+| `chat` | Soporte con el equipo de Synkra |
 
 Al crear un negocio se preseleccionan los módulos habituales de su sector
 (peluquería, restaurante, tienda, clínica o taller), y se pueden ajustar uno a uno.
+
+### Circuitos que atraviesan dos perfiles
+
+Estas funciones solo tienen sentido completas, así que ambos extremos existen:
+
+- **Vacaciones** — el empleado solicita → la administración aprueba o deniega en
+  *Ausencias* → la respuesta le llega al empleado como mensaje.
+- **Nóminas** — la administración las calcula a partir de los fichajes y las
+  publica → el empleado las ve y descarga en *Nóminas* y *Documentos*.
+- **Mensajes** — cualquiera de los dos lados puede iniciar la conversación.
+  Cada persona ve únicamente sus propios hilos.
+- **Tareas** — la administración reparte trabajo y sigue su avance; el empleado
+  ve lo asignado y lo suyo propio.
+- **Comandas** — se toman en *Sala* o en *Cocina*, avanzan de pendiente a
+  preparación y a servida, y al servir la última la mesa se libera sola.
 
 ---
 
@@ -126,6 +152,10 @@ enlazar a una pantalla que no exista.
 
 Todo se guarda en el `localStorage` del navegador, bajo tres claves:
 `synkraos_data`, `synkraos_session` y `synkraos_prefs`.
+
+Los adjuntos (contratos, justificantes) se incrustan en los datos si pesan menos
+de 0,8 MB; por encima se guarda solo el nombre y se avisa. El límite existe
+porque `localStorage` ronda los 5 MB por dominio y base64 infla un 33 %.
 
 - Las contraseñas se guardan derivadas con **PBKDF2-SHA256** (120.000
   iteraciones, sal única por usuario). Nunca en texto plano.

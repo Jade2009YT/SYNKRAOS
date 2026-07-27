@@ -117,11 +117,13 @@ const Views = (() => {
 
   /** Estado efímero de la interfaz (filtros, búsqueda, ticket abierto). */
   const ui = {
-    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all' },
-    search: { productos: '', equipo: '' },
+    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all', ausencias: 'pendiente' },
+    search: { productos: '', equipo: '', clientes: '' },
     posTicket: [],
     selectedMesa: null,
+    selectedChat: null,
     calendarDate: new Date(),
+    nominaMonth: new Date().toISOString().slice(0, 7),
   };
 
   /* --------------------------------------------------------- UTILIDADES -- */
@@ -643,6 +645,7 @@ const Views = (() => {
             meta: `Desde ${formatDate(c.fechaInicio)}${c.fechaFin ? ` hasta ${formatDate(c.fechaFin)}` : ' · indefinido'}${c.archivo ? ' · ' + c.archivo : ''}`,
             badge: stateBadge(c.estado),
             actions: [
+              c.archivoDatos && { icon: '📎', label: 'Abrir documento', action: 'doc:open', id: c.id },
               c.estado === 'activo' && { icon: '⏹️', label: 'Finalizar contrato', action: 'contratos:end', id: c.id },
               { icon: '🗑️', label: 'Eliminar', action: 'contratos:delete', id: c.id, tone: 'danger' },
             ],
@@ -990,13 +993,23 @@ const Views = (() => {
 
   /* --- Tareas / Vacaciones / Nóminas / Documentos (empleado) --------------- */
 
+  /**
+   * Compartida por administración y empleados. El admin ve y reparte el
+   * trabajo de todo el equipo; el empleado solo el suyo.
+   */
   function renderTareas() {
     const filter = ui.filters.tareas;
-    const all = bucket().tareas.filter((t) => t.userId === Store.user.id);
+    const esAdmin = Store.isBusinessAdmin();
+    const all = esAdmin ? bucket().tareas : bucket().tareas.filter((t) => t.userId === Store.user.id);
     const tareas = filter === 'all' ? all : all.filter((t) => t.estado === filter);
+    const pendientes = all.filter((t) => t.estado === 'pendiente');
 
     return `
-      ${pageHeader({ title: 'Mis tareas', subtitle: `${all.filter((t) => t.estado === 'pendiente').length} pendientes`, actions: [{ label: 'Nueva tarea', action: 'tareas:new', icon: '＋' }] })}
+      ${pageHeader({
+        title: esAdmin ? 'Tareas del equipo' : 'Mis tareas',
+        subtitle: `${pendientes.length} ${pendientes.length === 1 ? 'pendiente' : 'pendientes'}`,
+        actions: [{ label: esAdmin ? 'Asignar tarea' : 'Nueva tarea', action: 'tareas:new', icon: '＋' }],
+      })}
       ${filterBar('tareas', [
         { value: 'all', label: 'Todas' },
         { value: 'pendiente', label: 'Pendientes' },
@@ -1008,14 +1021,19 @@ const Views = (() => {
           listRow({
             title: t.titulo,
             sub: t.descripcion || '',
-            meta: `Prioridad ${t.prioridad} · ${formatDate(t.fecha)}`,
+            meta: `${esAdmin ? staffName(t.userId) + ' · ' : ''}prioridad ${t.prioridad} · ${formatDate(t.fecha)}${t.assignedBy && t.assignedBy !== t.userId ? ' · asignada por ' + staffName(t.assignedBy) : ''}`,
             badge: `<span class="badge badge--${t.estado === 'completada' ? 'ok' : t.prioridad === 'urgente' ? 'danger' : 'warn'}">${esc(S.capitalize(t.estado))}</span>`,
             actions: [
               t.estado === 'pendiente' && { icon: '✓', label: 'Completar', action: 'tareas:complete', id: t.id, tone: 'ok' },
               { icon: '🗑️', label: 'Eliminar', action: 'tareas:delete', id: t.id, tone: 'danger' },
             ],
           }),
-        { icon: '✅', title: 'Sin tareas', text: 'Crea una tarea para organizarte.', action: { label: 'Nueva tarea', action: 'tareas:new' } }
+        {
+          icon: '✅',
+          title: 'Sin tareas',
+          text: esAdmin ? 'Asigna trabajo a tu equipo y sigue su avance.' : 'Crea una tarea para organizarte.',
+          action: { label: esAdmin ? 'Asignar tarea' : 'Nueva tarea', action: 'tareas:new' },
+        }
       )}`;
   }
 
@@ -1083,9 +1101,11 @@ const Views = (() => {
             listRow({
               title: `Nómina ${n.mes}`,
               sub: `Base ${money(n.base)} · extras ${money(n.extra)}`,
+              meta: `${formatDuration(n.minutos)} trabajados · publicada el ${formatDate(n.fechaPublicacion)}`,
               trailing: `<strong class="row__amount">${esc(money(n.total))}</strong>`,
+              actions: [{ icon: '⬇️', label: 'Descargar', action: 'nominas:download', id: n.id }],
             }),
-          { icon: '📄', title: 'Sin nóminas publicadas', text: 'Tu responsable aún no ha subido ninguna nómina.' }
+          { icon: '📄', title: 'Sin nóminas publicadas', text: 'Tu responsable aún no ha publicado ninguna nómina.' }
         )
       )}`;
   }
@@ -1094,10 +1114,10 @@ const Views = (() => {
     const user = Store.user;
     const data = bucket();
     const contratos = data.contratos.filter((c) => c.userId === user.id);
-    const justificantes = [
-      ...data.vacaciones.filter((v) => v.userId === user.id && v.justificante).map((v) => ({ tipo: 'Vacaciones', fecha: v.fechaInicio, archivo: v.justificante })),
-      ...data.descansos.filter((d) => d.userId === user.id && d.justificante).map((d) => ({ tipo: `Descanso · ${d.tipo}`, fecha: d.fecha, archivo: d.justificante })),
-    ];
+    const nominas = data.nominas.filter((n) => n.userId === user.id).sort((a, b) => String(b.mes).localeCompare(a.mes));
+    const justificantes = data.vacaciones
+      .filter((v) => v.userId === user.id && v.justificante)
+      .map((v) => ({ id: v.id, tipo: 'Justificante de vacaciones', fecha: v.fechaInicio, archivo: v.justificante, datos: v.justificanteDatos }));
 
     return `
       ${pageHeader({ title: 'Mis documentos', subtitle: 'Contratos, justificantes y nóminas' })}
@@ -1111,15 +1131,37 @@ const Views = (() => {
               sub: `${formatDate(c.fechaInicio)} – ${c.fechaFin ? formatDate(c.fechaFin) : 'indefinido'}`,
               meta: `${money(c.salario)}/mes · ${c.horas} h/semana${c.archivo ? ' · ' + c.archivo : ''}`,
               badge: stateBadge(c.estado),
+              actions: [c.archivoDatos && { icon: '📎', label: 'Abrir documento', action: 'doc:open', id: c.id }],
             }),
           { icon: '📄', title: 'Sin contratos', text: 'Aún no hay contratos asociados a tu cuenta.' }
+        )
+      )}
+      ${section(
+        'Nóminas',
+        listOf(
+          nominas,
+          (n) =>
+            listRow({
+              title: `Nómina ${n.mes}`,
+              sub: `Base ${money(n.base)} · extras ${money(n.extra)}`,
+              meta: `${formatDuration(n.minutos)} trabajados · publicada el ${formatDate(n.fechaPublicacion)}`,
+              trailing: `<strong class="row__amount">${esc(money(n.total))}</strong>`,
+              actions: [{ icon: '⬇️', label: 'Descargar', action: 'nominas:download', id: n.id }],
+            }),
+          { icon: '💳', title: 'Sin nóminas publicadas', text: 'Tu responsable aún no ha publicado ninguna.' }
         )
       )}
       ${section(
         'Justificantes',
         listOf(
           justificantes,
-          (j) => listRow({ title: j.tipo, sub: formatDate(j.fecha), meta: j.archivo }),
+          (j) =>
+            listRow({
+              title: j.tipo,
+              sub: formatDate(j.fecha),
+              meta: j.archivo,
+              actions: [j.datos && { icon: '📎', label: 'Abrir', action: 'doc:open', id: j.id }],
+            }),
           { icon: '📎', title: 'Sin justificantes' }
         )
       )}`;
@@ -1128,7 +1170,9 @@ const Views = (() => {
   function renderMensajes() {
     const data = bucket();
     const user = Store.user;
-    const mensajes = data.mensajes.filter((m) => m.fromUserId === user.id || m.toUserId === user.id || m.toUserId === 'admin');
+    // Solo lo que ha enviado o recibido esta persona. Incluir `toUserId ===
+    // 'admin'` mostraba a cada empleado los mensajes de sus compañeros.
+    const mensajes = data.mensajes.filter((m) => m.fromUserId === user.id || m.toUserId === user.id);
 
     return `
       ${pageHeader({ title: 'Mensajes', subtitle: 'Conversación con tu responsable' })}
@@ -1189,6 +1233,313 @@ const Views = (() => {
             </div>`
           : emptyState({ icon: '💇', title: 'Sin servicios', text: 'Define tu catálogo para agilizar citas y cobros.', action: { label: 'Nuevo servicio', action: 'servicios:new' } })
       }`;
+  }
+
+  /* --- Ausencias (administración) ----------------------------------------- */
+
+  /**
+   * Contrapartida de la vista "Vacaciones" del empleado. Sin esto las
+   * solicitudes se quedaban en "pendiente" para siempre: nadie podía
+   * aprobarlas ni denegarlas.
+   */
+  function renderAusencias() {
+    const filter = ui.filters.ausencias;
+    const all = [...bucket().vacaciones].sort((a, b) => String(b.fechaSolicitud).localeCompare(a.fechaSolicitud));
+    const items = filter === 'all' ? all : all.filter((v) => v.estado === filter);
+    const pendientes = all.filter((v) => v.estado === 'pendiente');
+    const hoy = S.today();
+
+    const fuera = all.filter((v) => v.estado === 'aprobada' && v.fechaInicio <= hoy && v.fechaFin >= hoy);
+
+    return `
+      ${pageHeader({ title: 'Ausencias', subtitle: 'Solicitudes de vacaciones del equipo' })}
+      ${statGrid([
+        { icon: '⏳', label: 'Por revisar', value: String(pendientes.length), sub: pendientes.length ? 'Requieren tu respuesta' : 'Nada pendiente', tone: pendientes.length ? 'warn' : 'ok' },
+        { icon: '🏖️', label: 'Fuera hoy', value: String(fuera.length), sub: fuera.map((v) => staffName(v.userId).split(' ')[0]).join(', ') || 'Plantilla completa' },
+        { icon: '📆', label: 'Días aprobados', value: String(all.filter((v) => v.estado === 'aprobada').reduce((sum, v) => sum + v.dias, 0)), sub: 'Total del equipo' },
+      ])}
+      ${filterBar('ausencias', [
+        { value: 'pendiente', label: 'Por revisar' },
+        { value: 'aprobada', label: 'Aprobadas' },
+        { value: 'denegada', label: 'Denegadas' },
+        { value: 'all', label: 'Todas' },
+      ], filter)}
+      ${listOf(
+        items,
+        (v) =>
+          listRow({
+            title: staffName(v.userId),
+            sub: `${formatDate(v.fechaInicio, { day: 'numeric', month: 'long' })} – ${formatDate(v.fechaFin, { day: 'numeric', month: 'long' })} · ${v.dias} ${v.dias === 1 ? 'día' : 'días'}`,
+            meta: `${v.motivo || 'Sin motivo indicado'} · solicitado el ${formatDate(v.fechaSolicitud)}${v.respuesta ? ' · ' + v.respuesta : ''}`,
+            badge: stateBadge(v.estado),
+            actions: [
+              v.justificante && { icon: '📎', label: 'Ver justificante', action: 'doc:open', id: v.id, tone: 'ok' },
+              v.estado !== 'aprobada' && { icon: '✅', label: 'Aprobar', action: 'ausencias:approve', id: v.id, tone: 'ok' },
+              v.estado !== 'denegada' && { icon: '⛔', label: 'Denegar', action: 'ausencias:deny', id: v.id, tone: 'danger' },
+            ],
+          }),
+        { icon: '🏖️', title: 'Sin solicitudes en este filtro', text: 'Aquí aparecen las vacaciones que pide tu equipo.' }
+      )}`;
+  }
+
+  /* --- Nóminas (administración) -------------------------------------------- */
+
+  /** Minutos trabajados por una persona en un mes "YYYY-MM". */
+  function monthMinutes(userId, month) {
+    return bucket()
+      .fichajes.filter((f) => f.userId === userId && String(f.fecha).startsWith(month) && f.horaSalida)
+      .reduce((sum, f) => sum + minutesBetween(f.horaEntrada, f.horaSalida), 0);
+  }
+
+  function monthExtraMinutes(userId, month) {
+    return bucket()
+      .fichajes.filter((f) => f.userId === userId && String(f.fecha).startsWith(month) && f.horaSalida)
+      .reduce((sum, f) => sum + Math.max(0, minutesBetween(f.horaEntrada, f.horaSalida) - 480), 0);
+  }
+
+  const EXTRA_RATE = 15; // €/hora extra
+
+  /**
+   * Genera y publica nóminas. Antes, la colección `nominas` no se escribía
+   * desde ningún sitio, así que el histórico del empleado estaba vacío
+   * permanentemente.
+   */
+  function renderNominasAdmin() {
+    const month = ui.nominaMonth;
+    const equipo = Store.staff().filter((u) => u.status === 'activo');
+    const publicadas = bucket().nominas.filter((n) => n.mes === month);
+
+    const filas = equipo.map((user) => {
+      const minutos = monthMinutes(user.id, month);
+      const extras = monthExtraMinutes(user.id, month);
+      const extraPay = (extras / 60) * EXTRA_RATE;
+      const publicada = publicadas.find((n) => n.userId === user.id);
+      return { user, minutos, extras, extraPay, total: (Number(user.salary) || 0) + extraPay, publicada };
+    });
+
+    const [year, m] = month.split('-');
+    const monthNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+    return `
+      ${pageHeader({
+        title: 'Nóminas',
+        subtitle: 'Cálculo a partir de los fichajes registrados',
+        actions: [
+          { label: 'Publicar todas', action: 'nominas:publish-all', icon: '📤' },
+          { label: 'Exportar CSV', action: 'nominas:export', variant: 'btn--ghost', icon: '⬇️' },
+        ],
+      })}
+      <div class="cal__toolbar">
+        <button class="icon-btn" data-action="nominas:prev" aria-label="Mes anterior">◀</button>
+        <strong>${esc(monthNames[Number(m) - 1])} ${esc(year)}</strong>
+        <button class="icon-btn" data-action="nominas:next" aria-label="Mes siguiente">▶</button>
+      </div>
+      ${statGrid([
+        { icon: '👥', label: 'Personas', value: String(equipo.length) },
+        { icon: '💶', label: 'Coste del mes', value: money(filas.reduce((sum, f) => sum + f.total, 0)), tone: 'ok' },
+        { icon: '⚡', label: 'Horas extra', value: formatDuration(filas.reduce((sum, f) => sum + f.extras, 0)), sub: `A ${money(EXTRA_RATE)}/h` },
+        { icon: '📤', label: 'Publicadas', value: `${publicadas.length}/${equipo.length}` },
+      ])}
+      ${listOf(
+        filas,
+        (f) =>
+          listRow({
+            title: f.user.name,
+            sub: `${f.user.position || 'Sin puesto'} · base ${money(f.user.salary)}`,
+            meta: `${formatDuration(f.minutos)} trabajados · ${formatDuration(f.extras)} extra (${money(f.extraPay)})`,
+            trailing: `<strong class="row__amount">${esc(money(f.total))}</strong>`,
+            badge: f.publicada ? '<span class="badge badge--ok">Publicada</span>' : '<span class="badge badge--muted">Borrador</span>',
+            actions: [
+              !f.publicada && { icon: '📤', label: 'Publicar nómina', action: 'nominas:publish', id: f.user.id, tone: 'ok' },
+              f.publicada && { icon: '🗑️', label: 'Retirar nómina', action: 'nominas:unpublish', id: f.publicada.id, tone: 'danger' },
+            ],
+          }),
+        { icon: '💳', title: 'Sin personas activas', text: 'Da de alta a tu equipo para calcular nóminas.', action: { label: 'Ir a Equipo', action: 'nav:equipo' } }
+      )}
+      <p class="note">Cálculo orientativo: salario base más horas extra a ${esc(money(EXTRA_RATE))}/h por encima de 8 h diarias. Al publicar, la persona la ve en sus Nóminas y Documentos.</p>`;
+  }
+
+  /* --- Bandeja de mensajes (administración) -------------------------------- */
+
+  /** El otro extremo de la conversación que el empleado ya podía iniciar. */
+  function renderBandeja() {
+    const data = bucket();
+    const equipo = Store.staff().filter((u) => u.id !== Store.user.id);
+    const selected = ui.selectedChat && equipo.find((u) => u.id === ui.selectedChat) ? ui.selectedChat : null;
+
+    const hilos = equipo
+      .map((user) => {
+        const mensajes = data.mensajes.filter((m) => m.fromUserId === user.id || m.toUserId === user.id);
+        const ultimo = mensajes[mensajes.length - 1];
+        const sinLeer = mensajes.filter((m) => m.fromUserId === user.id && !m.leido).length;
+        return { user, mensajes, ultimo, sinLeer };
+      })
+      .sort((a, b) => (b.ultimo?.createdAt || '').localeCompare(a.ultimo?.createdAt || ''));
+
+    const conversacion = selected ? hilos.find((h) => h.user.id === selected) : null;
+
+    return `
+      ${pageHeader({ title: 'Mensajes', subtitle: 'Conversaciones con tu equipo' })}
+      <div class="grid-2">
+        ${section(
+          'Conversaciones',
+          listOf(
+            hilos,
+            (h) =>
+              listRow({
+                title: h.user.name,
+                sub: h.ultimo ? h.ultimo.contenido.slice(0, 60) : 'Sin mensajes todavía',
+                meta: h.ultimo ? `${h.ultimo.fromUserId === h.user.id ? 'Recibido' : 'Enviado'} · ${h.ultimo.hora}` : '',
+                badge: h.sinLeer ? `<span class="badge badge--warn">${h.sinLeer} sin leer</span>` : '',
+                actions: [{ icon: '💬', label: 'Abrir conversación', action: 'bandeja:open', id: h.user.id }],
+              }),
+            { icon: '👥', title: 'Sin equipo', text: 'Da de alta personas para poder escribirles.' }
+          )
+        )}
+        ${
+          conversacion
+            ? `<section class="panel">
+                <div class="panel__head"><h3 class="panel__title">${esc(conversacion.user.name)}</h3></div>
+                <div class="chat">
+                  <div class="chat__log" id="chat-log">
+                    ${
+                      conversacion.mensajes.length
+                        ? conversacion.mensajes
+                            .map(
+                              (m) => `
+                      <div class="bubble bubble--${m.fromUserId === Store.user.id ? 'out' : 'in'}">
+                        <p class="bubble__text">${esc(m.contenido)}</p>
+                        <span class="bubble__time">${esc(formatDate(m.fecha))} · ${esc(m.hora)}</span>
+                      </div>`
+                            )
+                            .join('')
+                        : emptyState({ icon: '💬', title: 'Sin mensajes', text: 'Escribe el primero.' })
+                    }
+                  </div>
+                  <form class="chat__composer" id="bandeja-form" data-user="${esc(conversacion.user.id)}">
+                    <textarea id="bandeja-mensaje" rows="2" placeholder="Escribe a ${esc(conversacion.user.name.split(' ')[0])}…" required aria-label="Mensaje"></textarea>
+                    <div class="chat__tools"><button type="submit" class="btn btn--primary">Enviar</button></div>
+                  </form>
+                </div>
+              </section>`
+            : section('Conversación', emptyState({ icon: '💬', title: 'Elige una conversación', text: 'Selecciona a alguien de la lista para leer y responder.' }))
+        }
+      </div>`;
+  }
+
+  /* --- Cocina -------------------------------------------------------------- */
+
+  /**
+   * Pantalla de cocina. El módulo `kitchen` solo ofrecía el mapa de sala, así
+   * que las comandas enviadas "a cocina" no llegaban a ninguna pantalla.
+   */
+  function renderCocina() {
+    const pedidos = bucket().pedidos;
+    const porEstado = (estado) => pedidos.filter((p) => p.estado === estado).sort((a, b) => String(a.hora).localeCompare(b.hora));
+
+    const columna = (titulo, estado, icono, siguiente, etiquetaSiguiente) => {
+      const items = porEstado(estado);
+      return `
+        <section class="panel kds__col">
+          <div class="panel__head">
+            <h3 class="panel__title">${icono} ${esc(titulo)}</h3>
+            <span class="badge badge--${items.length ? 'warn' : 'muted'}">${items.length}</span>
+          </div>
+          ${
+            items.length
+              ? `<div class="list">${items
+                  .map(
+                    (p) => `
+              <article class="ticket-card ticket-card--${esc(estado)}">
+                <header class="ticket-card__head">
+                  <strong>${p.mesaNumero ? `Mesa ${esc(p.mesaNumero)}` : 'Para llevar'}</strong>
+                  <span class="ticket-card__time">${esc(p.hora)}</span>
+                </header>
+                <ul class="ticket-card__items">
+                  ${p.items.map((i) => `<li><b>${esc(i.cantidad)}×</b> ${esc(i.nombre)}</li>`).join('')}
+                </ul>
+                ${p.notas ? `<p class="ticket-card__note">📝 ${esc(p.notas)}</p>` : ''}
+                ${
+                  siguiente
+                    ? `<button class="btn btn--primary btn--block" data-action="cocina:advance" data-id="${esc(p.id)}" data-next="${esc(siguiente)}">${esc(etiquetaSiguiente)}</button>`
+                    : ''
+                }
+              </article>`
+                  )
+                  .join('')}</div>`
+              : emptyState({ icon: '✅', title: 'Nada aquí' })
+          }
+        </section>`;
+    };
+
+    return `
+      ${pageHeader({
+        title: 'Cocina',
+        subtitle: `${porEstado('pendiente').length + porEstado('preparando').length} comandas en curso`,
+        actions: [{ label: 'Nueva comanda', action: 'cocina:new', icon: '＋' }],
+      })}
+      <div class="kds">
+        ${columna('Pendientes', 'pendiente', '🕐', 'preparando', 'Empezar a preparar')}
+        ${columna('En preparación', 'preparando', '🔥', 'servido', 'Marcar servido')}
+        ${columna('Servidas', 'servido', '✅', null, null)}
+      </div>`;
+  }
+
+  /* --- Clientes y fidelización --------------------------------------------- */
+
+  /**
+   * El módulo `loyalty` se podía activar en el panel de Synkra pero no tenía
+   * ninguna pantalla asociada: activarlo no producía ningún efecto.
+   */
+  function renderClientes() {
+    const query = S.normalize(ui.search.clientes);
+    let clientes = [...bucket().clientes].sort((a, b) => (b.puntos || 0) - (a.puntos || 0));
+    if (query) {
+      clientes = clientes.filter(
+        (c) => S.normalize(c.nombre).includes(query) || S.normalize(c.telefono).includes(query) || S.normalize(c.email).includes(query)
+      );
+    }
+
+    const all = bucket().clientes;
+    const totalPuntos = all.reduce((sum, c) => sum + (Number(c.puntos) || 0), 0);
+    const totalGastado = all.reduce((sum, c) => sum + (Number(c.gastado) || 0), 0);
+
+    return `
+      ${pageHeader({
+        title: 'Clientes',
+        subtitle: 'Fichas y programa de fidelización',
+        actions: [{ label: 'Nuevo cliente', action: 'clientes:new', icon: '＋' }],
+      })}
+      ${statGrid([
+        { icon: '👤', label: 'Clientes', value: String(all.length) },
+        { icon: '⭐', label: 'Puntos en circulación', value: S.number(totalPuntos) },
+        { icon: '💶', label: 'Gasto acumulado', value: money(totalGastado), tone: 'ok' },
+        { icon: '🎁', label: 'Pueden canjear', value: String(all.filter((c) => (c.puntos || 0) >= 100).length), sub: 'Desde 100 puntos' },
+      ])}
+      <label class="search">
+        <span class="search__icon" aria-hidden="true">🔍</span>
+        <input type="search" class="search__input" placeholder="Buscar por nombre, teléfono o email…"
+               value="${esc(ui.search.clientes)}" data-input="clientes:search" aria-label="Buscar clientes">
+      </label>
+      ${listOf(
+        clientes,
+        (c) => {
+          const puntos = Number(c.puntos) || 0;
+          return listRow({
+            title: c.nombre,
+            sub: [c.telefono, c.email].filter(Boolean).join(' · ') || 'Sin datos de contacto',
+            meta: `${c.visitas || 0} visitas · ${money(c.gastado)} gastados${c.notas ? ' · ' + c.notas : ''}`,
+            badge: `<span class="badge badge--${puntos >= 100 ? 'ok' : 'muted'}">⭐ ${esc(puntos)}</span>`,
+            actions: [
+              { icon: '➕', label: 'Registrar visita', action: 'clientes:visit', id: c.id, tone: 'ok' },
+              puntos >= 100 && { icon: '🎁', label: 'Canjear 100 puntos', action: 'clientes:redeem', id: c.id },
+              { icon: '✏️', label: 'Editar', action: 'clientes:edit', id: c.id },
+              { icon: '🗑️', label: 'Eliminar', action: 'clientes:delete', id: c.id, tone: 'danger' },
+            ],
+          });
+        },
+        { icon: '👤', title: 'Sin clientes', text: 'Cada euro gastado suma un punto; a los 100 puntos hay premio.', action: { label: 'Nuevo cliente', action: 'clientes:new' } }
+      )}`;
   }
 
   /* --- Panel Synkra ------------------------------------------------------- */
@@ -1375,16 +1726,21 @@ const Views = (() => {
     ventas:      { label: 'Ventas', icon: '💰', roles: ['admin'], module: 'sales', render: renderVentas },
     inventario:  { label: 'Inventario', icon: '📦', roles: ['admin', 'empleado'], module: 'inventory', render: renderInventario },
     mesas:       { label: 'Sala', icon: '🍽️', roles: ['admin', 'empleado'], module: 'kitchen', render: renderMesas },
+    cocina:      { label: 'Cocina', icon: '🍳', roles: ['admin', 'empleado'], module: 'kitchen', render: renderCocina },
     delivery:    { label: 'Delivery', icon: '🚴', roles: ['admin', 'empleado'], module: 'delivery', render: renderDelivery },
     servicios:   { label: 'Servicios', icon: '💇', roles: ['admin'], module: 'appointments', render: renderServicios },
+    clientes:    { label: 'Clientes', icon: '⭐', roles: ['admin', 'empleado'], module: 'loyalty', render: renderClientes },
     equipo:      { label: 'Equipo', icon: '👥', roles: ['admin'], module: 'employees', render: renderEquipo },
     turnos:      { label: 'Turnos', icon: '🗓️', roles: ['admin'], module: 'shifts', render: renderTurnos },
+    ausencias:   { label: 'Ausencias', icon: '🏖️', roles: ['admin'], module: 'employees', render: renderAusencias },
+    nominasAdmin:{ label: 'Nóminas', icon: '💳', roles: ['admin'], module: 'employees', render: renderNominasAdmin },
+    bandeja:     { label: 'Mensajes', icon: '✉️', roles: ['admin'], module: 'employees', render: renderBandeja },
     contratos:   { label: 'Contratos', icon: '📄', roles: ['admin'], module: 'documents', render: renderContratos },
     soporte:     { label: 'Soporte', icon: '💬', roles: ['admin'], module: 'chat', render: renderSoporte },
 
     espacio:     { label: 'Mi espacio', icon: '🏠', roles: ['empleado'], render: renderMiEspacio },
     fichaje:     { label: 'Fichaje', icon: '⏰', roles: ['empleado'], render: renderFichaje },
-    tareas:      { label: 'Tareas', icon: '✅', roles: ['empleado'], render: renderTareas },
+    tareas:      { label: 'Tareas', icon: '✅', roles: ['admin', 'empleado'], render: renderTareas },
     vacaciones:  { label: 'Vacaciones', icon: '🏖️', roles: ['empleado'], render: renderVacaciones },
     nominas:     { label: 'Nóminas', icon: '💳', roles: ['empleado'], render: renderNominas },
     documentos:  { label: 'Documentos', icon: '📁', roles: ['empleado'], render: renderDocumentos },
@@ -1401,8 +1757,15 @@ const Views = (() => {
    * bienvenida, así que cada perfil empieza donde le resulta útil.
    */
   const MENU_ORDER = {
-    admin: ['inicio', 'agenda', 'pos', 'ventas', 'inventario', 'mesas', 'delivery', 'servicios', 'equipo', 'turnos', 'contratos', 'soporte', 'ajustes'],
-    empleado: ['espacio', 'fichaje', 'agenda', 'pos', 'mesas', 'delivery', 'inventario', 'tareas', 'vacaciones', 'nominas', 'documentos', 'mensajes', 'ajustes'],
+    admin: [
+      'inicio', 'agenda', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario',
+      'clientes', 'servicios', 'equipo', 'turnos', 'tareas', 'ausencias', 'nominasAdmin',
+      'bandeja', 'contratos', 'soporte', 'ajustes',
+    ],
+    empleado: [
+      'espacio', 'fichaje', 'agenda', 'pos', 'cocina', 'mesas', 'delivery', 'inventario',
+      'clientes', 'tareas', 'vacaciones', 'nominas', 'documentos', 'mensajes', 'ajustes',
+    ],
     synkra: ['negocios', 'actividad', 'ajustes'],
   };
 
@@ -1415,5 +1778,10 @@ const Views = (() => {
       .filter((view) => !view.module || Store.hasModule(view.module));
   }
 
-  return { registry, available, ui, stateBadge, emptyState, listRow, section, staffName, openFichaje, openDescanso, workedMinutesToday, agendaItems, isRestaurant };
+  return {
+    registry, available, ui,
+    stateBadge, emptyState, listRow, section,
+    staffName, openFichaje, openDescanso, workedMinutesToday, agendaItems, isRestaurant,
+    monthMinutes, monthExtraMinutes, EXTRA_RATE,
+  };
 })();

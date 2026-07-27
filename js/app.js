@@ -147,6 +147,10 @@
       $('#mensajes-form')?.addEventListener('submit', sendStaffMessage);
       scrollChatToBottom();
     }
+    if (viewId === 'bandeja') {
+      $('#bandeja-form')?.addEventListener('submit', sendAdminMessage);
+      scrollChatToBottom();
+    }
   }
 
   function scrollChatToBottom() {
@@ -270,15 +274,70 @@
       }
     });
 
+    S.action('clientes:search', (_, input) => {
+      Views.ui.search.clientes = input.value;
+      refresh();
+      const field = $('[data-input="clientes:search"]');
+      if (field) {
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);
+      }
+    });
+
     registerAgendaActions();
     registerSalesActions();
     registerInventoryActions();
     registerStaffActions();
     registerEmployeeActions();
     registerRestaurantActions();
+    registerHrActions();
+    registerLoyaltyActions();
     registerSynkraActions();
     registerConfigActions();
   }
+
+  /* --------------------------------------------------------- ADJUNTOS ----- */
+
+  /**
+   * Lee un adjunto para incrustarlo. Por encima del límite se conserva solo la
+   * referencia: base64 infla un 33 % y localStorage ronda los 5 MB.
+   */
+  async function readAttachment(file) {
+    if (!file) return { nombre: null, datos: null };
+    try {
+      const datos = await S.readFileAsDataURL(file, Store.MAX_ATTACHMENT_MB);
+      return { nombre: file.name, datos };
+    } catch (_) {
+      S.toast(
+        `"${file.name}" supera ${Store.MAX_ATTACHMENT_MB} MB: se guarda la referencia, pero no el archivo. Comprímelo para adjuntarlo.`,
+        'warning',
+        7000
+      );
+      return { nombre: file.name, datos: null };
+    }
+  }
+
+  /** Abre un adjunto guardado (contrato o justificante) en una pestaña nueva. */
+  S.action('doc:open', ({ id }) => {
+    const bucket = Store.bucket();
+    const contrato = bucket.contratos.find((c) => c.id === id);
+    const vacacion = bucket.vacaciones.find((v) => v.id === id);
+    const datos = contrato?.archivoDatos || vacacion?.justificanteDatos;
+    const nombre = contrato?.archivo || vacacion?.justificante || 'documento';
+
+    if (!datos) {
+      S.toast(`Solo se guardó el nombre del archivo (${nombre}), no su contenido.`, 'warning', 5000);
+      return;
+    }
+    // Un data: URL no se puede abrir directamente por seguridad del navegador,
+    // así que lo convertimos en blob temporal.
+    const [meta, base64] = datos.split(',');
+    const mime = (meta.match(/:(.*?);/) || [, 'application/octet-stream'])[1];
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    window.open(url, '_blank', 'noopener');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  });
 
   /* --- Agenda ------------------------------------------------------------- */
 
@@ -761,6 +820,7 @@
       });
       if (!values) return;
 
+      const adjunto = await readAttachment(values.archivo);
       Store.bucket().contratos.push({
         id: S.uid('ctr'),
         userId: values.userId,
@@ -769,7 +829,8 @@
         fechaInicio: values.fechaInicio,
         fechaFin: values.fechaFin || null,
         salario: values.salario,
-        archivo: values.archivo ? values.archivo.name : null,
+        archivo: adjunto.nombre,
+        archivoDatos: adjunto.datos,
         estado: 'activo',
         createdAt: new Date().toISOString(),
       });
@@ -928,9 +989,15 @@
     });
 
     S.action('tareas:new', async () => {
+      // La administración reparte trabajo; el empleado solo se organiza el suyo.
+      const esAdmin = Store.isBusinessAdmin();
       const values = await S.formModal({
-        title: 'Nueva tarea',
+        title: esAdmin ? 'Asignar tarea' : 'Nueva tarea',
         fields: [
+          esAdmin && {
+            name: 'userId', label: 'Asignar a', type: 'select', required: true,
+            options: Store.staff().map((u) => ({ value: u.id, label: u.id === Store.user.id ? `${u.name} (yo)` : u.name })),
+          },
           { name: 'titulo', label: 'Título', type: 'text', required: true },
           { name: 'descripcion', label: 'Descripción', type: 'textarea', rows: 2 },
           {
@@ -942,20 +1009,25 @@
               { value: 'urgente', label: 'Urgente' },
             ],
           },
-        ],
-        values: { prioridad: 'media' },
-        submitLabel: 'Crear tarea',
+        ].filter(Boolean),
+        values: { prioridad: 'media', userId: Store.user.id },
+        submitLabel: esAdmin ? 'Asignar' : 'Crear tarea',
       });
       if (!values) return;
+
+      const destinatario = values.userId || Store.user.id;
       Store.bucket().tareas.push({
         id: S.uid('tsk'),
-        userId: Store.user.id,
-        ...values,
+        userId: destinatario,
+        titulo: values.titulo,
+        descripcion: values.descripcion,
+        prioridad: values.prioridad,
+        assignedBy: Store.user.id,
         estado: 'pendiente',
         fecha: S.today(),
         createdAt: new Date().toISOString(),
       });
-      commit('Tarea creada');
+      commit(destinatario === Store.user.id ? 'Tarea creada' : `Tarea asignada a ${Views.staffName(destinatario)}`);
     });
 
     S.action('tareas:complete', ({ id }) => {
@@ -989,6 +1061,7 @@
       if (!values) return;
 
       const dias = Math.round((S.parseDate(values.fechaFin) - S.parseDate(values.fechaInicio)) / 86400000) + 1;
+      const adjunto = await readAttachment(values.justificante);
       Store.bucket().vacaciones.push({
         id: S.uid('vac'),
         userId: Store.user.id,
@@ -996,12 +1069,14 @@
         fechaFin: values.fechaFin,
         dias,
         motivo: values.motivo,
-        justificante: values.justificante ? values.justificante.name : null,
+        justificante: adjunto.nombre,
+        justificanteDatos: adjunto.datos,
         estado: 'pendiente',
+        respuesta: '',
         fechaSolicitud: S.today(),
         createdAt: new Date().toISOString(),
       });
-      commit(`Solicitud de ${dias} ${dias === 1 ? 'día' : 'días'} enviada`);
+      commit(`Solicitud de ${dias} ${dias === 1 ? 'día' : 'días'} enviada. Tu responsable la revisará.`);
     });
 
     S.action('vacaciones:cancel', async ({ id }) => {
@@ -1099,15 +1174,78 @@
       commit('Comanda enviada a cocina');
     });
 
-    S.action('mesas:served', ({ id }) => {
+    S.action('mesas:served', ({ id }) => advanceOrder(id, 'servido'));
+
+    /* — Cocina — */
+
+    /**
+     * Avanza una comanda. Al servir la última de una mesa, la mesa se libera
+     * sola: así la sala refleja el estado real sin intervención manual.
+     */
+    function advanceOrder(id, next) {
       const pedido = findIn('pedidos', id);
       if (!pedido) return;
-      pedido.estado = 'servido';
-      const mesa = Store.bucket().mesas.find((m) => m.id === pedido.mesaId);
-      if (mesa && !Store.bucket().pedidos.some((p) => p.mesaId === mesa.id && p.estado !== 'servido')) {
-        mesa.estado = 'libre';
+      pedido.estado = next;
+      pedido[next === 'preparando' ? 'iniciadoAt' : 'servidoAt'] = new Date().toISOString();
+
+      if (next === 'servido' && pedido.mesaId) {
+        const bucket = Store.bucket();
+        const mesa = bucket.mesas.find((m) => m.id === pedido.mesaId);
+        if (mesa && !bucket.pedidos.some((p) => p.mesaId === mesa.id && p.estado !== 'servido')) {
+          mesa.estado = 'libre';
+        }
       }
-      commit('Comanda servida');
+      commit(next === 'preparando' ? 'Comanda en preparación' : 'Comanda servida');
+    }
+
+    S.action('cocina:advance', ({ id, next }) => advanceOrder(id, next));
+
+    S.action('cocina:new', async () => {
+      const bucket = Store.bucket();
+      const productos = bucket.productos.filter((p) => p.showInPos !== false);
+      if (!productos.length) return S.toast('Añade productos al inventario para tomar comandas.', 'warning');
+
+      const values = await S.formModal({
+        title: 'Nueva comanda',
+        fields: [
+          {
+            name: 'mesaId', label: 'Mesa', type: 'select',
+            options: [
+              { value: '', label: 'Para llevar' },
+              ...bucket.mesas.map((m) => ({ value: m.id, label: `Mesa ${m.numero} · ${m.capacidad} pax` })),
+            ],
+          },
+          ...productos.map((p) => ({
+            name: `p_${p.id}`, label: `${p.nombre} · ${money(p.precio)}`,
+            type: 'number', min: 0, width: 'half', value: 0,
+          })),
+          { name: 'notas', label: 'Notas para cocina', type: 'textarea', rows: 2 },
+        ],
+        submitLabel: 'Enviar a cocina',
+        onValidate: (data) => (productos.every((p) => !Number(data[`p_${p.id}`])) ? { notas: 'Selecciona al menos un artículo' } : null),
+      });
+      if (!values) return;
+
+      const items = productos
+        .map((p) => ({ nombre: p.nombre, precio: Number(p.precio), cantidad: Number(values[`p_${p.id}`]) || 0 }))
+        .filter((item) => item.cantidad > 0)
+        .map((item) => ({ ...item, subtotal: item.precio * item.cantidad }));
+
+      const mesa = bucket.mesas.find((m) => m.id === values.mesaId);
+      bucket.pedidos.push({
+        id: S.uid('pdd'),
+        mesaId: mesa ? mesa.id : null,
+        mesaNumero: mesa ? mesa.numero : null,
+        items,
+        total: items.reduce((sum, item) => sum + item.subtotal, 0),
+        notas: values.notas,
+        estado: 'pendiente',
+        fecha: S.today(),
+        hora: S.nowTime(),
+        createdBy: Store.user.id,
+      });
+      if (mesa) mesa.estado = 'ocupada';
+      commit('Comanda enviada a cocina');
     });
 
     S.action('delivery:new', async () => {
@@ -1258,6 +1396,289 @@
       createdAt: new Date().toISOString(),
     });
     commit('Mensaje enviado');
+  }
+
+  /* --- RRHH: ausencias, nóminas y bandeja ----------------------------------- */
+
+  function registerHrActions() {
+    /* — Aprobación de vacaciones — */
+    const resolver = async (id, estado) => {
+      const vacacion = findIn('vacaciones', id);
+      if (!vacacion) return;
+      const persona = Views.staffName(vacacion.userId);
+
+      const values = await S.formModal({
+        title: estado === 'aprobada' ? `Aprobar vacaciones de ${persona}` : `Denegar vacaciones de ${persona}`,
+        subtitle: `${S.formatDate(vacacion.fechaInicio)} – ${S.formatDate(vacacion.fechaFin)} · ${vacacion.dias} ${vacacion.dias === 1 ? 'día' : 'días'}`,
+        size: 'sm',
+        submitLabel: estado === 'aprobada' ? 'Aprobar' : 'Denegar',
+        fields: [{ name: 'respuesta', label: 'Comentario para la persona', type: 'textarea', rows: 2, placeholder: 'Opcional' }],
+      });
+      if (!values) return;
+
+      vacacion.estado = estado;
+      vacacion.respuesta = values.respuesta || '';
+      vacacion.resueltaPor = Store.user.id;
+      vacacion.resueltaEl = new Date().toISOString();
+
+      // La respuesta llega como mensaje, para que la persona se entere.
+      Store.bucket().mensajes.push({
+        id: S.uid('msg'),
+        fromUserId: Store.user.id,
+        toUserId: vacacion.userId,
+        contenido: `Tu solicitud de vacaciones del ${S.formatDate(vacacion.fechaInicio)} al ${S.formatDate(vacacion.fechaFin)} ha sido ${estado}.${values.respuesta ? ' ' + values.respuesta : ''}`,
+        fecha: S.today(),
+        hora: S.nowTime(),
+        leido: false,
+        createdAt: new Date().toISOString(),
+      });
+
+      Store.logAction('vacaciones_' + estado, `${persona}: ${vacacion.dias} días`);
+      commit(estado === 'aprobada' ? 'Vacaciones aprobadas' : 'Solicitud denegada');
+    };
+
+    S.action('ausencias:approve', ({ id }) => resolver(id, 'aprobada'));
+    S.action('ausencias:deny', ({ id }) => resolver(id, 'denegada'));
+
+    /* — Nóminas — */
+    const shiftMonth = (delta) => {
+      const [year, month] = Views.ui.nominaMonth.split('-').map(Number);
+      const date = new Date(year, month - 1 + delta, 1);
+      Views.ui.nominaMonth = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+      refresh();
+    };
+    S.action('nominas:prev', () => shiftMonth(-1));
+    S.action('nominas:next', () => shiftMonth(1));
+
+    /** Calcula la nómina de una persona para un mes concreto. */
+    function buildNomina(user, month) {
+      const minutos = Views.monthMinutes(user.id, month);
+      const extras = Views.monthExtraMinutes(user.id, month);
+      const extra = (extras / 60) * Views.EXTRA_RATE;
+      const base = Number(user.salary) || 0;
+      return {
+        id: S.uid('nom'),
+        userId: user.id,
+        mes: month,
+        base,
+        extra,
+        total: base + extra,
+        minutos,
+        minutosExtra: extras,
+        fechaPublicacion: S.today(),
+        publicadaPor: Store.user.id,
+        createdAt: new Date().toISOString(),
+      };
+    }
+
+    const publish = (user, month) => {
+      const bucket = Store.bucket();
+      // Republicar sustituye la anterior en vez de duplicarla.
+      bucket.nominas = bucket.nominas.filter((n) => !(n.userId === user.id && n.mes === month));
+      bucket.nominas.push(buildNomina(user, month));
+    };
+
+    S.action('nominas:publish', ({ id }) => {
+      const user = Store.staff().find((candidate) => candidate.id === id);
+      if (!user) return;
+      publish(user, Views.ui.nominaMonth);
+      Store.logAction('nomina_publish', `${user.name} · ${Views.ui.nominaMonth}`);
+      commit(`Nómina de ${user.name} publicada`);
+    });
+
+    S.action('nominas:publish-all', async () => {
+      const month = Views.ui.nominaMonth;
+      const equipo = Store.staff().filter((u) => u.status === 'activo');
+      if (!equipo.length) return S.toast('No hay personas activas en el equipo.', 'warning');
+
+      const confirmed = await S.confirm({
+        title: `Publicar ${equipo.length} nóminas`,
+        message: `Se publicarán las nóminas de ${month} para todo el equipo activo. Las ya publicadas se recalcularán.`,
+        confirmLabel: 'Publicar',
+      });
+      if (!confirmed) return;
+
+      for (const user of equipo) publish(user, month);
+      Store.logAction('nomina_publish_all', `${equipo.length} nóminas de ${month}`);
+      commit(`${equipo.length} nóminas publicadas`);
+    });
+
+    S.action('nominas:unpublish', async ({ id }) => {
+      if (!(await confirmDelete('esta nómina'))) return;
+      removeFrom('nominas', id);
+      commit('Nómina retirada');
+    });
+
+    S.action('nominas:export', () => {
+      const month = Views.ui.nominaMonth;
+      const equipo = Store.staff().filter((u) => u.status === 'activo');
+      if (!equipo.length) return S.toast('No hay personas activas que exportar.', 'warning');
+
+      const rows = [
+        ['Persona', 'Puesto', 'Horas', 'Horas extra', 'Base (€)', 'Extra (€)', 'Total (€)'],
+        ...equipo.map((user) => {
+          const n = buildNomina(user, month);
+          return [
+            user.name, user.position || '',
+            (n.minutos / 60).toFixed(2), (n.minutosExtra / 60).toFixed(2),
+            n.base.toFixed(2), n.extra.toFixed(2), n.total.toFixed(2),
+          ];
+        }),
+      ];
+      const csv = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(';')).join('\n');
+      S.downloadFile(`﻿${csv}`, `nominas_${Store.business.code}_${month}.csv`, 'text/csv;charset=utf-8');
+      S.toast('Resumen de nóminas descargado', 'success');
+    });
+
+    S.action('nominas:download', ({ id }) => {
+      const nomina = findIn('nominas', id);
+      if (!nomina) return;
+      const user = Store.staff().find((candidate) => candidate.id === nomina.userId);
+      const texto = [
+        `${Store.business.name}`,
+        `Nómina de ${nomina.mes}`,
+        '',
+        `Persona:            ${user ? user.name : nomina.userId}`,
+        `Puesto:             ${user?.position || '—'}`,
+        '',
+        `Horas trabajadas:   ${S.formatDuration(nomina.minutos)}`,
+        `Horas extra:        ${S.formatDuration(nomina.minutosExtra)}`,
+        '',
+        `Salario base:       ${money(nomina.base)}`,
+        `Horas extra:        ${money(nomina.extra)}`,
+        `TOTAL BRUTO:        ${money(nomina.total)}`,
+        '',
+        `Publicada el ${S.formatDate(nomina.fechaPublicacion)}`,
+        '',
+        'Documento informativo generado por SynkraOS. No sustituye a la nómina oficial.',
+      ].join('\n');
+      S.downloadFile(texto, `nomina_${nomina.mes}_${(user?.name || 'empleado').replace(/\s+/g, '_')}.txt`, 'text/plain;charset=utf-8');
+      S.toast('Nómina descargada', 'success');
+    });
+
+    /* — Bandeja — */
+    S.action('bandeja:open', ({ id }) => {
+      Views.ui.selectedChat = id;
+      // Al abrir el hilo, sus mensajes dejan de estar sin leer.
+      for (const mensaje of Store.bucket().mensajes) {
+        if (mensaje.fromUserId === id) mensaje.leido = true;
+      }
+      Store.save();
+      refresh();
+    });
+  }
+
+  function sendAdminMessage(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const field = $('#bandeja-mensaje');
+    const content = field.value.trim();
+    if (!content) return;
+
+    Store.bucket().mensajes.push({
+      id: S.uid('msg'),
+      fromUserId: Store.user.id,
+      toUserId: form.dataset.user,
+      contenido: content,
+      fecha: S.today(),
+      hora: S.nowTime(),
+      leido: false,
+      createdAt: new Date().toISOString(),
+    });
+    commit('Mensaje enviado');
+  }
+
+  /* --- Clientes y fidelización ---------------------------------------------- */
+
+  function registerLoyaltyActions() {
+    const clientFields = [
+      { name: 'nombre', label: 'Nombre', type: 'text', required: true },
+      { name: 'telefono', label: 'Teléfono', type: 'tel', width: 'half', placeholder: '+34 600 000 000' },
+      { name: 'email', label: 'Email', type: 'email', width: 'half' },
+      { name: 'notas', label: 'Notas', type: 'textarea', rows: 2, placeholder: 'Preferencias, alergias, historial…' },
+    ];
+
+    S.action('clientes:new', async () => {
+      const values = await S.formModal({ title: 'Nuevo cliente', fields: clientFields, submitLabel: 'Guardar cliente' });
+      if (!values) return;
+      Store.bucket().clientes.push({
+        id: S.uid('cli'),
+        ...values,
+        puntos: 0,
+        visitas: 0,
+        gastado: 0,
+        createdAt: new Date().toISOString(),
+      });
+      commit('Cliente añadido');
+    });
+
+    S.action('clientes:edit', async ({ id }) => {
+      const cliente = findIn('clientes', id);
+      if (!cliente) return;
+      const values = await S.formModal({ title: 'Editar cliente', fields: clientFields, values: cliente, submitLabel: 'Guardar cambios' });
+      if (!values) return;
+      Object.assign(cliente, values);
+      commit('Cliente actualizado');
+    });
+
+    S.action('clientes:delete', async ({ id }) => {
+      if (!(await confirmDelete('esta ficha de cliente'))) return;
+      removeFrom('clientes', id);
+      commit('Cliente eliminado');
+    });
+
+    S.action('clientes:visit', async ({ id }) => {
+      const cliente = findIn('clientes', id);
+      if (!cliente) return;
+
+      const values = await S.formModal({
+        title: `Visita de ${cliente.nombre}`,
+        subtitle: 'Cada euro gastado suma un punto',
+        size: 'sm',
+        submitLabel: 'Registrar',
+        fields: [
+          { name: 'importe', label: 'Importe gastado (€)', type: 'number', required: true, min: 0, step: '0.01' },
+          { name: 'registrarVenta', label: 'Registrar también como venta', type: 'checkbox', value: true },
+        ],
+      });
+      if (!values) return;
+
+      cliente.visitas = (Number(cliente.visitas) || 0) + 1;
+      cliente.gastado = (Number(cliente.gastado) || 0) + values.importe;
+      cliente.puntos = (Number(cliente.puntos) || 0) + Math.floor(values.importe);
+      cliente.ultimaVisita = S.today();
+
+      if (values.registrarVenta && Store.hasModule('sales')) {
+        Store.bucket().ventas.push({
+          id: S.uid('vta'),
+          concepto: `Visita · ${cliente.nombre}`,
+          importe: values.importe,
+          metodo: 'efectivo',
+          fecha: S.today(),
+          hora: S.nowTime(),
+          clienteId: cliente.id,
+          createdBy: Store.user.id,
+        });
+      }
+      commit(`Visita registrada · +${Math.floor(values.importe)} puntos`);
+    });
+
+    S.action('clientes:redeem', async ({ id }) => {
+      const cliente = findIn('clientes', id);
+      if (!cliente) return;
+      if ((Number(cliente.puntos) || 0) < 100) return S.toast('Necesita al menos 100 puntos.', 'warning');
+
+      const confirmed = await S.confirm({
+        title: `Canjear premio de ${cliente.nombre}`,
+        message: `Se descontarán 100 puntos. Le quedarán ${cliente.puntos - 100}.`,
+        confirmLabel: 'Canjear',
+      });
+      if (!confirmed) return;
+
+      cliente.puntos -= 100;
+      Store.logAction('loyalty_redeem', `${cliente.nombre} canjeó 100 puntos`);
+      commit('Premio canjeado');
+    });
   }
 
   /* --- Panel Synkra --------------------------------------------------------- */
