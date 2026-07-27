@@ -1,0 +1,579 @@
+/* ==========================================================================
+   SynkraOS · store.js
+   Modelo de datos, persistencia y migraciones.
+
+   Decisión de diseño clave: las personas del negocio viven en UNA sola lista
+   (`data.users`). Antes existían `businessUsers` (login) y `empleados` (RRHH)
+   con identificadores independientes que nunca casaban, así que nóminas,
+   contratos y fichajes jamás encontraban a su empleado.
+   ========================================================================== */
+
+const Store = (() => {
+  'use strict';
+
+  const DATA_KEY = 'synkraos_data';
+  const SESSION_KEY = 'synkraos_session';
+  const PREFS_KEY = 'synkraos_prefs';
+
+  const SCHEMA_VERSION = 2;
+  const SESSION_MAX_AGE_MS = 12 * 60 * 60 * 1000; // 12 h
+  const MAX_USERS_PER_BUSINESS = 150;
+  const STORAGE_WARN_MB = 4;
+  const AUDIT_LOG_LIMIT = 500;
+
+  /** Colecciones que todo negocio debe tener siempre inicializadas. */
+  const COLLECTIONS = [
+    'citas', 'reservas', 'productos', 'servicios', 'ventas', 'fichajes',
+    'descansos', 'vacaciones', 'tareas', 'contratos', 'turnos', 'nominas',
+    'mesas', 'pedidos', 'deliveryOrders', 'chatMessages', 'mensajes',
+  ];
+
+  const MODULE_CATALOG = {
+    appointments: { name: 'Citas y reservas', icon: '📅' },
+    sales: { name: 'Ventas', icon: '💰' },
+    pos: { name: 'Caja / TPV', icon: '🖥️' },
+    inventory: { name: 'Inventario', icon: '📦' },
+    employees: { name: 'Equipo y fichajes', icon: '👥' },
+    shifts: { name: 'Turnos', icon: '🗓️' },
+    documents: { name: 'Contratos y documentos', icon: '📄' },
+    kitchen: { name: 'Cocina y mesas', icon: '🍳' },
+    delivery: { name: 'Delivery', icon: '🚴' },
+    loyalty: { name: 'Fidelización', icon: '⭐' },
+    chat: { name: 'Soporte Synkra', icon: '💬' },
+  };
+
+  const BUSINESS_TYPES = {
+    peluqueria: { label: 'Peluquería', icon: '💇' },
+    restaurante: { label: 'Restaurante', icon: '🍽️' },
+    tienda: { label: 'Tienda', icon: '🛍️' },
+    clinica: { label: 'Clínica', icon: '🩺' },
+    taller: { label: 'Taller', icon: '🔧' },
+  };
+
+  const BUSINESS_PRESETS = {
+    peluqueria: ['appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'documents', 'loyalty', 'chat'],
+    restaurante: ['kitchen', 'appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'delivery', 'documents', 'chat'],
+    tienda: ['sales', 'pos', 'inventory', 'employees', 'shifts', 'delivery', 'documents', 'loyalty', 'chat'],
+    clinica: ['appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'documents', 'chat'],
+    taller: ['appointments', 'sales', 'pos', 'inventory', 'employees', 'documents', 'chat'],
+  };
+
+  const DEFAULT_HOURS = {
+    mon: { open: '09:00', close: '20:00' },
+    tue: { open: '09:00', close: '20:00' },
+    wed: { open: '09:00', close: '20:00' },
+    thu: { open: '09:00', close: '20:00' },
+    fri: { open: '09:00', close: '20:00' },
+    sat: { open: '10:00', close: '14:00' },
+    sun: { open: '', close: '' },
+  };
+
+  /* -------------------------------------------------------------- ESTADO -- */
+
+  let data = emptyData();
+  let currentUser = null;
+  let currentBusiness = null;
+
+  function emptyData() {
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      synkraUsers: [],
+      businesses: [],
+      users: [],
+      businessData: {},
+      auditLog: [],
+      security: { loginAttempts: {} },
+    };
+  }
+
+  /* ---------------------------------------------------- CONTRASEÑAS (hash) */
+
+  const subtle = window.crypto && window.crypto.subtle;
+
+  function toHex(buffer) {
+    return Array.from(new Uint8Array(buffer))
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  function randomSalt() {
+    const bytes = new Uint8Array(16);
+    window.crypto.getRandomValues(bytes);
+    return toHex(bytes);
+  }
+
+  /**
+   * Deriva la contraseña con PBKDF2-SHA256 cuando hay contexto seguro.
+   *
+   * Aviso honesto: esto protege frente a la lectura casual del localStorage,
+   * pero una app 100 % cliente NUNCA es un control de acceso real. Para
+   * producción, la validación debe ocurrir en un servidor.
+   */
+  async function hashPassword(password, salt = randomSalt()) {
+    if (!subtle) {
+      // Contexto no seguro (http:// sin localhost): degradamos, avisando.
+      let hash = 0;
+      const input = `${salt}:${password}`;
+      for (let i = 0; i < input.length; i += 1) {
+        hash = (hash << 5) - hash + input.charCodeAt(i);
+        hash |= 0;
+      }
+      return { salt, hash: `weak$${(hash >>> 0).toString(16)}` };
+    }
+
+    const encoder = new TextEncoder();
+    const key = await subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
+    const bits = await subtle.deriveBits(
+      { name: 'PBKDF2', salt: encoder.encode(salt), iterations: 120000, hash: 'SHA-256' },
+      key,
+      256
+    );
+    return { salt, hash: toHex(bits) };
+  }
+
+  async function verifyPassword(password, salt, expectedHash) {
+    if (!expectedHash) return false;
+    const { hash } = await hashPassword(password, salt);
+    // Comparación de tiempo constante sobre cadenas de longitud conocida.
+    if (hash.length !== expectedHash.length) return false;
+    let diff = 0;
+    for (let i = 0; i < hash.length; i += 1) diff |= hash.charCodeAt(i) ^ expectedHash.charCodeAt(i);
+    return diff === 0;
+  }
+
+  /* --------------------------------------------------------- PERSISTENCIA -- */
+
+  /** Garantiza que un negocio tiene todas sus colecciones creadas. */
+  function ensureBusinessData(businessId) {
+    if (!businessId) return null;
+    const bucket = data.businessData[businessId] || (data.businessData[businessId] = {});
+    for (const key of COLLECTIONS) {
+      if (!Array.isArray(bucket[key])) bucket[key] = [];
+    }
+    return bucket;
+  }
+
+  function normalizeBusiness(business) {
+    business.modules = Array.isArray(business.modules) ? business.modules : BUSINESS_PRESETS[business.type] || [];
+    business.config = business.config || {};
+    business.config.hours = { ...DEFAULT_HOURS, ...(business.config.hours || {}) };
+    business.config.notifications = {
+      stock: true,
+      citas: true,
+      ventas: true,
+      ...(business.config.notifications || {}),
+    };
+    return business;
+  }
+
+  /** Repara el objeto cargado: rellena huecos y aplica migraciones. */
+  function normalizeData(raw) {
+    const next = { ...emptyData(), ...(raw || {}) };
+    next.synkraUsers = Array.isArray(next.synkraUsers) ? next.synkraUsers : [];
+    next.businesses = Array.isArray(next.businesses) ? next.businesses : [];
+    next.users = Array.isArray(next.users) ? next.users : [];
+    next.auditLog = Array.isArray(next.auditLog) ? next.auditLog : [];
+    next.businessData = next.businessData && typeof next.businessData === 'object' ? next.businessData : {};
+    next.security = next.security && typeof next.security === 'object' ? next.security : { loginAttempts: {} };
+    next.security.loginAttempts = next.security.loginAttempts || {};
+
+    // v1 → v2: fusiona `businessUsers` + `empleados` en una única lista `users`.
+    if (Array.isArray(raw?.businessUsers) && !raw?.users) {
+      next.users = raw.businessUsers.map((user) => ({
+        id: String(user.id),
+        businessId: user.businessId,
+        name: user.name,
+        email: user.email,
+        role: user.role === 'admin' ? 'admin' : 'empleado',
+        position: user.position || '',
+        phone: user.phone || '',
+        salary: Number(user.salary) || 0,
+        status: user.estado === 'inactivo' ? 'inactivo' : 'activo',
+        mustSetPassword: !user.password,
+        legacyPassword: user.password || '',
+        createdAt: user.createdAt || new Date().toISOString(),
+      }));
+
+      // Los antiguos `empleados` solo aportan datos de RRHH: los volcamos
+      // sobre el usuario que coincida por nombre y descartamos el resto.
+      for (const [businessId, bucket] of Object.entries(raw.businessData || {})) {
+        for (const employee of bucket.empleados || []) {
+          const match = next.users.find(
+            (user) => user.businessId === businessId && S.normalize(user.name) === S.normalize(employee.nombre)
+          );
+          if (match) {
+            match.position = match.position || employee.rol || '';
+            match.phone = match.phone || employee.telefono || '';
+            match.salary = match.salary || Number(employee.salario) || 0;
+          }
+        }
+      }
+    }
+
+    next.businesses.forEach(normalizeBusiness);
+    next.users.forEach((user) => {
+      user.id = String(user.id);
+      user.salary = Number(user.salary) || 0;
+      user.status = user.status === 'inactivo' ? 'inactivo' : 'activo';
+    });
+    next.synkraUsers.forEach((user) => {
+      user.id = String(user.id);
+    });
+
+    // Todo negocio debe tener su bucket, aunque nunca se haya usado.
+    const previous = data;
+    data = next;
+    for (const business of next.businesses) ensureBusinessData(business.id);
+    for (const bucket of Object.values(next.businessData)) delete bucket.empleados;
+    data = previous;
+
+    next.schemaVersion = SCHEMA_VERSION;
+    return next;
+  }
+
+  function load() {
+    let raw = null;
+    try {
+      const stored = localStorage.getItem(DATA_KEY);
+      raw = stored ? JSON.parse(stored) : null;
+    } catch (error) {
+      console.error('[SynkraOS] Datos corruptos en localStorage:', error);
+      try {
+        localStorage.setItem(`${DATA_KEY}_corrupto_${Date.now()}`, localStorage.getItem(DATA_KEY) || '');
+      } catch (_) {
+        /* sin espacio para la copia: seguimos igualmente */
+      }
+      S.toast('Los datos guardados estaban dañados. Se ha restaurado la demo.', 'warning', 6000);
+    }
+    data = normalizeData(raw);
+    return data;
+  }
+
+  function save() {
+    try {
+      const payload = JSON.stringify(data);
+      const sizeMB = new Blob([payload]).size / (1024 * 1024);
+      if (sizeMB > STORAGE_WARN_MB) {
+        S.toast('Almacenamiento casi lleno. Exporta un backup y archiva datos antiguos.', 'warning', 6000);
+      }
+      localStorage.setItem(DATA_KEY, payload);
+      return true;
+    } catch (error) {
+      const isQuota = error && (error.name === 'QuotaExceededError' || error.code === 22);
+      S.toast(
+        isQuota
+          ? 'No queda espacio en el dispositivo. Exporta un backup y borra datos antiguos.'
+          : `No se pudieron guardar los datos: ${error.message}`,
+        'error',
+        7000
+      );
+      return false;
+    }
+  }
+
+  /* -------------------------------------------------------------- SESIÓN -- */
+
+  function saveSession() {
+    if (!currentUser) return;
+    try {
+      localStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify({
+          userId: currentUser.id,
+          scope: currentUser.role === 'synkra_admin' ? 'synkra' : 'business',
+          businessId: currentBusiness ? currentBusiness.id : null,
+          timestamp: Date.now(),
+        })
+      );
+    } catch (error) {
+      console.warn('[SynkraOS] No se pudo guardar la sesión:', error);
+    }
+  }
+
+  /**
+   * Restaura la sesión guardando solo identificadores: nunca el objeto de
+   * usuario completo (antes se serializaba también la contraseña).
+   */
+  function restoreSession() {
+    let session = null;
+    try {
+      const stored = localStorage.getItem(SESSION_KEY);
+      session = stored ? JSON.parse(stored) : null;
+    } catch (_) {
+      session = null;
+    }
+    if (!session || !session.userId) return clearSession();
+
+    if (!session.timestamp || Date.now() - session.timestamp > SESSION_MAX_AGE_MS) return clearSession();
+
+    if (session.scope === 'synkra') {
+      const user = data.synkraUsers.find((candidate) => candidate.id === session.userId);
+      if (!user) return clearSession();
+      currentUser = user;
+      currentBusiness = null;
+      return true;
+    }
+
+    const user = data.users.find((candidate) => candidate.id === session.userId);
+    const business = data.businesses.find((candidate) => candidate.id === session.businessId);
+    if (!user || !business || user.status === 'inactivo') return clearSession();
+
+    currentUser = user;
+    currentBusiness = normalizeBusiness(business);
+    ensureBusinessData(business.id);
+    return true;
+  }
+
+  function clearSession() {
+    currentUser = null;
+    currentBusiness = null;
+    localStorage.removeItem(SESSION_KEY);
+    return false;
+  }
+
+  /* ------------------------------------------------- INTENTOS DE ACCESO -- */
+
+  const MAX_LOGIN_ATTEMPTS = 5;
+  const LOGIN_COOLDOWN_MS = 10 * 60 * 1000;
+
+  /** El contador se persiste; en memoria se perdía al recargar la página. */
+  function loginBlockedMinutes(email) {
+    const record = data.security.loginAttempts[email];
+    if (!record || record.count < MAX_LOGIN_ATTEMPTS) return 0;
+    const elapsed = Date.now() - record.lastAttempt;
+    if (elapsed >= LOGIN_COOLDOWN_MS) {
+      delete data.security.loginAttempts[email];
+      save();
+      return 0;
+    }
+    return Math.ceil((LOGIN_COOLDOWN_MS - elapsed) / 60000);
+  }
+
+  function recordLoginAttempt(email, success) {
+    if (success) {
+      delete data.security.loginAttempts[email];
+    } else {
+      const record = data.security.loginAttempts[email] || { count: 0, lastAttempt: 0 };
+      record.count += 1;
+      record.lastAttempt = Date.now();
+      data.security.loginAttempts[email] = record;
+    }
+    save();
+  }
+
+  /* -------------------------------------------------------------- AUDIT -- */
+
+  function logAction(action, details = '') {
+    data.auditLog.unshift({
+      id: S.uid('log'),
+      action,
+      details,
+      userId: currentUser ? currentUser.id : null,
+      userName: currentUser ? currentUser.name : 'Sistema',
+      businessId: currentBusiness ? currentBusiness.id : null,
+      timestamp: new Date().toISOString(),
+    });
+    if (data.auditLog.length > AUDIT_LOG_LIMIT) data.auditLog.length = AUDIT_LOG_LIMIT;
+  }
+
+  /* ------------------------------------------------------------ CONSULTAS */
+
+  /** Colecciones del negocio activo, siempre con forma válida. */
+  function bucket() {
+    return currentBusiness ? ensureBusinessData(currentBusiness.id) : ensureBusinessData('__none__');
+  }
+
+  /** Personas del negocio (admins + empleados). */
+  function staff(businessId = currentBusiness?.id) {
+    return data.users.filter((user) => user.businessId === businessId);
+  }
+
+  function hasModule(moduleName) {
+    return Boolean(currentBusiness && currentBusiness.modules.includes(moduleName));
+  }
+
+  function isSynkraAdmin() {
+    return Boolean(currentUser && currentUser.role === 'synkra_admin');
+  }
+
+  function isBusinessAdmin() {
+    return Boolean(currentUser && currentUser.role === 'admin');
+  }
+
+  /** Código de negocio único a partir del tipo (PELU-001, PELU-002…). */
+  function nextBusinessCode(type) {
+    const prefix = String(type || 'NEGO').slice(0, 4).toUpperCase();
+    let index = 1;
+    let code = `${prefix}-${String(index).padStart(3, '0')}`;
+    const taken = new Set(data.businesses.map((business) => business.code));
+    while (taken.has(code)) {
+      index += 1;
+      code = `${prefix}-${String(index).padStart(3, '0')}`;
+    }
+    return code;
+  }
+
+  /* --------------------------------------------------------- PREFERENCIAS */
+
+  function getPrefs() {
+    try {
+      return JSON.parse(localStorage.getItem(PREFS_KEY)) || {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function setPref(key, value) {
+    const prefs = getPrefs();
+    prefs[key] = value;
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch (_) {
+      /* preferencia no crítica */
+    }
+  }
+
+  /* ----------------------------------------------------------- DEMO SEED -- */
+
+  async function seedDemoData() {
+    const make = async (name, email, password, role, extra = {}) => {
+      const { salt, hash } = await hashPassword(password);
+      return { id: S.uid('usr'), name, email, salt, passwordHash: hash, role, createdAt: new Date().toISOString(), ...extra };
+    };
+
+    data = emptyData();
+
+    data.synkraUsers = [
+      await make('Álvaro Rodrigo', 'alvaro@synkra.es', 'admin123', 'synkra_admin'),
+      await make('Santiago López', 'santiago@synkra.es', 'santiago123', 'synkra_admin'),
+      await make('Nerea Ortiz', 'nerea@synkra.es', 'nerea123', 'synkra_admin'),
+    ];
+
+    const peluqueria = normalizeBusiness({
+      id: 'PELU-001', code: 'PELU-001', name: 'Peluquería Estilo Madrid', type: 'peluqueria',
+      address: 'Calle Mayor 15, Madrid', phone: '+34 600 111 222', email: 'info@estilomadrid.com',
+      createdAt: new Date().toISOString(), modules: BUSINESS_PRESETS.peluqueria,
+    });
+    const restaurante = normalizeBusiness({
+      id: 'REST-001', code: 'REST-001', name: 'Restaurante La Cocina', type: 'restaurante',
+      address: 'Plaza Mayor 8, Madrid', phone: '+34 600 333 444', email: 'info@lacocina.com',
+      createdAt: new Date().toISOString(), modules: BUSINESS_PRESETS.restaurante,
+      config: { hours: { ...DEFAULT_HOURS, mon: { open: '12:00', close: '23:30' } } },
+    });
+    const tienda = normalizeBusiness({
+      id: 'TIEN-001', code: 'TIEN-001', name: 'Tienda ElectroMadrid', type: 'tienda',
+      address: 'Calle Preciados 25, Madrid', phone: '+34 600 555 666', email: 'info@electromadrid.com',
+      createdAt: new Date().toISOString(), modules: BUSINESS_PRESETS.tienda,
+    });
+
+    data.businesses = [peluqueria, restaurante, tienda];
+
+    data.users = [
+      await make('María García', 'maria@estilomadrid.com', 'maria123', 'admin',
+        { businessId: 'PELU-001', position: 'Directora', phone: '+34 600 123 456', salary: 2100, status: 'activo' }),
+      await make('Juan López', 'juan@estilomadrid.com', 'juan123', 'empleado',
+        { businessId: 'PELU-001', position: 'Estilista', phone: '+34 600 789 012', salary: 1500, status: 'activo' }),
+      await make('Carlos Ruiz', 'carlos@lacocina.com', 'carlos123', 'admin',
+        { businessId: 'REST-001', position: 'Gerente', phone: '+34 600 333 444', salary: 2400, status: 'activo' }),
+      await make('Ana Martínez', 'ana@lacocina.com', 'ana123', 'empleado',
+        { businessId: 'REST-001', position: 'Jefa de sala', phone: '+34 600 444 555', salary: 1600, status: 'activo' }),
+      await make('Pedro Sánchez', 'pedro@electromadrid.com', 'pedro123', 'admin',
+        { businessId: 'TIEN-001', position: 'Encargado', phone: '+34 600 555 666', salary: 2000, status: 'activo' }),
+      await make('Laura Díaz', 'laura@electromadrid.com', 'laura123', 'empleado',
+        { businessId: 'TIEN-001', position: 'Dependienta', phone: '+34 600 666 777', salary: 1450, status: 'activo' }),
+    ];
+
+    const hoy = S.today();
+    const userId = (email) => data.users.find((user) => user.email === email).id;
+
+    const pelu = ensureBusinessData('PELU-001');
+    pelu.citas = [
+      { id: S.uid('cita'), cliente: 'Laura Martínez', fecha: hoy, hora: '10:30', servicio: 'Corte de cabello', estado: 'confirmada', createdAt: new Date().toISOString() },
+      { id: S.uid('cita'), cliente: 'Carlos Rodríguez', fecha: hoy, hora: '12:00', servicio: 'Tinte completo', estado: 'pendiente', createdAt: new Date().toISOString() },
+      { id: S.uid('cita'), cliente: 'Sofía Vidal', fecha: hoy, hora: '17:15', servicio: 'Mechas', estado: 'pendiente', createdAt: new Date().toISOString() },
+    ];
+    pelu.productos = [
+      { id: S.uid('prd'), nombre: 'Champú profesional', categoria: 'Capilar', stock: 42, min: 10, precio: 15.99, showInPos: true },
+      { id: S.uid('prd'), nombre: 'Mascarilla hidratante', categoria: 'Capilar', stock: 6, min: 8, precio: 22.5, showInPos: true },
+      { id: S.uid('prd'), nombre: 'Tijeras premium', categoria: 'Herramientas', stock: 5, min: 2, precio: 45, showInPos: false },
+    ];
+    pelu.servicios = [
+      { id: S.uid('srv'), nombre: 'Corte de cabello', descripcion: 'Corte personalizado según estilo', precio: 25, duracion: 30, activo: true },
+      { id: S.uid('srv'), nombre: 'Tinte completo', descripcion: 'Coloración completa', precio: 45, duracion: 90, activo: true },
+      { id: S.uid('srv'), nombre: 'Mechas', descripcion: 'Balayage o tradicionales', precio: 60, duracion: 120, activo: true },
+      { id: S.uid('srv'), nombre: 'Barba', descripcion: 'Recorte y perfilado', precio: 15, duracion: 20, activo: true },
+    ];
+    pelu.ventas = [
+      { id: S.uid('vta'), concepto: 'Corte de cabello', importe: 25, metodo: 'tarjeta', fecha: hoy, hora: '09:15', createdBy: userId('maria@estilomadrid.com') },
+      { id: S.uid('vta'), concepto: 'Champú profesional', importe: 15.99, metodo: 'efectivo', fecha: hoy, hora: '11:40', createdBy: userId('juan@estilomadrid.com') },
+    ];
+    pelu.tareas = [
+      { id: S.uid('tsk'), userId: userId('juan@estilomadrid.com'), titulo: 'Reponer expositor de producto', descripcion: 'Revisar caducidades', prioridad: 'media', estado: 'pendiente', fecha: hoy },
+    ];
+
+    const rest = ensureBusinessData('REST-001');
+    rest.reservas = [
+      { id: S.uid('rsv'), cliente: 'Pedro Sánchez', fecha: hoy, hora: '14:00', personas: 4, estado: 'confirmada' },
+      { id: S.uid('rsv'), cliente: 'Lucía Fernández', fecha: hoy, hora: '21:00', personas: 2, estado: 'pendiente' },
+    ];
+    rest.productos = [
+      { id: S.uid('prd'), nombre: 'Vino tinto Rioja', categoria: 'Bebidas', stock: 24, min: 10, precio: 18, showInPos: true },
+      { id: S.uid('prd'), nombre: 'Cerveza artesana', categoria: 'Bebidas', stock: 4, min: 12, precio: 3.5, showInPos: true },
+      { id: S.uid('prd'), nombre: 'Filete de ternera', categoria: 'Carnes', stock: 8, min: 5, precio: 22.5, showInPos: true },
+      { id: S.uid('prd'), nombre: 'Menú del día', categoria: 'Menús', stock: 40, min: 5, precio: 14.5, showInPos: true },
+    ];
+    rest.mesas = Array.from({ length: 8 }, (_, index) => ({
+      id: S.uid('msa'),
+      numero: index + 1,
+      capacidad: [2, 4, 4, 6, 2, 8, 4, 2][index],
+      estado: index === 2 ? 'ocupada' : index === 5 ? 'reservada' : 'libre',
+    }));
+    rest.ventas = [
+      { id: S.uid('vta'), concepto: 'Mesa 5 · Menú del día', importe: 45, metodo: 'tarjeta', fecha: hoy, hora: '14:30', createdBy: userId('carlos@lacocina.com') },
+    ];
+
+    const tien = ensureBusinessData('TIEN-001');
+    tien.productos = [
+      { id: S.uid('prd'), nombre: 'Auriculares Bluetooth', categoria: 'Audio', stock: 18, min: 5, precio: 49.9, showInPos: true },
+      { id: S.uid('prd'), nombre: 'Cargador USB-C 65W', categoria: 'Accesorios', stock: 3, min: 6, precio: 24.9, showInPos: true },
+      { id: S.uid('prd'), nombre: 'Altavoz portátil', categoria: 'Audio', stock: 0, min: 4, precio: 79.9, showInPos: true },
+    ];
+    tien.ventas = [
+      { id: S.uid('vta'), concepto: 'Auriculares Bluetooth', importe: 49.9, metodo: 'tarjeta', fecha: hoy, hora: '10:05', createdBy: userId('pedro@electromadrid.com') },
+    ];
+
+    logAction('seed', 'Datos de demostración generados');
+    save();
+    return data;
+  }
+
+  /* ------------------------------------------------------------- PÚBLICO -- */
+
+  return {
+    // Constantes
+    MODULE_CATALOG, BUSINESS_TYPES, BUSINESS_PRESETS, DEFAULT_HOURS,
+    MAX_USERS_PER_BUSINESS, MAX_LOGIN_ATTEMPTS,
+
+    // Acceso al estado
+    get data() { return data; },
+    set data(value) { data = normalizeData(value); },
+    get user() { return currentUser; },
+    set user(value) { currentUser = value; },
+    get business() { return currentBusiness; },
+    set business(value) { currentBusiness = value ? normalizeBusiness(value) : null; },
+
+    // Ciclo de vida
+    load, save, seedDemoData, normalizeData, normalizeBusiness, ensureBusinessData,
+
+    // Sesión y seguridad
+    saveSession, restoreSession, clearSession,
+    hashPassword, verifyPassword,
+    loginBlockedMinutes, recordLoginAttempt,
+
+    // Consultas
+    bucket, staff, hasModule, isSynkraAdmin, isBusinessAdmin, nextBusinessCode,
+
+    // Auditoría y preferencias
+    logAction, getPrefs, setPref,
+  };
+})();

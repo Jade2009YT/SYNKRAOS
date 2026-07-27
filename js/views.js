@@ -1,0 +1,1419 @@
+/* ==========================================================================
+   SynkraOS · views.js
+   Registro de vistas. Cada entrada declara qué módulo y qué rol la habilitan,
+   y devuelve su HTML ya escapado. La navegación se genera a partir de aquí,
+   así que es imposible que el menú enlace a una pantalla inexistente.
+   ========================================================================== */
+
+const Views = (() => {
+  'use strict';
+
+  const { esc, money, formatDate, formatDuration, minutesBetween } = S;
+
+  /* ------------------------------------------------------- COMPONENTES -- */
+
+  const TONE_BY_STATE = {
+    pendiente: 'warn', confirmada: 'ok', completada: 'info', cancelada: 'danger',
+    activo: 'ok', inactivo: 'muted', terminado: 'muted',
+    aprobada: 'ok', denegada: 'danger',
+    libre: 'ok', ocupada: 'danger', reservada: 'warn',
+    en_reparto: 'info', entregado: 'ok',
+  };
+
+  const stateBadge = (state) =>
+    `<span class="badge badge--${TONE_BY_STATE[state] || 'muted'}">${esc(S.capitalize(String(state).replace(/_/g, ' ')))}</span>`;
+
+  function pageHeader({ title, subtitle, actions = [] }) {
+    const buttons = actions
+      .map(
+        (a) =>
+          `<button class="btn ${a.variant || 'btn--primary'}" data-action="${esc(a.action)}"${
+            a.dataset ? ' ' + Object.entries(a.dataset).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ') : ''
+          }>${a.icon ? `<span aria-hidden="true">${a.icon}</span>` : ''}<span>${esc(a.label)}</span></button>`
+      )
+      .join('');
+    return `
+      <header class="page-header">
+        <div class="page-header__text">
+          <h2 class="page-header__title">${esc(title)}</h2>
+          ${subtitle ? `<p class="page-header__subtitle">${esc(subtitle)}</p>` : ''}
+        </div>
+        ${buttons ? `<div class="page-header__actions">${buttons}</div>` : ''}
+      </header>`;
+  }
+
+  /** stats: [{ label, value, sub, tone, icon }] */
+  function statGrid(stats) {
+    return `
+      <div class="stat-grid">
+        ${stats
+          .map(
+            (stat) => `
+          <article class="stat ${stat.tone ? `stat--${stat.tone}` : ''}">
+            ${stat.icon ? `<span class="stat__icon" aria-hidden="true">${stat.icon}</span>` : ''}
+            <p class="stat__label">${esc(stat.label)}</p>
+            <p class="stat__value">${esc(stat.value)}</p>
+            ${stat.sub ? `<p class="stat__sub">${esc(stat.sub)}</p>` : ''}
+          </article>`
+          )
+          .join('')}
+      </div>`;
+  }
+
+  function emptyState({ icon = '📭', title, text = '', action }) {
+    return `
+      <div class="empty">
+        <span class="empty__icon" aria-hidden="true">${icon}</span>
+        <p class="empty__title">${esc(title)}</p>
+        ${text ? `<p class="empty__text">${esc(text)}</p>` : ''}
+        ${action ? `<button class="btn btn--primary" data-action="${esc(action.action)}">${esc(action.label)}</button>` : ''}
+      </div>`;
+  }
+
+  /** row: { title, sub, meta, badge, actions:[{icon,label,action,id,tone}] } */
+  function listRow(row) {
+    const actions = (row.actions || [])
+      .filter(Boolean)
+      .map(
+        (a) =>
+          `<button class="icon-btn ${a.tone ? `icon-btn--${a.tone}` : ''}" data-action="${esc(a.action)}" data-id="${esc(a.id)}"
+                   title="${esc(a.label)}" aria-label="${esc(a.label)}">${a.icon}</button>`
+      )
+      .join('');
+    return `
+      <article class="row">
+        <div class="row__main">
+          <p class="row__title">${esc(row.title)}</p>
+          ${row.sub ? `<p class="row__sub">${esc(row.sub)}</p>` : ''}
+          ${row.meta ? `<p class="row__meta">${esc(row.meta)}</p>` : ''}
+        </div>
+        ${row.trailing ? `<div class="row__trailing">${row.trailing}</div>` : ''}
+        ${row.badge || ''}
+        ${actions ? `<div class="row__actions">${actions}</div>` : ''}
+      </article>`;
+  }
+
+  const listOf = (items, renderRow, empty) =>
+    items.length ? `<div class="list">${items.map(renderRow).join('')}</div>` : emptyState(empty);
+
+  function filterBar(name, options, active) {
+    return `
+      <div class="filters" role="tablist" aria-label="Filtros">
+        ${options
+          .map(
+            (opt) =>
+              `<button class="chip ${opt.value === active ? 'is-active' : ''}" role="tab"
+                       aria-selected="${opt.value === active}"
+                       data-action="filter:${esc(name)}" data-value="${esc(opt.value)}">${esc(opt.label)}</button>`
+          )
+          .join('')}
+      </div>`;
+  }
+
+  const section = (title, body, extra = '') =>
+    `<section class="panel"><div class="panel__head"><h3 class="panel__title">${esc(title)}</h3>${extra}</div>${body}</section>`;
+
+  /* ------------------------------------------------------ ESTADO LOCAL -- */
+
+  /** Estado efímero de la interfaz (filtros, búsqueda, ticket abierto). */
+  const ui = {
+    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all' },
+    search: { productos: '', equipo: '' },
+    posTicket: [],
+    selectedMesa: null,
+    calendarDate: new Date(),
+  };
+
+  /* --------------------------------------------------------- UTILIDADES -- */
+
+  const bucket = () => Store.bucket();
+  const isRestaurant = () => Store.business?.type === 'restaurante';
+
+  /** Citas o reservas según el tipo de negocio, en un formato común. */
+  function agendaItems() {
+    const data = bucket();
+    return isRestaurant()
+      ? data.reservas.map((r) => ({ ...r, _kind: 'reserva', detalle: `${r.personas} personas` }))
+      : data.citas.map((c) => ({ ...c, _kind: 'cita', detalle: c.servicio }));
+  }
+
+  function filterByRange(items, range) {
+    const today = S.today();
+    if (range === 'today') return items.filter((item) => item.fecha === today);
+    if (range === 'week') {
+      const start = S.parseDate(today);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 7);
+      return items.filter((item) => {
+        const date = S.parseDate(item.fecha);
+        return date && date >= start && date <= end;
+      });
+    }
+    return items;
+  }
+
+  const byDateTime = (a, b) => (a.fecha === b.fecha ? String(a.hora).localeCompare(b.hora) : String(a.fecha).localeCompare(b.fecha));
+
+  /** Fichaje abierto del usuario: se deduce de los datos, no de una variable. */
+  function openFichaje(userId = Store.user?.id) {
+    return bucket().fichajes.find((f) => f.userId === userId && f.fecha === S.today() && !f.horaSalida) || null;
+  }
+
+  function openDescanso(userId = Store.user?.id) {
+    return bucket().descansos.find((d) => d.userId === userId && d.fecha === S.today() && !d.horaFin) || null;
+  }
+
+  /** Minutos trabajados hoy, descontando descansos cerrados. */
+  function workedMinutesToday(userId = Store.user?.id) {
+    const today = S.today();
+    const worked = bucket()
+      .fichajes.filter((f) => f.userId === userId && f.fecha === today)
+      .reduce((sum, f) => sum + minutesBetween(f.horaEntrada, f.horaSalida || S.nowTime()), 0);
+    const rested = bucket()
+      .descansos.filter((d) => d.userId === userId && d.fecha === today && d.horaFin)
+      .reduce((sum, d) => sum + minutesBetween(d.horaInicio, d.horaFin), 0);
+    return Math.max(0, worked - rested);
+  }
+
+  const staffName = (userId) => Store.staff().find((user) => user.id === userId)?.name || 'Sin asignar';
+
+  /* ============================== VISTAS ================================ */
+
+  /* --- Inicio (administración de negocio) -------------------------------- */
+
+  function renderInicio() {
+    const data = bucket();
+    const today = S.today();
+    const ventasHoy = data.ventas.filter((v) => v.fecha === today);
+    const totalHoy = ventasHoy.reduce((sum, v) => sum + (Number(v.importe) || 0), 0);
+
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayIso = yesterday.toISOString().slice(0, 10);
+    const totalAyer = data.ventas
+      .filter((v) => v.fecha === yesterdayIso)
+      .reduce((sum, v) => sum + (Number(v.importe) || 0), 0);
+    const delta = totalAyer > 0 ? Math.round(((totalHoy - totalAyer) / totalAyer) * 100) : null;
+
+    const agenda = filterByRange(agendaItems(), 'today');
+    const pendientes = agenda.filter((item) => item.estado === 'pendiente' || item.estado === 'confirmada');
+    const equipo = Store.staff();
+    const fichados = new Set(data.fichajes.filter((f) => f.fecha === today && !f.horaSalida).map((f) => f.userId));
+    const stockBajo = data.productos.filter((p) => Number(p.stock) <= Number(p.min));
+
+    const stats = [];
+    if (Store.hasModule('sales') || Store.hasModule('pos')) {
+      stats.push({
+        icon: '💰', label: 'Ventas de hoy', value: money(totalHoy),
+        sub: delta === null ? `${ventasHoy.length} operaciones` : `${delta >= 0 ? '+' : ''}${delta}% vs. ayer`,
+        tone: delta !== null && delta < 0 ? 'warn' : 'ok',
+      });
+    }
+    if (Store.hasModule('appointments')) {
+      stats.push({
+        icon: '📅', label: isRestaurant() ? 'Reservas hoy' : 'Citas hoy',
+        value: String(agenda.length), sub: `${pendientes.length} por atender`,
+      });
+    }
+    if (Store.hasModule('employees')) {
+      stats.push({ icon: '👥', label: 'Equipo fichado', value: `${fichados.size}/${equipo.length}`, sub: 'Ahora mismo' });
+    }
+    if (Store.hasModule('inventory')) {
+      stats.push({
+        icon: '📦', label: 'Alertas de stock', value: String(stockBajo.length),
+        sub: stockBajo.length ? 'Requiere reposición' : 'Todo en orden',
+        tone: stockBajo.length ? 'danger' : 'ok',
+      });
+    }
+
+    const quickActions = [
+      Store.hasModule('appointments') && { icon: '📅', label: isRestaurant() ? 'Nueva reserva' : 'Nueva cita', action: 'agenda:new' },
+      Store.hasModule('pos') && { icon: '🖥️', label: 'Abrir TPV', action: 'nav:pos' },
+      Store.hasModule('sales') && { icon: '💰', label: 'Registrar venta', action: 'ventas:new' },
+      Store.hasModule('inventory') && { icon: '📦', label: 'Añadir producto', action: 'inventario:new' },
+    ].filter(Boolean);
+
+    const proximas = agenda
+      .filter((item) => item.estado !== 'completada' && item.estado !== 'cancelada')
+      .sort(byDateTime)
+      .slice(0, 4);
+
+    return `
+      ${pageHeader({ title: `Hola, ${Store.user.name.split(' ')[0]}`, subtitle: S.capitalize(S.formatDateLong(today)) })}
+      ${stats.length ? statGrid(stats) : ''}
+
+      <div class="quick-actions">
+        ${quickActions
+          .map(
+            (a) => `<button class="quick-action" data-action="${esc(a.action)}">
+                      <span class="quick-action__icon" aria-hidden="true">${a.icon}</span>
+                      <span class="quick-action__label">${esc(a.label)}</span>
+                    </button>`
+          )
+          .join('')}
+      </div>
+
+      <div class="grid-2">
+        ${
+          Store.hasModule('appointments')
+            ? section(
+                isRestaurant() ? 'Próximas reservas' : 'Próximas citas',
+                listOf(
+                  proximas,
+                  (item) =>
+                    listRow({
+                      title: item.cliente,
+                      sub: item.detalle,
+                      meta: `${item.hora} · ${formatDate(item.fecha)}`,
+                      badge: stateBadge(item.estado),
+                    }),
+                  { icon: '🗓️', title: 'Sin nada pendiente hoy', text: 'La agenda de hoy está despejada.' }
+                ),
+                `<button class="link-btn" data-action="nav:agenda">Ver agenda</button>`
+              )
+            : ''
+        }
+        ${
+          Store.hasModule('inventory')
+            ? section(
+                'Stock bajo mínimos',
+                listOf(
+                  stockBajo.slice(0, 4),
+                  (p) =>
+                    listRow({
+                      title: p.nombre,
+                      sub: p.categoria || 'Sin categoría',
+                      meta: `Quedan ${p.stock} · mínimo ${p.min}`,
+                      badge: `<span class="badge badge--${Number(p.stock) === 0 ? 'danger' : 'warn'}">${Number(p.stock) === 0 ? 'Agotado' : 'Bajo'}</span>`,
+                    }),
+                  { icon: '✅', title: 'Inventario saludable', text: 'Ningún producto por debajo del mínimo.' }
+                ),
+                `<button class="link-btn" data-action="nav:inventario">Ver inventario</button>`
+              )
+            : ''
+        }
+      </div>`;
+  }
+
+  /* --- Agenda (citas / reservas) ----------------------------------------- */
+
+  function renderAgenda() {
+    const range = ui.filters.agenda;
+    const items = filterByRange(agendaItems(), range).sort(byDateTime);
+    const label = isRestaurant() ? 'reserva' : 'cita';
+
+    return `
+      ${pageHeader({
+        title: isRestaurant() ? 'Reservas' : 'Citas',
+        subtitle: `${items.length} ${items.length === 1 ? label : label + 's'} en este periodo`,
+        actions: [{ label: `Nueva ${label}`, action: 'agenda:new', icon: '＋' }],
+      })}
+      ${filterBar('agenda', [
+        { value: 'today', label: 'Hoy' },
+        { value: 'week', label: 'Próximos 7 días' },
+        { value: 'all', label: 'Todas' },
+      ], range)}
+      ${listOf(
+        items,
+        (item) =>
+          listRow({
+            title: item.cliente,
+            sub: item.detalle,
+            meta: `${formatDate(item.fecha, { weekday: 'short', day: 'numeric', month: 'short' })} · ${item.hora}`,
+            badge: stateBadge(item.estado),
+            actions: [
+              item.estado !== 'completada' && { icon: '✓', label: 'Marcar completada', action: 'agenda:complete', id: item.id, tone: 'ok' },
+              { icon: '✏️', label: 'Editar', action: 'agenda:edit', id: item.id },
+              { icon: '🗑️', label: 'Eliminar', action: 'agenda:delete', id: item.id, tone: 'danger' },
+            ],
+          }),
+        {
+          icon: '🗓️',
+          title: `Sin ${label}s en este periodo`,
+          text: 'Cambia el filtro o crea una nueva.',
+          action: { label: `Nueva ${label}`, action: 'agenda:new' },
+        }
+      )}`;
+  }
+
+  /* --- TPV ---------------------------------------------------------------- */
+
+  function renderPos() {
+    const productos = bucket().productos.filter((p) => p.showInPos !== false && Number(p.stock) > 0);
+    const total = ui.posTicket.reduce((sum, item) => sum + item.precio * item.quantity, 0);
+
+    const catalogo = productos.length
+      ? `<div class="pos-grid">
+          ${productos
+            .map(
+              (p) => `
+            <button class="pos-product" data-action="pos:add" data-id="${esc(p.id)}">
+              <span class="pos-product__name">${esc(p.nombre)}</span>
+              <span class="pos-product__price">${esc(money(p.precio))}</span>
+              <span class="pos-product__stock">${esc(p.stock)} uds</span>
+            </button>`
+            )
+            .join('')}
+        </div>`
+      : emptyState({
+          icon: '📦',
+          title: 'No hay productos disponibles',
+          text: 'Añade productos con stock y márcalos como visibles en TPV.',
+          action: { label: 'Ir a inventario', action: 'nav:inventario' },
+        });
+
+    const ticket = ui.posTicket.length
+      ? ui.posTicket
+          .map(
+            (item) => `
+        <div class="ticket-line">
+          <div class="ticket-line__info">
+            <p class="ticket-line__name">${esc(item.nombre)}</p>
+            <p class="ticket-line__unit">${esc(money(item.precio))} · unidad</p>
+          </div>
+          <div class="qty">
+            <button class="qty__btn" data-action="pos:dec" data-id="${esc(item.productId)}" aria-label="Quitar una unidad">−</button>
+            <span class="qty__value">${esc(item.quantity)}</span>
+            <button class="qty__btn" data-action="pos:inc" data-id="${esc(item.productId)}" aria-label="Añadir una unidad">＋</button>
+          </div>
+          <p class="ticket-line__total">${esc(money(item.precio * item.quantity))}</p>
+          <button class="icon-btn icon-btn--danger" data-action="pos:remove" data-id="${esc(item.productId)}" aria-label="Eliminar línea">✕</button>
+        </div>`
+          )
+          .join('')
+      : emptyState({ icon: '🧾', title: 'Ticket vacío', text: 'Toca un producto para añadirlo.' });
+
+    return `
+      ${pageHeader({
+        title: 'Caja / TPV',
+        subtitle: 'Cobro rápido en mostrador',
+        actions: ui.posTicket.length ? [{ label: 'Vaciar ticket', action: 'pos:clear', variant: 'btn--ghost', icon: '🗑️' }] : [],
+      })}
+      <div class="pos-layout">
+        <div class="pos-catalog">${catalogo}</div>
+        <aside class="pos-ticket">
+          <h3 class="panel__title">Ticket actual</h3>
+          <div class="pos-ticket__lines">${ticket}</div>
+          <div class="pos-ticket__total">
+            <span>Total</span>
+            <strong>${esc(money(total))}</strong>
+          </div>
+          <div class="pos-ticket__pay">
+            <button class="btn btn--success" data-action="pos:pay" data-method="efectivo" ${ui.posTicket.length ? '' : 'disabled'}>💵 Efectivo</button>
+            <button class="btn btn--primary" data-action="pos:pay" data-method="tarjeta" ${ui.posTicket.length ? '' : 'disabled'}>💳 Tarjeta</button>
+            <button class="btn btn--ghost" data-action="pos:pay" data-method="bizum" ${ui.posTicket.length ? '' : 'disabled'}>📱 Bizum</button>
+          </div>
+        </aside>
+      </div>`;
+  }
+
+  /* --- Ventas ------------------------------------------------------------- */
+
+  function renderVentas() {
+    const today = S.today();
+    const ventas = bucket().ventas.filter((v) => v.fecha === today).sort((a, b) => String(b.hora).localeCompare(a.hora));
+    const total = ventas.reduce((sum, v) => sum + (Number(v.importe) || 0), 0);
+    const ticketMedio = ventas.length ? total / ventas.length : 0;
+
+    const porMetodo = ventas.reduce((acc, v) => {
+      acc[v.metodo] = (acc[v.metodo] || 0) + Number(v.importe || 0);
+      return acc;
+    }, {});
+
+    return `
+      ${pageHeader({
+        title: 'Ventas de hoy',
+        subtitle: S.capitalize(S.formatDateLong(today)),
+        actions: [
+          { label: 'Registrar venta', action: 'ventas:new', icon: '＋' },
+          { label: 'Cierre del día', action: 'ventas:export', variant: 'btn--ghost', icon: '⬇️' },
+        ],
+      })}
+      ${statGrid([
+        { icon: '💶', label: 'Facturado', value: money(total), sub: `${ventas.length} operaciones`, tone: 'ok' },
+        { icon: '🧾', label: 'Ticket medio', value: money(ticketMedio) },
+        ...Object.entries(porMetodo).map(([metodo, importe]) => ({
+          icon: metodo === 'efectivo' ? '💵' : metodo === 'tarjeta' ? '💳' : '📱',
+          label: S.capitalize(metodo),
+          value: money(importe),
+        })),
+      ])}
+      ${listOf(
+        ventas,
+        (v) =>
+          listRow({
+            title: v.concepto,
+            sub: `${v.hora} · ${S.capitalize(v.metodo)}`,
+            meta: v.createdBy ? `Registrada por ${staffName(v.createdBy)}` : '',
+            trailing: `<strong class="row__amount">${esc(money(v.importe))}</strong>`,
+            actions: [{ icon: '🗑️', label: 'Anular venta', action: 'ventas:delete', id: v.id, tone: 'danger' }],
+          }),
+        { icon: '💰', title: 'Aún no hay ventas hoy', text: 'Las ventas del TPV también aparecen aquí.', action: { label: 'Registrar venta', action: 'ventas:new' } }
+      )}`;
+  }
+
+  /* --- Inventario --------------------------------------------------------- */
+
+  function renderInventario() {
+    const query = S.normalize(ui.search.productos);
+    const filter = ui.filters.inventario;
+    let productos = bucket().productos;
+
+    if (query) {
+      productos = productos.filter(
+        (p) => S.normalize(p.nombre).includes(query) || S.normalize(p.categoria).includes(query)
+      );
+    }
+    if (filter === 'bajo') productos = productos.filter((p) => Number(p.stock) > 0 && Number(p.stock) <= Number(p.min));
+    if (filter === 'agotado') productos = productos.filter((p) => Number(p.stock) === 0);
+
+    const all = bucket().productos;
+    const valorTotal = all.reduce((sum, p) => sum + Number(p.stock || 0) * Number(p.precio || 0), 0);
+    const canEdit = Store.isBusinessAdmin();
+
+    return `
+      ${pageHeader({
+        title: 'Inventario',
+        subtitle: `${all.length} referencias · valor ${money(valorTotal)}`,
+        actions: canEdit ? [{ label: 'Nuevo producto', action: 'inventario:new', icon: '＋' }] : [],
+      })}
+      ${statGrid([
+        { icon: '📦', label: 'Referencias', value: String(all.length) },
+        { icon: '⚠️', label: 'Bajo mínimos', value: String(all.filter((p) => Number(p.stock) > 0 && Number(p.stock) <= Number(p.min)).length), tone: 'warn' },
+        { icon: '⛔', label: 'Agotados', value: String(all.filter((p) => Number(p.stock) === 0).length), tone: 'danger' },
+      ])}
+      <div class="toolbar">
+        <label class="search">
+          <span class="search__icon" aria-hidden="true">🔍</span>
+          <input type="search" class="search__input" placeholder="Buscar por nombre o categoría…"
+                 value="${esc(ui.search.productos)}" data-input="inventario:search" aria-label="Buscar productos">
+        </label>
+        ${filterBar('inventario', [
+          { value: 'all', label: 'Todos' },
+          { value: 'bajo', label: 'Bajo mínimos' },
+          { value: 'agotado', label: 'Agotados' },
+        ], filter)}
+      </div>
+      ${listOf(
+        productos,
+        (p) => {
+          const stock = Number(p.stock);
+          const tone = stock === 0 ? 'danger' : stock <= Number(p.min) ? 'warn' : 'ok';
+          return listRow({
+            title: p.nombre,
+            sub: p.categoria || 'Sin categoría',
+            meta: `${money(p.precio)} · mínimo ${p.min} uds`,
+            badge: `<span class="badge badge--${tone}">${esc(stock)} uds</span>`,
+            trailing: `<div class="qty">
+                <button class="qty__btn" data-action="inventario:stock" data-id="${esc(p.id)}" data-delta="-1" aria-label="Restar una unidad">−</button>
+                <button class="qty__btn" data-action="inventario:stock" data-id="${esc(p.id)}" data-delta="1" aria-label="Sumar una unidad">＋</button>
+              </div>`,
+            actions: canEdit
+              ? [
+                  { icon: '✏️', label: 'Editar', action: 'inventario:edit', id: p.id },
+                  { icon: '🗑️', label: 'Eliminar', action: 'inventario:delete', id: p.id, tone: 'danger' },
+                ]
+              : [],
+          });
+        },
+        { icon: '📦', title: 'Sin productos', text: 'Prueba con otro filtro o añade el primero.', action: canEdit ? { label: 'Nuevo producto', action: 'inventario:new' } : null }
+      )}`;
+  }
+
+  /* --- Equipo ------------------------------------------------------------- */
+
+  function renderEquipo() {
+    const query = S.normalize(ui.search.equipo);
+    const today = S.today();
+    let equipo = Store.staff();
+    if (query) equipo = equipo.filter((u) => S.normalize(u.name).includes(query) || S.normalize(u.position).includes(query));
+
+    const fichajes = bucket().fichajes.filter((f) => f.fecha === today);
+    const activos = Store.staff().filter((u) => u.status === 'activo');
+
+    return `
+      ${pageHeader({
+        title: 'Equipo',
+        subtitle: `${activos.length} activos de ${Store.staff().length}`,
+        actions: [{ label: 'Añadir persona', action: 'equipo:new', icon: '＋' }],
+      })}
+      ${statGrid([
+        { icon: '👥', label: 'Personas', value: String(Store.staff().length) },
+        { icon: '🟢', label: 'Fichadas ahora', value: String(fichajes.filter((f) => !f.horaSalida).length) },
+        { icon: '⏱️', label: 'Horas hoy', value: formatDuration(fichajes.reduce((sum, f) => sum + minutesBetween(f.horaEntrada, f.horaSalida || S.nowTime()), 0)) },
+      ])}
+      <label class="search">
+        <span class="search__icon" aria-hidden="true">🔍</span>
+        <input type="search" class="search__input" placeholder="Buscar por nombre o puesto…"
+               value="${esc(ui.search.equipo)}" data-input="equipo:search" aria-label="Buscar en el equipo">
+      </label>
+      ${listOf(
+        equipo,
+        (user) => {
+          const fichaje = fichajes.find((f) => f.userId === user.id && !f.horaSalida);
+          const minutos = workedMinutesToday(user.id);
+          return listRow({
+            title: `${user.name}${user.id === Store.user.id ? ' (tú)' : ''}`,
+            sub: `${user.position || 'Sin puesto'} · ${user.role === 'admin' ? 'Administrador' : 'Empleado'}`,
+            meta: `${user.email}${user.phone ? ' · ' + user.phone : ''} · ${minutos ? formatDuration(minutos) + ' hoy' : 'Sin fichar hoy'}`,
+            badge: fichaje
+              ? '<span class="badge badge--ok">Fichado</span>'
+              : `<span class="badge badge--${user.status === 'activo' ? 'muted' : 'danger'}">${user.status === 'activo' ? 'Activo' : 'Inactivo'}</span>`,
+            actions: [
+              { icon: '✏️', label: 'Editar', action: 'equipo:edit', id: user.id },
+              user.id !== Store.user.id && { icon: '🗑️', label: 'Eliminar', action: 'equipo:delete', id: user.id, tone: 'danger' },
+            ],
+          });
+        },
+        { icon: '👥', title: 'Sin resultados', text: 'Añade a las personas de tu equipo para gestionar fichajes y nóminas.', action: { label: 'Añadir persona', action: 'equipo:new' } }
+      )}`;
+  }
+
+  /* --- Turnos ------------------------------------------------------------- */
+
+  function renderTurnos() {
+    const turnos = [...bucket().turnos].sort((a, b) => String(a.dia).localeCompare(b.dia) || String(a.horaInicio).localeCompare(b.horaInicio));
+
+    const start = new Date();
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7)); // lunes
+    const end = new Date(start);
+    end.setDate(start.getDate() + 6);
+
+    const semana = turnos.filter((t) => {
+      const date = S.parseDate(t.dia);
+      return date && date >= start && date <= end;
+    });
+    const horasSemana = semana.reduce((sum, t) => sum + minutesBetween(t.horaInicio, t.horaFin), 0);
+
+    return `
+      ${pageHeader({
+        title: 'Turnos',
+        subtitle: 'Planificación del equipo',
+        actions: [{ label: 'Nuevo turno', action: 'turnos:new', icon: '＋' }],
+      })}
+      ${statGrid([
+        { icon: '🗓️', label: 'Turnos esta semana', value: String(semana.length) },
+        { icon: '⏱️', label: 'Horas planificadas', value: formatDuration(horasSemana) },
+        { icon: '👥', label: 'Personas asignadas', value: String(new Set(semana.map((t) => t.userId)).size) },
+      ])}
+      ${listOf(
+        turnos,
+        (t) =>
+          listRow({
+            title: staffName(t.userId),
+            sub: `${formatDate(t.dia, { weekday: 'long', day: 'numeric', month: 'short' })} · ${t.horaInicio} – ${t.horaFin}`,
+            meta: `${formatDuration(minutesBetween(t.horaInicio, t.horaFin))}${t.notas ? ' · ' + t.notas : ''}`,
+            actions: [
+              { icon: '✏️', label: 'Editar', action: 'turnos:edit', id: t.id },
+              { icon: '🗑️', label: 'Eliminar', action: 'turnos:delete', id: t.id, tone: 'danger' },
+            ],
+          }),
+        { icon: '🗓️', title: 'Sin turnos planificados', text: 'Crea el primer turno para organizar la semana.', action: { label: 'Nuevo turno', action: 'turnos:new' } }
+      )}`;
+  }
+
+  /* --- Contratos ---------------------------------------------------------- */
+
+  function renderContratos() {
+    const contratos = bucket().contratos;
+    const hoy = new Date();
+    const porRenovar = contratos.filter((c) => {
+      if (!c.fechaFin || c.estado !== 'activo') return false;
+      const dias = Math.ceil((S.parseDate(c.fechaFin) - hoy) / 86400000);
+      return dias > 0 && dias <= 30;
+    });
+
+    return `
+      ${pageHeader({
+        title: 'Contratos',
+        subtitle: 'Documentación laboral del equipo',
+        actions: [{ label: 'Nuevo contrato', action: 'contratos:new', icon: '＋' }],
+      })}
+      ${statGrid([
+        { icon: '📄', label: 'Total', value: String(contratos.length) },
+        { icon: '✅', label: 'Activos', value: String(contratos.filter((c) => c.estado === 'activo').length), tone: 'ok' },
+        { icon: '⏳', label: 'Vencen en 30 días', value: String(porRenovar.length), tone: porRenovar.length ? 'warn' : undefined },
+      ])}
+      ${listOf(
+        contratos,
+        (c) =>
+          listRow({
+            title: staffName(c.userId),
+            sub: `${S.capitalize(c.tipo)} · ${c.horas} h/semana · ${money(c.salario)}/mes`,
+            meta: `Desde ${formatDate(c.fechaInicio)}${c.fechaFin ? ` hasta ${formatDate(c.fechaFin)}` : ' · indefinido'}${c.archivo ? ' · ' + c.archivo : ''}`,
+            badge: stateBadge(c.estado),
+            actions: [
+              c.estado === 'activo' && { icon: '⏹️', label: 'Finalizar contrato', action: 'contratos:end', id: c.id },
+              { icon: '🗑️', label: 'Eliminar', action: 'contratos:delete', id: c.id, tone: 'danger' },
+            ],
+          }),
+        { icon: '📄', title: 'Sin contratos registrados', text: 'Registra los contratos para que el equipo los vea en sus documentos.', action: { label: 'Nuevo contrato', action: 'contratos:new' } }
+      )}`;
+  }
+
+  /* --- Mesas -------------------------------------------------------------- */
+
+  function renderMesas() {
+    const data = bucket();
+    const mesas = data.mesas;
+    const selected = mesas.find((m) => m.id === ui.selectedMesa) || null;
+    const pedidosAbiertos = data.pedidos.filter((p) => p.estado !== 'servido');
+
+    return `
+      ${pageHeader({
+        title: 'Sala',
+        subtitle: `${mesas.filter((m) => m.estado === 'libre').length} mesas libres de ${mesas.length}`,
+        actions: [{ label: 'Añadir mesa', action: 'mesas:new', icon: '＋' }],
+      })}
+      <div class="legend">
+        <span class="legend__item"><i class="dot dot--ok"></i>Libre</span>
+        <span class="legend__item"><i class="dot dot--danger"></i>Ocupada</span>
+        <span class="legend__item"><i class="dot dot--warn"></i>Reservada</span>
+      </div>
+      ${
+        mesas.length
+          ? `<div class="tables">
+              ${mesas
+                .map(
+                  (m) => `
+                <button class="table table--${esc(m.estado)} ${m.id === ui.selectedMesa ? 'is-selected' : ''}"
+                        data-action="mesas:select" data-id="${esc(m.id)}">
+                  <span class="table__number">${esc(m.numero)}</span>
+                  <span class="table__seats">${esc(m.capacidad)} pax</span>
+                </button>`
+                )
+                .join('')}
+            </div>`
+          : emptyState({ icon: '🍽️', title: 'Sin mesas configuradas', text: 'Añade las mesas de tu sala.', action: { label: 'Añadir mesa', action: 'mesas:new' } })
+      }
+      ${
+        selected
+          ? section(
+              `Mesa ${selected.numero}`,
+              `<p class="panel__text">Capacidad ${esc(selected.capacidad)} personas · estado ${esc(selected.estado)}.</p>
+               <div class="panel__actions">
+                 <button class="btn btn--primary" data-action="mesas:order" data-id="${esc(selected.id)}">📝 Tomar comanda</button>
+                 <button class="btn btn--ghost" data-action="mesas:state" data-id="${esc(selected.id)}" data-state="reservada">🕒 Marcar reservada</button>
+                 <button class="btn btn--ghost" data-action="mesas:state" data-id="${esc(selected.id)}" data-state="libre">✅ Liberar</button>
+                 <button class="btn btn--danger" data-action="mesas:delete" data-id="${esc(selected.id)}">🗑️ Eliminar mesa</button>
+               </div>`
+            )
+          : ''
+      }
+      ${
+        pedidosAbiertos.length
+          ? section(
+              'Comandas en curso',
+              listOf(
+                pedidosAbiertos,
+                (p) =>
+                  listRow({
+                    title: `Mesa ${p.mesaNumero}`,
+                    sub: p.items.map((i) => `${i.cantidad}× ${i.nombre}`).join(', '),
+                    meta: `${p.hora} · ${money(p.total)}${p.notas ? ' · ' + p.notas : ''}`,
+                    badge: stateBadge(p.estado),
+                    actions: [{ icon: '✅', label: 'Marcar servido', action: 'mesas:served', id: p.id, tone: 'ok' }],
+                  }),
+                { icon: '🍳', title: 'Sin comandas abiertas' }
+              )
+            )
+          : ''
+      }`;
+  }
+
+  /* --- Delivery ----------------------------------------------------------- */
+
+  function renderDelivery() {
+    const filter = ui.filters.delivery;
+    const all = bucket().deliveryOrders;
+    const orders = filter === 'all' ? all : all.filter((o) => o.estado === filter);
+
+    return `
+      ${pageHeader({
+        title: 'Delivery',
+        subtitle: `${all.filter((o) => o.estado !== 'entregado').length} pedidos en curso`,
+        actions: [{ label: 'Nuevo pedido', action: 'delivery:new', icon: '＋' }],
+      })}
+      ${filterBar('delivery', [
+        { value: 'all', label: 'Todos' },
+        { value: 'pendiente', label: 'Pendientes' },
+        { value: 'en_reparto', label: 'En reparto' },
+        { value: 'entregado', label: 'Entregados' },
+      ], filter)}
+      ${listOf(
+        orders,
+        (o) =>
+          listRow({
+            title: o.cliente,
+            sub: o.direccion,
+            meta: `${o.telefono} · ${o.items.length} artículos${o.notas ? ' · ' + o.notas : ''}`,
+            trailing: `<strong class="row__amount">${esc(money(o.total))}</strong>`,
+            badge: stateBadge(o.estado),
+            actions: [
+              o.estado === 'pendiente' && { icon: '🚴', label: 'Enviar a reparto', action: 'delivery:advance', id: o.id },
+              o.estado === 'en_reparto' && { icon: '✅', label: 'Marcar entregado', action: 'delivery:advance', id: o.id, tone: 'ok' },
+              { icon: '🗑️', label: 'Eliminar', action: 'delivery:delete', id: o.id, tone: 'danger' },
+            ],
+          }),
+        { icon: '🚴', title: 'Sin pedidos', text: 'Los pedidos a domicilio aparecerán aquí.', action: { label: 'Nuevo pedido', action: 'delivery:new' } }
+      )}`;
+  }
+
+  /* --- Soporte ------------------------------------------------------------ */
+
+  function renderSoporte() {
+    const mensajes = bucket().chatMessages;
+    return `
+      ${pageHeader({ title: 'Soporte Synkra', subtitle: 'Escríbenos y te respondemos en menos de 24 h' })}
+      <div class="chat">
+        <div class="chat__log" id="chat-log">
+          ${
+            mensajes.length
+              ? mensajes
+                  .map(
+                    (m) => `
+              <div class="bubble bubble--${m.fromUserId === 'synkra' ? 'in' : 'out'}">
+                ${m.image ? `<img class="bubble__image" src="${esc(m.image)}" alt="Imagen adjunta">` : ''}
+                <p class="bubble__text">${esc(m.contenido)}</p>
+                <span class="bubble__time">${esc(m.fromUserName)} · ${esc(m.hora)}</span>
+              </div>`
+                  )
+                  .join('')
+              : emptyState({ icon: '💬', title: 'Sin mensajes todavía', text: 'Cuéntanos qué necesitas.' })
+          }
+        </div>
+        <form class="chat__composer" id="chat-form">
+          <textarea id="chat-message" rows="2" placeholder="Escribe tu mensaje…" required aria-label="Mensaje"></textarea>
+          <div class="chat__tools">
+            <button type="button" class="btn btn--ghost" data-action="chat:attach">📎 Adjuntar</button>
+            <span class="chat__attachment" id="chat-attachment"></span>
+            <button type="submit" class="btn btn--primary">Enviar</button>
+          </div>
+        </form>
+      </div>`;
+  }
+
+  /* --- Mi espacio (empleado) ---------------------------------------------- */
+
+  function renderMiEspacio() {
+    const user = Store.user;
+    const data = bucket();
+    const fichaje = openFichaje();
+    const descanso = openDescanso();
+    const minutos = workedMinutesToday();
+    const today = S.today();
+
+    const tareas = data.tareas.filter((t) => t.userId === user.id && t.estado === 'pendiente');
+    const turnos = data.turnos
+      .filter((t) => t.userId === user.id && t.dia >= today)
+      .sort((a, b) => String(a.dia).localeCompare(b.dia))
+      .slice(0, 3);
+
+    return `
+      ${pageHeader({ title: `Hola, ${user.name.split(' ')[0]}`, subtitle: S.capitalize(S.formatDateLong(today)) })}
+      ${statGrid([
+        {
+          icon: fichaje ? '🟢' : '⚪',
+          label: 'Estado',
+          value: descanso ? 'En descanso' : fichaje ? 'Fichado' : 'Sin fichar',
+          sub: fichaje ? `Desde las ${fichaje.horaEntrada}` : 'Aún no has entrado',
+          tone: descanso ? 'warn' : fichaje ? 'ok' : undefined,
+        },
+        { icon: '⏱️', label: 'Trabajado hoy', value: formatDuration(minutos), sub: 'Descansos descontados' },
+        { icon: '✅', label: 'Tareas pendientes', value: String(tareas.length) },
+        { icon: '💳', label: 'Salario base', value: money(user.salary), sub: 'Mensual bruto' },
+      ])}
+
+      <div class="clock-card">
+        <p class="clock-card__time" id="live-clock">${esc(new Date().toLocaleTimeString('es-ES'))}</p>
+        <p class="clock-card__date">${esc(S.capitalize(S.formatDateLong(today)))}</p>
+        <div class="clock-card__actions">
+          ${
+            fichaje
+              ? `${
+                  descanso
+                    ? `<button class="btn btn--success btn--lg" data-action="fichaje:resume">▶️ Terminar descanso</button>`
+                    : `<button class="btn btn--ghost btn--lg" data-action="fichaje:break">☕ Iniciar descanso</button>`
+                }
+                 <button class="btn btn--danger btn--lg" data-action="fichaje:out">🔴 Fichar salida</button>`
+              : `<button class="btn btn--success btn--lg" data-action="fichaje:in">🟢 Fichar entrada</button>`
+          }
+        </div>
+      </div>
+
+      <div class="grid-2">
+        ${section(
+          'Mis tareas pendientes',
+          listOf(
+            tareas.slice(0, 5),
+            (t) =>
+              listRow({
+                title: t.titulo,
+                sub: t.descripcion || '',
+                meta: `Prioridad ${t.prioridad}`,
+                actions: [{ icon: '✓', label: 'Completar', action: 'tareas:complete', id: t.id, tone: 'ok' }],
+              }),
+            { icon: '🎉', title: 'Nada pendiente', text: 'No tienes tareas abiertas.' }
+          ),
+          `<button class="link-btn" data-action="nav:tareas">Ver todas</button>`
+        )}
+        ${section(
+          'Próximos turnos',
+          listOf(
+            turnos,
+            (t) =>
+              listRow({
+                title: formatDate(t.dia, { weekday: 'long', day: 'numeric', month: 'long' }),
+                sub: `${t.horaInicio} – ${t.horaFin}`,
+                meta: t.notas || formatDuration(minutesBetween(t.horaInicio, t.horaFin)),
+              }),
+            { icon: '🗓️', title: 'Sin turnos asignados', text: 'Tu responsable aún no ha planificado turnos.' }
+          )
+        )}
+      </div>`;
+  }
+
+  /* --- Fichaje (empleado) -------------------------------------------------- */
+
+  function renderFichaje() {
+    const user = Store.user;
+    const data = bucket();
+    const today = S.today();
+    const fichajesHoy = data.fichajes.filter((f) => f.userId === user.id && f.fecha === today);
+    const descansosHoy = data.descansos.filter((d) => d.userId === user.id && d.fecha === today);
+    const fichaje = openFichaje();
+    const descanso = openDescanso();
+
+    return `
+      ${pageHeader({ title: 'Fichaje', subtitle: 'Control horario diario' })}
+      <div class="clock-card">
+        <p class="clock-card__time" id="live-clock">${esc(new Date().toLocaleTimeString('es-ES'))}</p>
+        <p class="clock-card__date">${esc(S.capitalize(S.formatDateLong(today)))}</p>
+        <div class="clock-card__actions">
+          ${
+            fichaje
+              ? `${
+                  descanso
+                    ? `<button class="btn btn--success btn--lg" data-action="fichaje:resume">▶️ Terminar descanso</button>`
+                    : `<button class="btn btn--ghost btn--lg" data-action="fichaje:break">☕ Iniciar descanso</button>`
+                }
+                 <button class="btn btn--danger btn--lg" data-action="fichaje:out">🔴 Fichar salida</button>`
+              : `<button class="btn btn--success btn--lg" data-action="fichaje:in">🟢 Fichar entrada</button>`
+          }
+        </div>
+        <p class="clock-card__hint">${esc(fichaje ? `Entrada registrada a las ${fichaje.horaEntrada} · ${formatDuration(workedMinutesToday())} trabajados` : 'Pulsa para registrar tu entrada')}</p>
+      </div>
+
+      ${section(
+        'Registro de hoy',
+        listOf(
+          [...fichajesHoy].reverse(),
+          (f) =>
+            listRow({
+              title: `Entrada ${f.horaEntrada}`,
+              sub: f.horaSalida ? `Salida ${f.horaSalida}` : 'Jornada en curso',
+              meta: formatDuration(minutesBetween(f.horaEntrada, f.horaSalida || S.nowTime())),
+              badge: f.horaSalida ? '<span class="badge badge--ok">Cerrado</span>' : '<span class="badge badge--warn">Abierto</span>',
+            }),
+          { icon: '⏰', title: 'Sin fichajes hoy', text: 'Registra tu entrada para empezar la jornada.' }
+        )
+      )}
+
+      ${section('Calendario del mes', renderCalendarGrid(user.id))}
+
+      ${
+        descansosHoy.length
+          ? section(
+              'Descansos de hoy',
+              listOf(
+                descansosHoy,
+                (d) =>
+                  listRow({
+                    title: S.capitalize(d.tipo || 'Descanso'),
+                    sub: `${d.horaInicio} – ${d.horaFin || 'en curso'}`,
+                    meta: d.horaFin ? formatDuration(minutesBetween(d.horaInicio, d.horaFin)) : 'En curso',
+                    badge: d.horaFin ? '<span class="badge badge--ok">Cerrado</span>' : '<span class="badge badge--warn">Activo</span>',
+                  }),
+                { icon: '☕', title: 'Sin descansos' }
+              )
+            )
+          : ''
+      }`;
+  }
+
+  function renderCalendarGrid(userId) {
+    const date = ui.calendarDate;
+    const year = date.getFullYear();
+    const month = date.getMonth();
+    const monthNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+    // getDay() devuelve 0 para domingo; la semana española empieza en lunes.
+    const firstWeekday = (new Date(year, month, 1).getDay() + 6) % 7;
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    const minutesByDay = {};
+    for (const f of bucket().fichajes) {
+      if (f.userId !== userId) continue;
+      const day = S.parseDate(f.fecha);
+      if (!day || day.getFullYear() !== year || day.getMonth() !== month) continue;
+      minutesByDay[day.getDate()] = (minutesByDay[day.getDate()] || 0) + minutesBetween(f.horaEntrada, f.horaSalida || S.nowTime());
+    }
+
+    const now = new Date();
+    let cells = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
+      .map((day) => `<div class="cal__head">${day}</div>`)
+      .join('');
+    cells += '<div class="cal__day cal__day--empty"></div>'.repeat(firstWeekday);
+
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const minutes = minutesByDay[day] || 0;
+      const tone = minutes >= 480 ? 'full' : minutes > 0 ? 'partial' : '';
+      const isToday = day === now.getDate() && month === now.getMonth() && year === now.getFullYear();
+      cells += `
+        <div class="cal__day ${tone ? `cal__day--${tone}` : ''} ${isToday ? 'cal__day--today' : ''}"
+             title="${minutes ? esc(formatDuration(minutes)) : 'Sin fichajes'}">
+          <span class="cal__number">${day}</span>
+          ${minutes ? `<span class="cal__mark">${minutes >= 480 ? '●' : '○'}</span>` : ''}
+        </div>`;
+    }
+
+    return `
+      <div class="cal">
+        <div class="cal__toolbar">
+          <button class="icon-btn" data-action="calendar:prev" aria-label="Mes anterior">◀</button>
+          <strong>${monthNames[month]} ${year}</strong>
+          <button class="icon-btn" data-action="calendar:next" aria-label="Mes siguiente">▶</button>
+        </div>
+        <div class="cal__grid">${cells}</div>
+      </div>`;
+  }
+
+  /* --- Tareas / Vacaciones / Nóminas / Documentos (empleado) --------------- */
+
+  function renderTareas() {
+    const filter = ui.filters.tareas;
+    const all = bucket().tareas.filter((t) => t.userId === Store.user.id);
+    const tareas = filter === 'all' ? all : all.filter((t) => t.estado === filter);
+
+    return `
+      ${pageHeader({ title: 'Mis tareas', subtitle: `${all.filter((t) => t.estado === 'pendiente').length} pendientes`, actions: [{ label: 'Nueva tarea', action: 'tareas:new', icon: '＋' }] })}
+      ${filterBar('tareas', [
+        { value: 'all', label: 'Todas' },
+        { value: 'pendiente', label: 'Pendientes' },
+        { value: 'completada', label: 'Completadas' },
+      ], filter)}
+      ${listOf(
+        tareas,
+        (t) =>
+          listRow({
+            title: t.titulo,
+            sub: t.descripcion || '',
+            meta: `Prioridad ${t.prioridad} · ${formatDate(t.fecha)}`,
+            badge: `<span class="badge badge--${t.estado === 'completada' ? 'ok' : t.prioridad === 'urgente' ? 'danger' : 'warn'}">${esc(S.capitalize(t.estado))}</span>`,
+            actions: [
+              t.estado === 'pendiente' && { icon: '✓', label: 'Completar', action: 'tareas:complete', id: t.id, tone: 'ok' },
+              { icon: '🗑️', label: 'Eliminar', action: 'tareas:delete', id: t.id, tone: 'danger' },
+            ],
+          }),
+        { icon: '✅', title: 'Sin tareas', text: 'Crea una tarea para organizarte.', action: { label: 'Nueva tarea', action: 'tareas:new' } }
+      )}`;
+  }
+
+  function renderVacaciones() {
+    const filter = ui.filters.vacaciones;
+    const all = bucket().vacaciones.filter((v) => v.userId === Store.user.id);
+    const items = filter === 'all' ? all : all.filter((v) => v.estado === filter);
+
+    const sum = (estado) => all.filter((v) => v.estado === estado).reduce((total, v) => total + v.dias, 0);
+    const aprobados = sum('aprobada');
+
+    return `
+      ${pageHeader({ title: 'Vacaciones', subtitle: 'Solicitudes y días disponibles', actions: [{ label: 'Solicitar', action: 'vacaciones:new', icon: '＋' }] })}
+      ${statGrid([
+        { icon: '🏖️', label: 'Días disponibles', value: String(Math.max(0, 30 - aprobados)), sub: 'Sobre 30 anuales', tone: 'ok' },
+        { icon: '⏳', label: 'Pendientes', value: String(sum('pendiente')) },
+        { icon: '✅', label: 'Aprobados', value: String(aprobados) },
+      ])}
+      ${filterBar('vacaciones', [
+        { value: 'all', label: 'Todas' },
+        { value: 'pendiente', label: 'Pendientes' },
+        { value: 'aprobada', label: 'Aprobadas' },
+        { value: 'denegada', label: 'Denegadas' },
+      ], filter)}
+      ${listOf(
+        items,
+        (v) =>
+          listRow({
+            title: `${formatDate(v.fechaInicio, { day: 'numeric', month: 'long' })} – ${formatDate(v.fechaFin, { day: 'numeric', month: 'long' })}`,
+            sub: `${v.dias} ${v.dias === 1 ? 'día' : 'días'}${v.motivo ? ' · ' + v.motivo : ''}`,
+            meta: `Solicitado el ${formatDate(v.fechaSolicitud)}`,
+            badge: stateBadge(v.estado),
+            actions: [v.estado === 'pendiente' && { icon: '🗑️', label: 'Cancelar solicitud', action: 'vacaciones:cancel', id: v.id, tone: 'danger' }],
+          }),
+        { icon: '🏖️', title: 'Sin solicitudes', text: 'Solicita tus vacaciones con antelación.', action: { label: 'Solicitar', action: 'vacaciones:new' } }
+      )}`;
+  }
+
+  function renderNominas() {
+    const user = Store.user;
+    const month = new Date().toISOString().slice(0, 7);
+    const fichajes = bucket().fichajes.filter((f) => f.userId === user.id && String(f.fecha).startsWith(month) && f.horaSalida);
+
+    const totalMinutes = fichajes.reduce((sum, f) => sum + minutesBetween(f.horaEntrada, f.horaSalida), 0);
+    const extraMinutes = fichajes.reduce((sum, f) => Math.max(0, minutesBetween(f.horaEntrada, f.horaSalida) - 480) + sum, 0);
+    const extraRate = 15; // €/hora extra
+    const extraPay = (extraMinutes / 60) * extraRate;
+
+    const nominas = bucket().nominas.filter((n) => n.userId === user.id);
+
+    return `
+      ${pageHeader({ title: 'Nóminas', subtitle: 'Resumen del mes en curso' })}
+      ${statGrid([
+        { icon: '💳', label: 'Salario base', value: money(user.salary), sub: 'Mensual bruto' },
+        { icon: '⏱️', label: 'Horas trabajadas', value: formatDuration(totalMinutes), sub: `${fichajes.length} jornadas` },
+        { icon: '⚡', label: 'Horas extra', value: formatDuration(extraMinutes), sub: `${money(extraPay)} estimados` },
+        { icon: '💶', label: 'Estimación total', value: money(user.salary + extraPay), tone: 'ok' },
+      ])}
+      <p class="note">Estimación orientativa: horas extra a ${esc(money(extraRate))}/h sobre jornadas de más de 8 horas.</p>
+      ${section(
+        'Histórico',
+        listOf(
+          nominas,
+          (n) =>
+            listRow({
+              title: `Nómina ${n.mes}`,
+              sub: `Base ${money(n.base)} · extras ${money(n.extra)}`,
+              trailing: `<strong class="row__amount">${esc(money(n.total))}</strong>`,
+            }),
+          { icon: '📄', title: 'Sin nóminas publicadas', text: 'Tu responsable aún no ha subido ninguna nómina.' }
+        )
+      )}`;
+  }
+
+  function renderDocumentos() {
+    const user = Store.user;
+    const data = bucket();
+    const contratos = data.contratos.filter((c) => c.userId === user.id);
+    const justificantes = [
+      ...data.vacaciones.filter((v) => v.userId === user.id && v.justificante).map((v) => ({ tipo: 'Vacaciones', fecha: v.fechaInicio, archivo: v.justificante })),
+      ...data.descansos.filter((d) => d.userId === user.id && d.justificante).map((d) => ({ tipo: `Descanso · ${d.tipo}`, fecha: d.fecha, archivo: d.justificante })),
+    ];
+
+    return `
+      ${pageHeader({ title: 'Mis documentos', subtitle: 'Contratos, justificantes y nóminas' })}
+      ${section(
+        'Contratos',
+        listOf(
+          contratos,
+          (c) =>
+            listRow({
+              title: `Contrato ${S.capitalize(c.tipo)}`,
+              sub: `${formatDate(c.fechaInicio)} – ${c.fechaFin ? formatDate(c.fechaFin) : 'indefinido'}`,
+              meta: `${money(c.salario)}/mes · ${c.horas} h/semana${c.archivo ? ' · ' + c.archivo : ''}`,
+              badge: stateBadge(c.estado),
+            }),
+          { icon: '📄', title: 'Sin contratos', text: 'Aún no hay contratos asociados a tu cuenta.' }
+        )
+      )}
+      ${section(
+        'Justificantes',
+        listOf(
+          justificantes,
+          (j) => listRow({ title: j.tipo, sub: formatDate(j.fecha), meta: j.archivo }),
+          { icon: '📎', title: 'Sin justificantes' }
+        )
+      )}`;
+  }
+
+  function renderMensajes() {
+    const data = bucket();
+    const user = Store.user;
+    const mensajes = data.mensajes.filter((m) => m.fromUserId === user.id || m.toUserId === user.id || m.toUserId === 'admin');
+
+    return `
+      ${pageHeader({ title: 'Mensajes', subtitle: 'Conversación con tu responsable' })}
+      <div class="chat">
+        <div class="chat__log" id="chat-log">
+          ${
+            mensajes.length
+              ? mensajes
+                  .map(
+                    (m) => `
+              <div class="bubble bubble--${m.fromUserId === user.id ? 'out' : 'in'}">
+                <p class="bubble__text">${esc(m.contenido)}</p>
+                <span class="bubble__time">${esc(m.fromUserId === user.id ? user.name : staffName(m.fromUserId))} · ${esc(m.hora)}</span>
+              </div>`
+                  )
+                  .join('')
+              : emptyState({ icon: '💬', title: 'Sin mensajes', text: 'Escribe a tu responsable para empezar.' })
+          }
+        </div>
+        <form class="chat__composer" id="mensajes-form">
+          <textarea id="mensaje-contenido" rows="2" placeholder="Escribe tu mensaje…" required aria-label="Mensaje"></textarea>
+          <div class="chat__tools">
+            <button type="submit" class="btn btn--primary">Enviar</button>
+          </div>
+        </form>
+      </div>`;
+  }
+
+  /* --- Servicios ---------------------------------------------------------- */
+
+  function renderServicios() {
+    const servicios = bucket().servicios;
+    return `
+      ${pageHeader({ title: 'Servicios', subtitle: 'Catálogo y tarifas', actions: [{ label: 'Nuevo servicio', action: 'servicios:new', icon: '＋' }] })}
+      ${
+        servicios.length
+          ? `<div class="cards">
+              ${servicios
+                .map(
+                  (s) => `
+                <article class="card ${s.activo ? '' : 'card--muted'}">
+                  <header class="card__head">
+                    <h3 class="card__title">${esc(s.nombre)}</h3>
+                    <span class="card__price">${esc(money(s.precio))}</span>
+                  </header>
+                  <p class="card__text">${esc(s.descripcion || 'Sin descripción')}</p>
+                  <footer class="card__foot">
+                    <span class="card__meta">⏱️ ${esc(s.duracion)} min</span>
+                    <div class="card__actions">
+                      <button class="btn btn--ghost btn--sm" data-action="servicios:toggle" data-id="${esc(s.id)}">${s.activo ? 'Desactivar' : 'Activar'}</button>
+                      <button class="icon-btn" data-action="servicios:edit" data-id="${esc(s.id)}" aria-label="Editar">✏️</button>
+                      <button class="icon-btn icon-btn--danger" data-action="servicios:delete" data-id="${esc(s.id)}" aria-label="Eliminar">🗑️</button>
+                    </div>
+                  </footer>
+                </article>`
+                )
+                .join('')}
+            </div>`
+          : emptyState({ icon: '💇', title: 'Sin servicios', text: 'Define tu catálogo para agilizar citas y cobros.', action: { label: 'Nuevo servicio', action: 'servicios:new' } })
+      }`;
+  }
+
+  /* --- Panel Synkra ------------------------------------------------------- */
+
+  function renderNegocios() {
+    const negocios = Store.data.businesses;
+    const totalVentas = Object.values(Store.data.businessData).reduce(
+      (sum, b) => sum + (b.ventas || []).reduce((acc, v) => acc + Number(v.importe || 0), 0),
+      0
+    );
+
+    return `
+      ${pageHeader({
+        title: 'Negocios',
+        subtitle: 'Panel global de Synkra',
+        actions: [{ label: 'Crear negocio', action: 'negocios:new', icon: '＋' }],
+      })}
+      ${statGrid([
+        { icon: '🏢', label: 'Negocios', value: String(negocios.length) },
+        { icon: '👥', label: 'Usuarios de negocio', value: String(Store.data.users.length) },
+        { icon: '🛡️', label: 'Equipo Synkra', value: String(Store.data.synkraUsers.length) },
+        { icon: '💶', label: 'Facturación agregada', value: money(totalVentas), tone: 'ok' },
+      ])}
+      ${listOf(
+        negocios,
+        (b) => {
+          const users = Store.data.users.filter((u) => u.businessId === b.id);
+          const type = Store.BUSINESS_TYPES[b.type] || { label: b.type, icon: '🏢' };
+          return listRow({
+            title: `${type.icon} ${b.name}`,
+            sub: `${b.code} · ${type.label} · ${b.modules.length} módulos`,
+            meta: `${b.address} · ${users.length} usuarios`,
+            actions: [
+              { icon: '🔑', label: 'Entrar como este negocio', action: 'negocios:impersonate', id: b.id },
+              { icon: '🧩', label: 'Editar módulos', action: 'negocios:modules', id: b.id },
+              { icon: '🗑️', label: 'Eliminar', action: 'negocios:delete', id: b.id, tone: 'danger' },
+            ],
+          });
+        },
+        { icon: '🏢', title: 'Sin negocios', text: 'Crea el primer negocio para empezar.', action: { label: 'Crear negocio', action: 'negocios:new' } }
+      )}
+
+      ${section(
+        'Equipo Synkra',
+        listOf(
+          Store.data.synkraUsers,
+          (u) =>
+            listRow({
+              title: `${u.name}${u.id === Store.user.id ? ' (tú)' : ''}`,
+              sub: u.email,
+              badge: '<span class="badge badge--info">Admin Synkra</span>',
+              actions: [u.id !== Store.user.id && { icon: '🗑️', label: 'Eliminar', action: 'synkra:delete-user', id: u.id, tone: 'danger' }],
+            }),
+          { icon: '🛡️', title: 'Sin administradores' }
+        ),
+        `<button class="btn btn--ghost btn--sm" data-action="synkra:new-user">＋ Nuevo admin</button>`
+      )}`;
+  }
+
+  function renderActividad() {
+    const log = Store.data.auditLog;
+    return `
+      ${pageHeader({
+        title: 'Actividad',
+        subtitle: `Últimos ${log.length} eventos registrados`,
+        actions: [{ label: 'Exportar registro', action: 'synkra:export-log', variant: 'btn--ghost', icon: '⬇️' }],
+      })}
+      ${listOf(
+        log.slice(0, 100),
+        (entry) =>
+          listRow({
+            title: entry.action,
+            sub: entry.details,
+            meta: `${entry.userName} · ${new Date(entry.timestamp).toLocaleString('es-ES')}`,
+          }),
+        { icon: '📜', title: 'Sin actividad registrada' }
+      )}`;
+  }
+
+  /* --- Ajustes ------------------------------------------------------------ */
+
+  function renderAjustes() {
+    const business = Store.business;
+    const prefs = Store.getPrefs();
+    const theme = prefs.theme || 'dark';
+    const dayNames = { mon: 'Lunes', tue: 'Martes', wed: 'Miércoles', thu: 'Jueves', fri: 'Viernes', sat: 'Sábado', sun: 'Domingo' };
+
+    const businessSections = business
+      ? `
+      ${section(
+        'Datos del negocio',
+        `<dl class="details">
+          <div><dt>Nombre</dt><dd>${esc(business.name)}</dd></div>
+          <div><dt>Código</dt><dd>${esc(business.code)}</dd></div>
+          <div><dt>Dirección</dt><dd>${esc(business.address || '—')}</dd></div>
+          <div><dt>Teléfono</dt><dd>${esc(business.phone || '—')}</dd></div>
+          <div><dt>Email</dt><dd>${esc(business.email || '—')}</dd></div>
+        </dl>
+        ${Store.isBusinessAdmin() ? `<div class="panel__actions"><button class="btn btn--primary" data-action="config:business">Editar datos</button></div>` : ''}`
+      )}
+      ${section(
+        'Horario de apertura',
+        `<div class="hours">
+          ${Object.entries(dayNames)
+            .map(([key, label]) => {
+              const day = business.config.hours[key] || { open: '', close: '' };
+              const closed = !day.open || !day.close;
+              return `<div class="hours__row ${closed ? 'is-closed' : ''}">
+                        <span>${label}</span>
+                        <span>${closed ? 'Cerrado' : `${esc(day.open)} – ${esc(day.close)}`}</span>
+                      </div>`;
+            })
+            .join('')}
+        </div>
+        ${Store.isBusinessAdmin() ? `<div class="panel__actions"><button class="btn btn--ghost" data-action="config:hours">Editar horario</button></div>` : ''}`
+      )}
+      ${section(
+        'Avisos',
+        `<div class="toggles">
+          ${[
+            { key: 'stock', label: 'Avisarme cuando un producto baje del mínimo' },
+            { key: 'citas', label: 'Avisarme al crear citas o reservas' },
+            { key: 'ventas', label: 'Avisarme al registrar ventas' },
+          ]
+            .map(
+              (item) => `
+            <label class="toggle">
+              <input type="checkbox" data-change="config:notif" data-key="${item.key}" ${business.config.notifications[item.key] ? 'checked' : ''}>
+              <span>${esc(item.label)}</span>
+            </label>`
+            )
+            .join('')}
+        </div>`
+      )}`
+      : '';
+
+    return `
+      ${pageHeader({ title: 'Ajustes', subtitle: 'Apariencia, datos y copias de seguridad' })}
+      ${section(
+        'Apariencia',
+        `<div class="theme-picker">
+          ${[
+            { value: 'dark', label: 'Oscuro', icon: '🌙' },
+            { value: 'light', label: 'Claro', icon: '☀️' },
+            { value: 'auto', label: 'Automático', icon: '🌗' },
+          ]
+            .map(
+              (option) => `
+            <button class="theme-option ${theme === option.value ? 'is-active' : ''}" data-action="config:theme" data-value="${option.value}">
+              <span aria-hidden="true">${option.icon}</span><span>${esc(option.label)}</span>
+            </button>`
+            )
+            .join('')}
+        </div>`
+      )}
+      ${businessSections}
+      ${section(
+        'Copia de seguridad',
+        `<p class="panel__text">Los datos viven en este dispositivo. Exporta una copia con regularidad.</p>
+         <div class="panel__actions">
+           <button class="btn btn--primary" data-action="config:export">⬇️ Exportar copia</button>
+           <button class="btn btn--ghost" data-action="config:import">⬆️ Restaurar copia</button>
+         </div>`
+      )}
+      ${section(
+        'Zona de riesgo',
+        `<p class="panel__text">Se borrarán todos los negocios, usuarios y registros de este dispositivo.</p>
+         <div class="panel__actions">
+           <button class="btn btn--danger" data-action="config:reset">⚠️ Borrar todos los datos</button>
+         </div>`
+      )}`;
+  }
+
+  /* ------------------------------------------------------- REGISTRO ------ */
+
+  /**
+   * roles: 'admin' (admin de negocio), 'empleado', 'synkra'.
+   * module: si se indica, la vista solo existe si el negocio tiene el módulo.
+   */
+  const registry = {
+    inicio:      { label: 'Inicio', icon: '🏠', roles: ['admin'], render: renderInicio },
+    agenda:      { label: 'Agenda', icon: '📅', roles: ['admin', 'empleado'], module: 'appointments', render: renderAgenda },
+    pos:         { label: 'TPV', icon: '🖥️', roles: ['admin', 'empleado'], module: 'pos', render: renderPos },
+    ventas:      { label: 'Ventas', icon: '💰', roles: ['admin'], module: 'sales', render: renderVentas },
+    inventario:  { label: 'Inventario', icon: '📦', roles: ['admin', 'empleado'], module: 'inventory', render: renderInventario },
+    mesas:       { label: 'Sala', icon: '🍽️', roles: ['admin', 'empleado'], module: 'kitchen', render: renderMesas },
+    delivery:    { label: 'Delivery', icon: '🚴', roles: ['admin', 'empleado'], module: 'delivery', render: renderDelivery },
+    servicios:   { label: 'Servicios', icon: '💇', roles: ['admin'], module: 'appointments', render: renderServicios },
+    equipo:      { label: 'Equipo', icon: '👥', roles: ['admin'], module: 'employees', render: renderEquipo },
+    turnos:      { label: 'Turnos', icon: '🗓️', roles: ['admin'], module: 'shifts', render: renderTurnos },
+    contratos:   { label: 'Contratos', icon: '📄', roles: ['admin'], module: 'documents', render: renderContratos },
+    soporte:     { label: 'Soporte', icon: '💬', roles: ['admin'], module: 'chat', render: renderSoporte },
+
+    espacio:     { label: 'Mi espacio', icon: '🏠', roles: ['empleado'], render: renderMiEspacio },
+    fichaje:     { label: 'Fichaje', icon: '⏰', roles: ['empleado'], render: renderFichaje },
+    tareas:      { label: 'Tareas', icon: '✅', roles: ['empleado'], render: renderTareas },
+    vacaciones:  { label: 'Vacaciones', icon: '🏖️', roles: ['empleado'], render: renderVacaciones },
+    nominas:     { label: 'Nóminas', icon: '💳', roles: ['empleado'], render: renderNominas },
+    documentos:  { label: 'Documentos', icon: '📁', roles: ['empleado'], render: renderDocumentos },
+    mensajes:    { label: 'Mensajes', icon: '💬', roles: ['empleado'], render: renderMensajes },
+
+    negocios:    { label: 'Negocios', icon: '🏢', roles: ['synkra'], render: renderNegocios },
+    actividad:   { label: 'Actividad', icon: '📜', roles: ['synkra'], render: renderActividad },
+
+    ajustes:     { label: 'Ajustes', icon: '⚙️', roles: ['admin', 'empleado', 'synkra'], render: renderAjustes },
+  };
+
+  /**
+   * Orden del menú por rol. La primera entrada disponible es la pantalla de
+   * bienvenida, así que cada perfil empieza donde le resulta útil.
+   */
+  const MENU_ORDER = {
+    admin: ['inicio', 'agenda', 'pos', 'ventas', 'inventario', 'mesas', 'delivery', 'servicios', 'equipo', 'turnos', 'contratos', 'soporte', 'ajustes'],
+    empleado: ['espacio', 'fichaje', 'agenda', 'pos', 'mesas', 'delivery', 'inventario', 'tareas', 'vacaciones', 'nominas', 'documentos', 'mensajes', 'ajustes'],
+    synkra: ['negocios', 'actividad', 'ajustes'],
+  };
+
+  /** Vistas disponibles para el usuario actual, en orden de menú. */
+  function available() {
+    const role = Store.isSynkraAdmin() ? 'synkra' : Store.isBusinessAdmin() ? 'admin' : 'empleado';
+    return MENU_ORDER[role]
+      .map((id) => ({ id, ...registry[id] }))
+      .filter((view) => view.roles && view.roles.includes(role))
+      .filter((view) => !view.module || Store.hasModule(view.module));
+  }
+
+  return { registry, available, ui, stateBadge, emptyState, listRow, section, staffName, openFichaje, openDescanso, workedMinutesToday, agendaItems, isRestaurant };
+})();

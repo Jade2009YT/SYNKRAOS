@@ -1,0 +1,1599 @@
+/* ==========================================================================
+   SynkraOS · app.js
+   Arranque, navegación y manejadores de acciones.
+
+   Ninguna acción se declara con `onclick` en el HTML: todo pasa por
+   `S.action(nombre, fn)` y delegación de eventos, así que los identificadores
+   viajan como datos (`data-id`) y nunca como código interpolado.
+   ========================================================================== */
+
+(() => {
+  'use strict';
+
+  const { $, esc, money } = S;
+
+  let currentView = null;
+  let clockTimer = null;
+
+  /* ------------------------------------------------------------ ARRANQUE -- */
+
+  document.addEventListener('DOMContentLoaded', init);
+
+  async function init() {
+    S.bindDelegation();
+    registerActions();
+    applyTheme(Store.getPrefs().theme || 'dark');
+
+    Store.load();
+    if (!Store.data.synkraUsers.length && !Store.data.businesses.length) {
+      await Store.seedDemoData();
+    }
+
+    Auth.init({ onAuthenticated: enterApp });
+
+    if (Store.restoreSession()) enterApp();
+    else Auth.show();
+
+    startClock();
+    hideSplash();
+    registerServiceWorker();
+  }
+
+  function hideSplash() {
+    const splash = $('#splash');
+    if (!splash) return;
+    setTimeout(() => {
+      splash.classList.add('is-hidden');
+      setTimeout(() => splash.remove(), 600);
+    }, 550);
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+    navigator.serviceWorker.register('sw.js').catch((error) => {
+      console.warn('[SynkraOS] Service worker no registrado:', error.message);
+    });
+  }
+
+  /* ------------------------------------------------------------- SESIÓN --- */
+
+  function enterApp() {
+    $('#auth-screen').hidden = true;
+    $('#app').hidden = false;
+
+    const user = Store.user;
+    $('#user-name').textContent = user.name;
+    $('#user-role').textContent = Store.isSynkraAdmin()
+      ? 'Synkra Admin'
+      : Store.isBusinessAdmin()
+      ? 'Administración'
+      : 'Empleado';
+    $('#user-avatar').textContent = user.name.trim().charAt(0).toUpperCase();
+    $('#brand-name').textContent = Store.business ? Store.business.name : 'SynkraOS';
+
+    buildNavigation();
+    const views = Views.available();
+    navigate(views.length ? views[0].id : 'ajustes');
+  }
+
+  /* --------------------------------------------------------- NAVEGACIÓN --- */
+
+  const MOBILE_NAV_SLOTS = 4;
+
+  function buildNavigation() {
+    const views = Views.available();
+
+    $('#sidebar-nav').innerHTML = views
+      .map(
+        (view) => `
+      <button class="nav-item" data-action="nav:go" data-view="${esc(view.id)}">
+        <span class="nav-item__icon" aria-hidden="true">${view.icon}</span>
+        <span class="nav-item__label">${esc(view.label)}</span>
+      </button>`
+      )
+      .join('');
+
+    const primary = views.slice(0, MOBILE_NAV_SLOTS);
+    const overflow = views.slice(MOBILE_NAV_SLOTS);
+
+    $('#bottom-nav').innerHTML =
+      primary
+        .map(
+          (view) => `
+      <button class="tab" data-action="nav:go" data-view="${esc(view.id)}">
+        <span class="tab__icon" aria-hidden="true">${view.icon}</span>
+        <span class="tab__label">${esc(view.label)}</span>
+      </button>`
+        )
+        .join('') +
+      (overflow.length
+        ? `<button class="tab" data-action="nav:more">
+             <span class="tab__icon" aria-hidden="true">⋯</span>
+             <span class="tab__label">Más</span>
+           </button>`
+        : '');
+  }
+
+  function navigate(viewId) {
+    const view = Views.registry[viewId];
+    if (!view) {
+      S.toast('Esa sección no está disponible.', 'warning');
+      return;
+    }
+    currentView = viewId;
+    S.render('#view', view.render());
+    $('#view').scrollTop = 0;
+
+    for (const node of S.$$('[data-view]')) {
+      node.classList.toggle('is-active', node.dataset.view === viewId);
+    }
+    // La pestaña "Más" queda activa cuando la vista no cabe en la barra.
+    const inBottomBar = S.$$('#bottom-nav [data-view]').some((node) => node.dataset.view === viewId);
+    const moreTab = $('#bottom-nav [data-action="nav:more"]');
+    if (moreTab) moreTab.classList.toggle('is-active', !inBottomBar);
+
+    attachViewHandlers(viewId);
+  }
+
+  const refresh = () => navigate(currentView);
+
+  /** Enlaza los formularios que solo existen dentro de ciertas vistas. */
+  function attachViewHandlers(viewId) {
+    if (viewId === 'soporte') {
+      $('#chat-form')?.addEventListener('submit', sendSupportMessage);
+      scrollChatToBottom();
+    }
+    if (viewId === 'mensajes') {
+      $('#mensajes-form')?.addEventListener('submit', sendStaffMessage);
+      scrollChatToBottom();
+    }
+  }
+
+  function scrollChatToBottom() {
+    const log = $('#chat-log');
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+
+  async function showMoreMenu() {
+    const overflow = Views.available().slice(MOBILE_NAV_SLOTS);
+    const choice = await S.Modal.open({
+      title: 'Más secciones',
+      size: 'sm',
+      build: (api) => {
+        const list = S.el('div', { class: 'modal__body sheet' });
+        for (const view of overflow) {
+          list.append(
+            S.el('button', {
+              class: `sheet__item ${view.id === currentView ? 'is-active' : ''}`,
+              type: 'button',
+              on: { click: () => api.close(view.id) },
+            }, [
+              S.el('span', { class: 'sheet__icon', text: view.icon }),
+              S.el('span', { text: view.label }),
+            ])
+          );
+        }
+        return list;
+      },
+    });
+    if (choice) navigate(choice);
+  }
+
+  /* -------------------------------------------------------------- RELOJ --- */
+
+  function startClock() {
+    clearInterval(clockTimer);
+    const tick = () => {
+      const now = new Date();
+      const topClock = $('#top-clock');
+      if (topClock) topClock.textContent = now.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+      const liveClock = $('#live-clock');
+      if (liveClock) liveClock.textContent = now.toLocaleTimeString('es-ES');
+    };
+    tick();
+    clockTimer = setInterval(tick, 1000);
+  }
+
+  /* -------------------------------------------------------------- TEMA ---- */
+
+  function applyTheme(theme) {
+    const resolved =
+      theme === 'auto' ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme;
+    document.documentElement.dataset.theme = resolved;
+    const meta = $('meta[name="theme-color"]');
+    if (meta) meta.content = resolved === 'light' ? '#f5f6f8' : '#08090b';
+  }
+
+  window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
+    if ((Store.getPrefs().theme || 'dark') === 'auto') applyTheme('auto');
+  });
+
+  /* --------------------------------------------------------- PERSISTIR ---- */
+
+  /** Guarda, notifica y vuelve a pintar la vista actual. */
+  function commit(message, tone = 'success') {
+    Store.save();
+    if (message) S.toast(message, tone);
+    refresh();
+  }
+
+  const findIn = (collection, id) => Store.bucket()[collection].find((item) => item.id === id);
+  const removeFrom = (collection, id) => {
+    const bucket = Store.bucket();
+    bucket[collection] = bucket[collection].filter((item) => item.id !== id);
+  };
+
+  async function confirmDelete(what) {
+    return S.confirm({
+      title: `Eliminar ${what}`,
+      message: 'Esta acción no se puede deshacer.',
+      confirmLabel: 'Eliminar',
+      tone: 'danger',
+    });
+  }
+
+  /* ------------------------------------------------------------ ACCIONES -- */
+
+  function registerActions() {
+    /* — Navegación — */
+    S.action('nav:go', ({ view }) => navigate(view));
+    S.action('nav:more', showMoreMenu);
+    for (const shortcut of ['inicio', 'agenda', 'pos', 'ventas', 'inventario', 'tareas', 'equipo']) {
+      S.action(`nav:${shortcut}`, () => navigate(shortcut));
+    }
+
+    S.action('ui:toggle-sidebar', () => document.body.classList.toggle('sidebar-collapsed'));
+
+    /* — Filtros y búsquedas genéricos — */
+    for (const name of Object.keys(Views.ui.filters)) {
+      S.action(`filter:${name}`, ({ value }) => {
+        Views.ui.filters[name] = value;
+        refresh();
+      });
+    }
+    S.action('inventario:search', (_, input) => {
+      Views.ui.search.productos = input.value;
+      refresh();
+      const field = $('[data-input="inventario:search"]');
+      if (field) {
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);
+      }
+    });
+    S.action('equipo:search', (_, input) => {
+      Views.ui.search.equipo = input.value;
+      refresh();
+      const field = $('[data-input="equipo:search"]');
+      if (field) {
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);
+      }
+    });
+
+    registerAgendaActions();
+    registerSalesActions();
+    registerInventoryActions();
+    registerStaffActions();
+    registerEmployeeActions();
+    registerRestaurantActions();
+    registerSynkraActions();
+    registerConfigActions();
+  }
+
+  /* --- Agenda ------------------------------------------------------------- */
+
+  function agendaCollection() {
+    return Views.isRestaurant() ? 'reservas' : 'citas';
+  }
+
+  function agendaFields(values = {}) {
+    const servicios = Store.bucket().servicios.filter((s) => s.activo);
+    const base = [
+      { name: 'cliente', label: 'Cliente', type: 'text', required: true, placeholder: 'Nombre y apellidos' },
+      { name: 'fecha', label: 'Fecha', type: 'date', required: true, width: 'half', value: S.today() },
+      { name: 'hora', label: 'Hora', type: 'time', required: true, width: 'half' },
+    ];
+
+    if (Views.isRestaurant()) {
+      base.push({ name: 'personas', label: 'Comensales', type: 'number', required: true, min: 1, max: 30, width: 'half' });
+    } else if (servicios.length) {
+      base.push({
+        name: 'servicio',
+        label: 'Servicio',
+        type: 'select',
+        required: true,
+        options: servicios.map((s) => ({ value: s.nombre, label: `${s.nombre} · ${money(s.precio)}` })),
+      });
+    } else {
+      base.push({ name: 'servicio', label: 'Servicio', type: 'text', required: true, placeholder: 'Ej. Corte, revisión…' });
+    }
+
+    base.push({
+      name: 'estado',
+      label: 'Estado',
+      type: 'select',
+      width: 'half',
+      options: [
+        { value: 'pendiente', label: 'Pendiente' },
+        { value: 'confirmada', label: 'Confirmada' },
+        { value: 'completada', label: 'Completada' },
+        { value: 'cancelada', label: 'Cancelada' },
+      ],
+    });
+
+    return base.map((field) => ({ ...field, value: values[field.name] ?? field.value }));
+  }
+
+  function registerAgendaActions() {
+    const label = () => (Views.isRestaurant() ? 'reserva' : 'cita');
+
+    S.action('agenda:new', async () => {
+      const fields = agendaFields();
+      const values = await S.formModal({
+        title: `Nueva ${label()}`,
+        fields,
+        values: { fecha: S.today(), estado: 'pendiente' },
+        submitLabel: 'Guardar',
+      });
+      if (!values) return;
+
+      Store.bucket()[agendaCollection()].push({ id: S.uid('agd'), ...values, createdAt: new Date().toISOString() });
+      Store.logAction('agenda_create', `${label()} de ${values.cliente}`);
+      commit(`${S.capitalize(label())} creada`);
+
+      if (Store.business.config.notifications.citas) {
+        S.toast(`${S.capitalize(label())} de ${values.cliente} el ${S.formatDate(values.fecha)} a las ${values.hora}`, 'info');
+      }
+    });
+
+    S.action('agenda:edit', async ({ id }) => {
+      const collection = agendaCollection();
+      const item = findIn(collection, id);
+      if (!item) return;
+
+      // Se edita sobre una copia: el registro original solo se toca al guardar.
+      const values = await S.formModal({
+        title: `Editar ${label()}`,
+        fields: agendaFields(item),
+        values: item,
+        submitLabel: 'Guardar cambios',
+      });
+      if (!values) return;
+
+      Object.assign(item, values, { updatedAt: new Date().toISOString() });
+      commit('Cambios guardados');
+    });
+
+    S.action('agenda:complete', ({ id }) => {
+      const item = findIn(agendaCollection(), id);
+      if (!item) return;
+      item.estado = 'completada';
+      commit('Marcada como completada');
+    });
+
+    S.action('agenda:delete', async ({ id }) => {
+      if (!(await confirmDelete(`esta ${label()}`))) return;
+      removeFrom(agendaCollection(), id);
+      Store.logAction('agenda_delete', `${label()} eliminada`);
+      commit(`${S.capitalize(label())} eliminada`);
+    });
+  }
+
+  /* --- Ventas y TPV -------------------------------------------------------- */
+
+  function registerSalesActions() {
+    S.action('ventas:new', async () => {
+      const values = await S.formModal({
+        title: 'Registrar venta',
+        fields: [
+          { name: 'concepto', label: 'Concepto', type: 'text', required: true, placeholder: 'Producto o servicio' },
+          { name: 'importe', label: 'Importe (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
+          {
+            name: 'metodo', label: 'Método de pago', type: 'select', width: 'half',
+            options: [
+              { value: 'efectivo', label: 'Efectivo' },
+              { value: 'tarjeta', label: 'Tarjeta' },
+              { value: 'bizum', label: 'Bizum' },
+              { value: 'transferencia', label: 'Transferencia' },
+            ],
+          },
+        ],
+        submitLabel: 'Registrar',
+      });
+      if (!values) return;
+
+      Store.bucket().ventas.push({
+        id: S.uid('vta'),
+        ...values,
+        fecha: S.today(),
+        hora: S.nowTime(),
+        createdBy: Store.user.id,
+        createdAt: new Date().toISOString(),
+      });
+      Store.logAction('venta_create', `${values.concepto} · ${money(values.importe)}`);
+      commit(`Venta de ${money(values.importe)} registrada`);
+    });
+
+    S.action('ventas:delete', async ({ id }) => {
+      if (!(await confirmDelete('esta venta'))) return;
+      removeFrom('ventas', id);
+      Store.logAction('venta_delete', `Venta ${id} anulada`);
+      commit('Venta anulada');
+    });
+
+    S.action('ventas:export', () => {
+      const today = S.today();
+      const ventas = Store.bucket().ventas.filter((v) => v.fecha === today);
+      if (!ventas.length) return S.toast('No hay ventas que exportar hoy.', 'warning');
+
+      const rows = [
+        ['Hora', 'Concepto', 'Método', 'Importe (€)'],
+        ...ventas.map((v) => [v.hora, v.concepto, v.metodo, Number(v.importe).toFixed(2)]),
+        [],
+        ['', '', 'TOTAL', ventas.reduce((sum, v) => sum + Number(v.importe || 0), 0).toFixed(2)],
+      ];
+      // Punto y coma: es el separador que Excel espera en configuración española.
+      const csv = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(';')).join('\n');
+      S.downloadFile(`﻿${csv}`, `cierre_${Store.business.code}_${today}.csv`, 'text/csv;charset=utf-8');
+      S.toast('Cierre del día descargado', 'success');
+    });
+
+    /* — TPV — */
+    const ticket = () => Views.ui.posTicket;
+
+    /** Añade una unidad al ticket sin superar el stock disponible. */
+    function addToTicket(id) {
+      const producto = findIn('productos', id);
+      if (!producto) return;
+      const line = ticket().find((item) => item.productId === id);
+      if ((line ? line.quantity : 0) >= Number(producto.stock)) {
+        S.toast(`Solo quedan ${producto.stock} unidades de ${producto.nombre}.`, 'warning');
+        return;
+      }
+      if (line) line.quantity += 1;
+      else ticket().push({ productId: id, nombre: producto.nombre, precio: Number(producto.precio), quantity: 1 });
+      refresh();
+    }
+
+    S.action('pos:add', ({ id }) => addToTicket(id));
+    S.action('pos:inc', ({ id }) => addToTicket(id));
+    S.action('pos:dec', ({ id }) => {
+      const line = ticket().find((item) => item.productId === id);
+      if (!line) return;
+      line.quantity -= 1;
+      if (line.quantity <= 0) Views.ui.posTicket = ticket().filter((item) => item.productId !== id);
+      refresh();
+    });
+    S.action('pos:remove', ({ id }) => {
+      Views.ui.posTicket = ticket().filter((item) => item.productId !== id);
+      refresh();
+    });
+    S.action('pos:clear', () => {
+      Views.ui.posTicket = [];
+      refresh();
+    });
+
+    S.action('pos:pay', async ({ method }) => {
+      const lines = ticket();
+      if (!lines.length) return S.toast('El ticket está vacío.', 'warning');
+
+      const total = lines.reduce((sum, item) => sum + item.precio * item.quantity, 0);
+
+      // El cobro en efectivo se confirma ANTES de tocar stock ni ventas:
+      // antes se guardaba la venta y luego se preguntaba, dejando ventas
+      // fantasma si el cajero cancelaba.
+      if (method === 'efectivo') {
+        const result = await S.formModal({
+          title: 'Cobro en efectivo',
+          subtitle: `Total a cobrar: ${money(total)}`,
+          size: 'sm',
+          submitLabel: 'Cobrar',
+          fields: [
+            {
+              name: 'entregado', label: 'Entregado por el cliente (€)', type: 'number', required: true,
+              min: 0, step: '0.01',
+              validate: (value) => (value < total ? `Importe insuficiente, faltan ${money(total - value)}` : null),
+            },
+          ],
+        });
+        if (!result) return;
+        const change = result.entregado - total;
+        if (change > 0) S.toast(`Cambio a devolver: ${money(change)}`, 'info', 6000);
+      }
+
+      const bucket = Store.bucket();
+      bucket.ventas.push({
+        id: S.uid('vta'),
+        concepto: lines.length === 1 ? lines[0].nombre : `Venta TPV · ${lines.length} artículos`,
+        importe: total,
+        metodo: method,
+        fecha: S.today(),
+        hora: S.nowTime(),
+        items: lines.map((item) => ({ ...item })),
+        createdBy: Store.user.id,
+        createdAt: new Date().toISOString(),
+      });
+
+      for (const line of lines) {
+        const producto = bucket.productos.find((p) => p.id === line.productId);
+        if (producto) producto.stock = Math.max(0, Number(producto.stock) - line.quantity);
+      }
+
+      Views.ui.posTicket = [];
+      Store.logAction('pos_sale', `${money(total)} en ${method}`);
+      commit(`Cobro de ${money(total)} registrado`);
+    });
+  }
+
+  /* --- Inventario ---------------------------------------------------------- */
+
+  const productFields = [
+    { name: 'nombre', label: 'Nombre', type: 'text', required: true, placeholder: 'Nombre del producto' },
+    { name: 'categoria', label: 'Categoría', type: 'text', placeholder: 'Ej. Bebidas, Herramientas…' },
+    { name: 'stock', label: 'Stock actual', type: 'number', required: true, min: 0, width: 'half' },
+    { name: 'min', label: 'Stock mínimo', type: 'number', required: true, min: 0, width: 'half', hint: 'Avisaremos al bajar de aquí' },
+    { name: 'precio', label: 'Precio de venta (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
+    { name: 'showInPos', label: 'Disponible en el TPV', type: 'checkbox', value: true },
+  ];
+
+  function registerInventoryActions() {
+    S.action('inventario:new', async () => {
+      const values = await S.formModal({
+        title: 'Nuevo producto',
+        fields: productFields,
+        values: { stock: 0, min: 5, precio: 0, showInPos: true },
+        submitLabel: 'Guardar producto',
+      });
+      if (!values) return;
+
+      Store.bucket().productos.push({ id: S.uid('prd'), ...values, createdAt: new Date().toISOString() });
+      commit('Producto añadido');
+      if (values.stock <= values.min && Store.business.config.notifications.stock) {
+        S.toast(`${values.nombre} ya está por debajo del mínimo.`, 'warning');
+      }
+    });
+
+    S.action('inventario:edit', async ({ id }) => {
+      const producto = findIn('productos', id);
+      if (!producto) return;
+      const values = await S.formModal({
+        title: 'Editar producto',
+        fields: productFields,
+        values: producto,
+        submitLabel: 'Guardar cambios',
+      });
+      if (!values) return;
+      Object.assign(producto, values, { updatedAt: new Date().toISOString() });
+      commit('Producto actualizado');
+    });
+
+    S.action('inventario:delete', async ({ id }) => {
+      if (!(await confirmDelete('este producto'))) return;
+      removeFrom('productos', id);
+      commit('Producto eliminado');
+    });
+
+    S.action('inventario:stock', ({ id, delta }) => {
+      const producto = findIn('productos', id);
+      if (!producto) return;
+      const next = Number(producto.stock) + Number(delta);
+      if (next < 0) return;
+      producto.stock = next;
+      Store.save();
+      refresh();
+      if (producto.stock <= producto.min && Store.business.config.notifications.stock) {
+        S.toast(`${producto.nombre}: quedan ${producto.stock} uds.`, 'warning');
+      }
+    });
+  }
+
+  /* --- Equipo, turnos y contratos ------------------------------------------ */
+
+  function registerStaffActions() {
+    const staffFields = (isEdit) => [
+      { name: 'name', label: 'Nombre completo', type: 'text', required: true },
+      { name: 'email', label: 'Email', type: 'email', required: true, hint: isEdit ? '' : 'La persona creará su contraseña en el primer acceso' },
+      { name: 'position', label: 'Puesto', type: 'text', width: 'half', placeholder: 'Ej. Estilista' },
+      { name: 'phone', label: 'Teléfono', type: 'tel', width: 'half', placeholder: '+34 600 000 000' },
+      {
+        name: 'role', label: 'Permisos', type: 'select', width: 'half',
+        options: [
+          { value: 'empleado', label: 'Empleado' },
+          { value: 'admin', label: 'Administrador' },
+        ],
+      },
+      { name: 'salary', label: 'Salario bruto mensual (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
+      {
+        name: 'status', label: 'Estado', type: 'select', width: 'half',
+        options: [
+          { value: 'activo', label: 'Activo' },
+          { value: 'inactivo', label: 'Inactivo' },
+        ],
+      },
+    ];
+
+    S.action('equipo:new', async () => {
+      if (Store.staff().length >= Store.MAX_USERS_PER_BUSINESS) {
+        return S.toast(`Límite de ${Store.MAX_USERS_PER_BUSINESS} usuarios alcanzado.`, 'error');
+      }
+      const values = await S.formModal({
+        title: 'Añadir persona',
+        fields: staffFields(false),
+        values: { role: 'empleado', status: 'activo', salary: 0 },
+        submitLabel: 'Añadir',
+        onValidate: (data) =>
+          Store.data.users.some((u) => u.businessId === Store.business.id && S.normalize(u.email) === S.normalize(data.email))
+            ? { email: 'Ya existe una cuenta con ese email en este negocio' }
+            : null,
+      });
+      if (!values) return;
+
+      Store.data.users.push({
+        id: S.uid('usr'),
+        businessId: Store.business.id,
+        ...values,
+        salary: Number(values.salary) || 0,
+        mustSetPassword: true,
+        createdAt: new Date().toISOString(),
+      });
+      Store.logAction('user_create', `${values.name} añadido al equipo`);
+      commit(`${values.name} añadido. Podrá entrar con su email y crear su contraseña.`);
+    });
+
+    S.action('equipo:edit', async ({ id }) => {
+      const user = Store.data.users.find((candidate) => candidate.id === id);
+      if (!user) return;
+      const values = await S.formModal({
+        title: 'Editar persona',
+        fields: staffFields(true),
+        values: user,
+        submitLabel: 'Guardar cambios',
+        onValidate: (data) =>
+          Store.data.users.some(
+            (u) => u.id !== id && u.businessId === Store.business.id && S.normalize(u.email) === S.normalize(data.email)
+          )
+            ? { email: 'Ese email ya está en uso en este negocio' }
+            : null,
+      });
+      if (!values) return;
+
+      Object.assign(user, values, { salary: Number(values.salary) || 0 });
+      commit('Datos actualizados');
+    });
+
+    S.action('equipo:delete', async ({ id }) => {
+      const user = Store.data.users.find((candidate) => candidate.id === id);
+      if (!user) return;
+      if (user.id === Store.user.id) return S.toast('No puedes eliminar tu propia cuenta.', 'error');
+
+      const confirmed = await S.confirm({
+        title: `Eliminar a ${user.name}`,
+        message: 'Se conservarán sus fichajes y ventas históricos, pero perderá el acceso.',
+        confirmLabel: 'Eliminar',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+
+      Store.data.users = Store.data.users.filter((candidate) => candidate.id !== id);
+      Store.logAction('user_delete', `${user.name} eliminado`);
+      commit('Persona eliminada');
+    });
+
+    /* — Turnos — */
+    const shiftFields = () => [
+      {
+        name: 'userId', label: 'Persona', type: 'select', required: true,
+        options: Store.staff().map((u) => ({ value: u.id, label: u.name })),
+      },
+      { name: 'dia', label: 'Día', type: 'date', required: true, width: 'half' },
+      { name: 'horaInicio', label: 'Entrada', type: 'time', required: true, width: 'half' },
+      { name: 'horaFin', label: 'Salida', type: 'time', required: true, width: 'half' },
+      { name: 'notas', label: 'Notas', type: 'textarea', rows: 2, placeholder: 'Opcional' },
+    ];
+
+    const shiftValidator = (data) =>
+      S.minutesBetween(data.horaInicio, data.horaFin) === 0 ? { horaFin: 'La salida debe ser distinta de la entrada' } : null;
+
+    S.action('turnos:new', async () => {
+      if (!Store.staff().length) return S.toast('Añade personas al equipo antes de planificar turnos.', 'warning');
+      const values = await S.formModal({
+        title: 'Nuevo turno',
+        fields: shiftFields(),
+        values: { dia: S.today() },
+        submitLabel: 'Crear turno',
+        onValidate: shiftValidator,
+      });
+      if (!values) return;
+      Store.bucket().turnos.push({ id: S.uid('trn'), ...values, createdAt: new Date().toISOString() });
+      commit('Turno creado');
+    });
+
+    S.action('turnos:edit', async ({ id }) => {
+      const turno = findIn('turnos', id);
+      if (!turno) return;
+      const values = await S.formModal({
+        title: 'Editar turno',
+        fields: shiftFields(),
+        values: turno,
+        submitLabel: 'Guardar cambios',
+        onValidate: shiftValidator,
+      });
+      if (!values) return;
+      Object.assign(turno, values);
+      commit('Turno actualizado');
+    });
+
+    S.action('turnos:delete', async ({ id }) => {
+      if (!(await confirmDelete('este turno'))) return;
+      removeFrom('turnos', id);
+      commit('Turno eliminado');
+    });
+
+    /* — Contratos — */
+    S.action('contratos:new', async () => {
+      if (!Store.staff().length) return S.toast('Añade personas al equipo antes de crear contratos.', 'warning');
+      const values = await S.formModal({
+        title: 'Nuevo contrato',
+        fields: [
+          {
+            name: 'userId', label: 'Persona', type: 'select', required: true,
+            options: Store.staff().map((u) => ({ value: u.id, label: u.name })),
+          },
+          {
+            name: 'tipo', label: 'Tipo de contrato', type: 'select', width: 'half',
+            options: [
+              { value: 'indefinido', label: 'Indefinido' },
+              { value: 'temporal', label: 'Temporal' },
+              { value: 'practicas', label: 'Prácticas' },
+              { value: 'formacion', label: 'Formación' },
+            ],
+          },
+          { name: 'horas', label: 'Horas semanales', type: 'number', required: true, min: 1, max: 48, width: 'half' },
+          { name: 'fechaInicio', label: 'Fecha de inicio', type: 'date', required: true, width: 'half' },
+          { name: 'fechaFin', label: 'Fecha de fin', type: 'date', width: 'half', hint: 'Vacío si es indefinido' },
+          { name: 'salario', label: 'Salario bruto mensual (€)', type: 'number', required: true, min: 0, step: '0.01' },
+          { name: 'archivo', label: 'Documento PDF', type: 'file', accept: '.pdf', hint: 'Solo se guarda el nombre del archivo' },
+        ],
+        values: { tipo: 'indefinido', horas: 40, fechaInicio: S.today() },
+        submitLabel: 'Crear contrato',
+        onValidate: (data) =>
+          data.fechaFin && data.fechaFin < data.fechaInicio ? { fechaFin: 'La fecha de fin es anterior al inicio' } : null,
+      });
+      if (!values) return;
+
+      Store.bucket().contratos.push({
+        id: S.uid('ctr'),
+        userId: values.userId,
+        tipo: values.tipo,
+        horas: values.horas,
+        fechaInicio: values.fechaInicio,
+        fechaFin: values.fechaFin || null,
+        salario: values.salario,
+        archivo: values.archivo ? values.archivo.name : null,
+        estado: 'activo',
+        createdAt: new Date().toISOString(),
+      });
+
+      const user = Store.data.users.find((candidate) => candidate.id === values.userId);
+      if (user) user.salary = values.salario;
+
+      Store.logAction('contract_create', `Contrato ${values.tipo} para ${user ? user.name : values.userId}`);
+      commit('Contrato creado');
+    });
+
+    S.action('contratos:end', async ({ id }) => {
+      const contrato = findIn('contratos', id);
+      if (!contrato) return;
+      const confirmed = await S.confirm({
+        title: 'Finalizar contrato',
+        message: 'Se marcará como terminado con la fecha de hoy.',
+        confirmLabel: 'Finalizar',
+      });
+      if (!confirmed) return;
+      contrato.estado = 'terminado';
+      contrato.fechaFin = S.today();
+      commit('Contrato finalizado');
+    });
+
+    S.action('contratos:delete', async ({ id }) => {
+      if (!(await confirmDelete('este contrato'))) return;
+      removeFrom('contratos', id);
+      commit('Contrato eliminado');
+    });
+
+    /* — Servicios — */
+    const serviceFields = [
+      { name: 'nombre', label: 'Nombre del servicio', type: 'text', required: true },
+      { name: 'descripcion', label: 'Descripción', type: 'textarea', rows: 2 },
+      { name: 'precio', label: 'Precio (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
+      { name: 'duracion', label: 'Duración (min)', type: 'number', required: true, min: 5, step: 5, width: 'half' },
+    ];
+
+    S.action('servicios:new', async () => {
+      const values = await S.formModal({ title: 'Nuevo servicio', fields: serviceFields, values: { precio: 0, duracion: 30 }, submitLabel: 'Crear servicio' });
+      if (!values) return;
+      Store.bucket().servicios.push({ id: S.uid('srv'), ...values, activo: true, createdAt: new Date().toISOString() });
+      commit('Servicio creado');
+    });
+
+    S.action('servicios:edit', async ({ id }) => {
+      const servicio = findIn('servicios', id);
+      if (!servicio) return;
+      const values = await S.formModal({ title: 'Editar servicio', fields: serviceFields, values: servicio, submitLabel: 'Guardar cambios' });
+      if (!values) return;
+      Object.assign(servicio, values);
+      commit('Servicio actualizado');
+    });
+
+    S.action('servicios:toggle', ({ id }) => {
+      const servicio = findIn('servicios', id);
+      if (!servicio) return;
+      servicio.activo = !servicio.activo;
+      commit(servicio.activo ? 'Servicio activado' : 'Servicio desactivado');
+    });
+
+    S.action('servicios:delete', async ({ id }) => {
+      if (!(await confirmDelete('este servicio'))) return;
+      removeFrom('servicios', id);
+      commit('Servicio eliminado');
+    });
+  }
+
+  /* --- Empleado: fichaje, tareas, vacaciones ------------------------------- */
+
+  function registerEmployeeActions() {
+    S.action('fichaje:in', () => {
+      if (Views.openFichaje()) return S.toast('Ya tienes una jornada abierta.', 'warning');
+      Store.bucket().fichajes.push({
+        id: S.uid('fch'),
+        userId: Store.user.id,
+        fecha: S.today(),
+        horaEntrada: S.nowTime(),
+        horaSalida: null,
+      });
+      Store.logAction('clock_in', 'Entrada registrada');
+      commit('Entrada registrada. ¡Buena jornada!');
+    });
+
+    S.action('fichaje:out', async () => {
+      // El fichaje abierto se busca en los datos, no en una variable en memoria:
+      // antes, recargar la página impedía cerrar la jornada.
+      const fichaje = Views.openFichaje();
+      if (!fichaje) return S.toast('No tienes ninguna jornada abierta.', 'warning');
+
+      const descanso = Views.openDescanso();
+      if (descanso) {
+        const confirmed = await S.confirm({
+          title: 'Descanso sin cerrar',
+          message: 'Tienes un descanso en curso. Se cerrará automáticamente al fichar la salida.',
+          confirmLabel: 'Fichar salida',
+        });
+        if (!confirmed) return;
+        descanso.horaFin = S.nowTime();
+      }
+
+      fichaje.horaSalida = S.nowTime();
+      Store.logAction('clock_out', `Salida registrada · ${S.formatDuration(Views.workedMinutesToday())}`);
+      commit(`Salida registrada. Hoy has trabajado ${S.formatDuration(Views.workedMinutesToday())}.`);
+    });
+
+    S.action('fichaje:break', async () => {
+      if (!Views.openFichaje()) return S.toast('Ficha tu entrada antes de descansar.', 'warning');
+      if (Views.openDescanso()) return S.toast('Ya tienes un descanso en curso.', 'warning');
+
+      const values = await S.formModal({
+        title: 'Iniciar descanso',
+        size: 'sm',
+        submitLabel: 'Iniciar',
+        fields: [
+          {
+            name: 'tipo', label: 'Tipo', type: 'select',
+            options: [
+              { value: 'cafe', label: 'Café' },
+              { value: 'comida', label: 'Comida' },
+              { value: 'personal', label: 'Asunto personal' },
+              { value: 'medico', label: 'Visita médica' },
+            ],
+          },
+          { name: 'motivo', label: 'Nota', type: 'text', placeholder: 'Opcional' },
+        ],
+      });
+      if (!values) return;
+
+      Store.bucket().descansos.push({
+        id: S.uid('dsc'),
+        userId: Store.user.id,
+        fecha: S.today(),
+        horaInicio: S.nowTime(),
+        horaFin: null,
+        ...values,
+      });
+      commit('Descanso iniciado');
+    });
+
+    S.action('fichaje:resume', () => {
+      const descanso = Views.openDescanso();
+      if (!descanso) return S.toast('No tienes ningún descanso abierto.', 'warning');
+      descanso.horaFin = S.nowTime();
+      commit(`Descanso de ${S.formatDuration(S.minutesBetween(descanso.horaInicio, descanso.horaFin))} registrado`);
+    });
+
+    S.action('calendar:prev', () => {
+      Views.ui.calendarDate.setMonth(Views.ui.calendarDate.getMonth() - 1);
+      refresh();
+    });
+    S.action('calendar:next', () => {
+      Views.ui.calendarDate.setMonth(Views.ui.calendarDate.getMonth() + 1);
+      refresh();
+    });
+
+    S.action('tareas:new', async () => {
+      const values = await S.formModal({
+        title: 'Nueva tarea',
+        fields: [
+          { name: 'titulo', label: 'Título', type: 'text', required: true },
+          { name: 'descripcion', label: 'Descripción', type: 'textarea', rows: 2 },
+          {
+            name: 'prioridad', label: 'Prioridad', type: 'select',
+            options: [
+              { value: 'baja', label: 'Baja' },
+              { value: 'media', label: 'Media' },
+              { value: 'alta', label: 'Alta' },
+              { value: 'urgente', label: 'Urgente' },
+            ],
+          },
+        ],
+        values: { prioridad: 'media' },
+        submitLabel: 'Crear tarea',
+      });
+      if (!values) return;
+      Store.bucket().tareas.push({
+        id: S.uid('tsk'),
+        userId: Store.user.id,
+        ...values,
+        estado: 'pendiente',
+        fecha: S.today(),
+        createdAt: new Date().toISOString(),
+      });
+      commit('Tarea creada');
+    });
+
+    S.action('tareas:complete', ({ id }) => {
+      const tarea = findIn('tareas', id);
+      if (!tarea) return;
+      tarea.estado = 'completada';
+      tarea.completadaAt = new Date().toISOString();
+      commit('¡Tarea completada!');
+    });
+
+    S.action('tareas:delete', async ({ id }) => {
+      if (!(await confirmDelete('esta tarea'))) return;
+      removeFrom('tareas', id);
+      commit('Tarea eliminada');
+    });
+
+    S.action('vacaciones:new', async () => {
+      const values = await S.formModal({
+        title: 'Solicitar vacaciones',
+        fields: [
+          { name: 'fechaInicio', label: 'Primer día', type: 'date', required: true, width: 'half' },
+          { name: 'fechaFin', label: 'Último día', type: 'date', required: true, width: 'half' },
+          { name: 'motivo', label: 'Motivo', type: 'textarea', rows: 2, placeholder: 'Opcional' },
+          { name: 'justificante', label: 'Justificante', type: 'file', accept: '.pdf,.jpg,.jpeg,.png' },
+        ],
+        values: { fechaInicio: S.today() },
+        submitLabel: 'Enviar solicitud',
+        onValidate: (data) =>
+          data.fechaFin < data.fechaInicio ? { fechaFin: 'El último día no puede ser anterior al primero' } : null,
+      });
+      if (!values) return;
+
+      const dias = Math.round((S.parseDate(values.fechaFin) - S.parseDate(values.fechaInicio)) / 86400000) + 1;
+      Store.bucket().vacaciones.push({
+        id: S.uid('vac'),
+        userId: Store.user.id,
+        fechaInicio: values.fechaInicio,
+        fechaFin: values.fechaFin,
+        dias,
+        motivo: values.motivo,
+        justificante: values.justificante ? values.justificante.name : null,
+        estado: 'pendiente',
+        fechaSolicitud: S.today(),
+        createdAt: new Date().toISOString(),
+      });
+      commit(`Solicitud de ${dias} ${dias === 1 ? 'día' : 'días'} enviada`);
+    });
+
+    S.action('vacaciones:cancel', async ({ id }) => {
+      if (!(await confirmDelete('esta solicitud'))) return;
+      removeFrom('vacaciones', id);
+      commit('Solicitud cancelada');
+    });
+  }
+
+  /* --- Restaurante: mesas, comandas y delivery ------------------------------ */
+
+  function registerRestaurantActions() {
+    S.action('mesas:select', ({ id }) => {
+      Views.ui.selectedMesa = Views.ui.selectedMesa === id ? null : id;
+      refresh();
+    });
+
+    S.action('mesas:new', async () => {
+      const mesas = Store.bucket().mesas;
+      const values = await S.formModal({
+        title: 'Añadir mesa',
+        size: 'sm',
+        fields: [
+          { name: 'numero', label: 'Número', type: 'number', required: true, min: 1, width: 'half' },
+          { name: 'capacidad', label: 'Comensales', type: 'number', required: true, min: 1, max: 20, width: 'half' },
+        ],
+        values: { numero: mesas.length + 1, capacidad: 4 },
+        submitLabel: 'Añadir',
+        onValidate: (data) =>
+          mesas.some((m) => Number(m.numero) === Number(data.numero)) ? { numero: 'Ya existe una mesa con ese número' } : null,
+      });
+      if (!values) return;
+      mesas.push({ id: S.uid('msa'), numero: values.numero, capacidad: values.capacidad, estado: 'libre' });
+      commit('Mesa añadida');
+    });
+
+    S.action('mesas:state', ({ id, state }) => {
+      const mesa = findIn('mesas', id);
+      if (!mesa) return;
+      mesa.estado = state;
+      commit(state === 'libre' ? 'Mesa liberada' : `Mesa marcada como ${state}`);
+    });
+
+    S.action('mesas:delete', async ({ id }) => {
+      if (!(await confirmDelete('esta mesa'))) return;
+      removeFrom('mesas', id);
+      Views.ui.selectedMesa = null;
+      commit('Mesa eliminada');
+    });
+
+    S.action('mesas:order', async ({ id }) => {
+      const mesa = findIn('mesas', id);
+      if (!mesa) return;
+      const productos = Store.bucket().productos.filter((p) => p.showInPos !== false);
+      if (!productos.length) return S.toast('Añade productos al inventario para tomar comandas.', 'warning');
+
+      const values = await S.formModal({
+        title: `Comanda · Mesa ${mesa.numero}`,
+        subtitle: 'Indica las unidades de cada artículo',
+        fields: [
+          ...productos.map((p) => ({
+            name: `p_${p.id}`,
+            label: `${p.nombre} · ${money(p.precio)}`,
+            type: 'number',
+            min: 0,
+            width: 'half',
+            value: 0,
+          })),
+          { name: 'notas', label: 'Notas para cocina', type: 'textarea', rows: 2, placeholder: 'Alergias, punto de la carne…' },
+        ],
+        submitLabel: 'Enviar a cocina',
+        onValidate: (data) =>
+          productos.every((p) => !Number(data[`p_${p.id}`])) ? { notas: 'Selecciona al menos un artículo' } : null,
+      });
+      if (!values) return;
+
+      const items = productos
+        .map((p) => ({ nombre: p.nombre, precio: Number(p.precio), cantidad: Number(values[`p_${p.id}`]) || 0 }))
+        .filter((item) => item.cantidad > 0)
+        .map((item) => ({ ...item, subtotal: item.precio * item.cantidad }));
+
+      Store.bucket().pedidos.push({
+        id: S.uid('pdd'),
+        mesaId: mesa.id,
+        mesaNumero: mesa.numero,
+        items,
+        total: items.reduce((sum, item) => sum + item.subtotal, 0),
+        notas: values.notas,
+        estado: 'pendiente',
+        fecha: S.today(),
+        hora: S.nowTime(),
+        createdBy: Store.user.id,
+      });
+      mesa.estado = 'ocupada';
+      commit('Comanda enviada a cocina');
+    });
+
+    S.action('mesas:served', ({ id }) => {
+      const pedido = findIn('pedidos', id);
+      if (!pedido) return;
+      pedido.estado = 'servido';
+      const mesa = Store.bucket().mesas.find((m) => m.id === pedido.mesaId);
+      if (mesa && !Store.bucket().pedidos.some((p) => p.mesaId === mesa.id && p.estado !== 'servido')) {
+        mesa.estado = 'libre';
+      }
+      commit('Comanda servida');
+    });
+
+    S.action('delivery:new', async () => {
+      const productos = Store.bucket().productos.filter((p) => p.showInPos !== false);
+      const values = await S.formModal({
+        title: 'Nuevo pedido a domicilio',
+        fields: [
+          { name: 'cliente', label: 'Cliente', type: 'text', required: true },
+          { name: 'telefono', label: 'Teléfono', type: 'tel', required: true, width: 'half' },
+          { name: 'direccion', label: 'Dirección de entrega', type: 'text', required: true },
+          ...productos.map((p) => ({
+            name: `p_${p.id}`,
+            label: `${p.nombre} · ${money(p.precio)}`,
+            type: 'number',
+            min: 0,
+            width: 'half',
+            value: 0,
+          })),
+          { name: 'notas', label: 'Notas', type: 'textarea', rows: 2 },
+        ],
+        submitLabel: 'Crear pedido',
+        onValidate: (data) =>
+          productos.length && productos.every((p) => !Number(data[`p_${p.id}`]))
+            ? { notas: 'Selecciona al menos un artículo' }
+            : null,
+      });
+      if (!values) return;
+
+      // El total se calcula de verdad: antes se guardaba siempre 0 €.
+      const items = productos
+        .map((p) => ({ nombre: p.nombre, precio: Number(p.precio), cantidad: Number(values[`p_${p.id}`]) || 0 }))
+        .filter((item) => item.cantidad > 0)
+        .map((item) => ({ ...item, subtotal: item.precio * item.cantidad }));
+
+      Store.bucket().deliveryOrders.push({
+        id: S.uid('dlv'),
+        cliente: values.cliente,
+        telefono: values.telefono,
+        direccion: values.direccion,
+        notas: values.notas,
+        items,
+        total: items.reduce((sum, item) => sum + item.subtotal, 0),
+        estado: 'pendiente',
+        fecha: S.today(),
+        hora: S.nowTime(),
+        createdAt: new Date().toISOString(),
+      });
+      commit('Pedido creado');
+    });
+
+    S.action('delivery:advance', ({ id }) => {
+      const order = findIn('deliveryOrders', id);
+      if (!order) return;
+      order.estado = order.estado === 'pendiente' ? 'en_reparto' : 'entregado';
+
+      if (order.estado === 'entregado') {
+        Store.bucket().ventas.push({
+          id: S.uid('vta'),
+          concepto: `Delivery · ${order.cliente}`,
+          importe: order.total,
+          metodo: 'efectivo',
+          fecha: S.today(),
+          hora: S.nowTime(),
+          createdBy: Store.user.id,
+        });
+      }
+      commit(order.estado === 'entregado' ? 'Pedido entregado y facturado' : 'Pedido en reparto');
+    });
+
+    S.action('delivery:delete', async ({ id }) => {
+      if (!(await confirmDelete('este pedido'))) return;
+      removeFrom('deliveryOrders', id);
+      commit('Pedido eliminado');
+    });
+  }
+
+  /* --- Chat y mensajes ------------------------------------------------------ */
+
+  let pendingAttachment = null;
+
+  S.action('chat:attach', async () => {
+    const input = S.el('input', { type: 'file', accept: 'image/*' });
+    input.addEventListener('change', async () => {
+      const file = input.files[0];
+      if (!file) return;
+      try {
+        pendingAttachment = await S.readFileAsDataURL(file, 1.5);
+        const label = $('#chat-attachment');
+        if (label) label.textContent = `📎 ${file.name}`;
+      } catch (error) {
+        S.toast(error.message, 'error');
+      }
+    });
+    input.click();
+  });
+
+  function sendSupportMessage(event) {
+    event.preventDefault();
+    const field = $('#chat-message');
+    const content = field.value.trim();
+    if (!content) return;
+
+    const bucket = Store.bucket();
+    bucket.chatMessages.push({
+      id: S.uid('msg'),
+      fromUserId: Store.user.id,
+      fromUserName: Store.user.name,
+      contenido: content,
+      fecha: S.today(),
+      hora: S.nowTime(),
+      image: pendingAttachment,
+      createdAt: new Date().toISOString(),
+    });
+    pendingAttachment = null;
+    Store.save();
+    refresh();
+
+    setTimeout(() => {
+      bucket.chatMessages.push({
+        id: S.uid('msg'),
+        fromUserId: 'synkra',
+        fromUserName: 'Soporte Synkra',
+        contenido: `Gracias, ${Store.user.name.split(' ')[0]}. Hemos recibido tu mensaje y te respondemos en menos de 24 h.`,
+        fecha: S.today(),
+        hora: S.nowTime(),
+        createdAt: new Date().toISOString(),
+      });
+      Store.save();
+      if (currentView === 'soporte') refresh();
+      S.toast('Nueva respuesta de Soporte Synkra', 'info');
+    }, 1200);
+  }
+
+  function sendStaffMessage(event) {
+    event.preventDefault();
+    const field = $('#mensaje-contenido');
+    const content = field.value.trim();
+    if (!content) return;
+
+    Store.bucket().mensajes.push({
+      id: S.uid('msg'),
+      fromUserId: Store.user.id,
+      toUserId: 'admin',
+      contenido: content,
+      fecha: S.today(),
+      hora: S.nowTime(),
+      leido: false,
+      createdAt: new Date().toISOString(),
+    });
+    commit('Mensaje enviado');
+  }
+
+  /* --- Panel Synkra --------------------------------------------------------- */
+
+  function registerSynkraActions() {
+    S.action('negocios:new', async () => {
+      const values = await S.formModal({
+        title: 'Crear negocio',
+        subtitle: 'Se generará automáticamente su código y su cuenta de administración',
+        fields: [
+          { name: 'name', label: 'Nombre del negocio', type: 'text', required: true },
+          {
+            name: 'type', label: 'Sector', type: 'select', required: true,
+            options: Object.entries(Store.BUSINESS_TYPES).map(([value, meta]) => ({ value, label: `${meta.icon} ${meta.label}` })),
+          },
+          { name: 'address', label: 'Dirección', type: 'text', required: true },
+          { name: 'phone', label: 'Teléfono', type: 'tel', required: true, width: 'half' },
+          { name: 'email', label: 'Email de contacto', type: 'email', required: true, width: 'half', hint: 'Será el usuario administrador' },
+        ],
+        values: { type: 'peluqueria' },
+        submitLabel: 'Crear negocio',
+        onValidate: (data) =>
+          Store.data.users.some((u) => S.normalize(u.email) === S.normalize(data.email))
+            ? { email: 'Ese email ya se usa en otro negocio' }
+            : null,
+      });
+      if (!values) return;
+
+      const modules = await pickModules(Store.BUSINESS_PRESETS[values.type] || []);
+      if (!modules) return;
+
+      const code = Store.nextBusinessCode(values.type);
+      const business = Store.normalizeBusiness({
+        id: code,
+        code,
+        ...values,
+        modules,
+        createdAt: new Date().toISOString(),
+      });
+
+      Store.data.businesses.push(business);
+      Store.ensureBusinessData(code);
+      Store.data.users.push({
+        id: S.uid('usr'),
+        businessId: code,
+        name: `Administración · ${values.name}`,
+        email: values.email,
+        role: 'admin',
+        position: 'Administrador',
+        phone: values.phone,
+        salary: 0,
+        status: 'activo',
+        mustSetPassword: true,
+        createdAt: new Date().toISOString(),
+      });
+
+      Store.logAction('business_create', `${values.name} (${code})`);
+      commit(`Negocio creado con código ${code}. El administrador creará su contraseña al entrar con ${values.email}.`);
+    });
+
+    S.action('negocios:modules', async ({ id }) => {
+      const business = Store.data.businesses.find((candidate) => candidate.id === id);
+      if (!business) return;
+      const modules = await pickModules(business.modules, business.name);
+      if (!modules) return;
+      business.modules = modules;
+      Store.logAction('business_modules', `${business.name}: ${modules.length} módulos`);
+      commit('Módulos actualizados');
+    });
+
+    S.action('negocios:impersonate', async ({ id }) => {
+      const business = Store.data.businesses.find((candidate) => candidate.id === id);
+      const admin = Store.data.users.find((u) => u.businessId === id && u.role === 'admin');
+      if (!business) return;
+      if (!admin) return S.toast('Este negocio no tiene cuenta de administración.', 'error');
+
+      const confirmed = await S.confirm({
+        title: `Entrar en ${business.name}`,
+        message: `Accederás como ${admin.name}. Cierra sesión para volver al panel de Synkra.`,
+        confirmLabel: 'Entrar',
+      });
+      if (!confirmed) return;
+
+      Store.user = admin;
+      Store.business = business;
+      Store.ensureBusinessData(business.id);
+      Store.saveSession();
+      Store.logAction('impersonate', `Acceso administrativo a ${business.name}`);
+      Store.save();
+      enterApp();
+    });
+
+    S.action('negocios:delete', async ({ id }) => {
+      const business = Store.data.businesses.find((candidate) => candidate.id === id);
+      if (!business) return;
+      const confirmed = await S.confirm({
+        title: `Eliminar ${business.name}`,
+        message: 'Se borrarán sus usuarios, ventas, citas y todo su historial. No se puede deshacer.',
+        confirmLabel: 'Eliminar definitivamente',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+
+      Store.data.businesses = Store.data.businesses.filter((candidate) => candidate.id !== id);
+      Store.data.users = Store.data.users.filter((user) => user.businessId !== id);
+      delete Store.data.businessData[id];
+      Store.logAction('business_delete', business.name);
+      commit('Negocio eliminado');
+    });
+
+    S.action('synkra:new-user', async () => {
+      const values = await S.formModal({
+        title: 'Nuevo administrador Synkra',
+        fields: [
+          { name: 'name', label: 'Nombre completo', type: 'text', required: true },
+          { name: 'email', label: 'Email', type: 'email', required: true },
+          { name: 'password', label: 'Contraseña', type: 'password', required: true, minlength: 8, hint: 'Mínimo 8 caracteres con letras y números' },
+        ],
+        submitLabel: 'Crear administrador',
+        onValidate: (data) => {
+          if (Store.data.synkraUsers.some((u) => S.normalize(u.email) === S.normalize(data.email))) {
+            return { email: 'Ese email ya está registrado' };
+          }
+          if (!/[a-zA-Z]/.test(data.password) || !/[0-9]/.test(data.password)) {
+            return { password: 'Combina letras y números' };
+          }
+          return null;
+        },
+      });
+      if (!values) return;
+
+      const { salt, hash } = await Store.hashPassword(values.password);
+      Store.data.synkraUsers.push({
+        id: S.uid('usr'),
+        name: values.name,
+        email: values.email,
+        salt,
+        passwordHash: hash,
+        role: 'synkra_admin',
+        createdAt: new Date().toISOString(),
+      });
+      Store.logAction('synkra_user_create', values.email);
+      commit('Administrador creado');
+    });
+
+    S.action('synkra:delete-user', async ({ id }) => {
+      if (id === Store.user.id) return S.toast('No puedes eliminar tu propia cuenta.', 'error');
+      if (Store.data.synkraUsers.length <= 1) return S.toast('Debe quedar al menos un administrador.', 'error');
+      if (!(await confirmDelete('este administrador'))) return;
+
+      Store.data.synkraUsers = Store.data.synkraUsers.filter((user) => user.id !== id);
+      commit('Administrador eliminado');
+    });
+
+    S.action('synkra:export-log', () => {
+      S.downloadFile(JSON.stringify(Store.data.auditLog, null, 2), `synkraos_actividad_${S.today()}.json`);
+      S.toast('Registro de actividad descargado', 'success');
+    });
+  }
+
+  /** Selector de módulos reutilizable. Devuelve un array o `null` si se cancela. */
+  function pickModules(selected, businessName) {
+    return S.Modal.open({
+      title: 'Módulos activos',
+      subtitle: businessName ? `Configuración de ${businessName}` : 'Elige qué verá este negocio',
+      build: (api) => {
+        const body = S.el('div', { class: 'modal__body' });
+        const grid = S.el('div', { class: 'module-grid' });
+        const chosen = new Set(selected);
+
+        for (const [key, meta] of Object.entries(Store.MODULE_CATALOG)) {
+          const input = S.el('input', { type: 'checkbox', value: key });
+          input.checked = chosen.has(key);
+          input.addEventListener('change', () => (input.checked ? chosen.add(key) : chosen.delete(key)));
+          grid.append(
+            S.el('label', { class: 'module-option' }, [
+              input,
+              S.el('span', { class: 'module-option__icon', text: meta.icon }),
+              S.el('span', { class: 'module-option__name', text: meta.name }),
+            ])
+          );
+        }
+
+        body.append(
+          grid,
+          S.el('div', { class: 'modal__actions' }, [
+            S.el('button', { class: 'btn btn--ghost', type: 'button', text: 'Cancelar', on: { click: () => api.close(null) } }),
+            S.el('button', {
+              class: 'btn btn--primary', type: 'button', text: 'Guardar módulos',
+              on: {
+                click: () => {
+                  if (!chosen.size) return S.toast('Selecciona al menos un módulo.', 'warning');
+                  api.close([...chosen]);
+                },
+              },
+            }),
+          ])
+        );
+        return body;
+      },
+    });
+  }
+
+  /* --- Ajustes -------------------------------------------------------------- */
+
+  function registerConfigActions() {
+    S.action('config:theme', ({ value }) => {
+      Store.setPref('theme', value);
+      applyTheme(value);
+      refresh();
+    });
+
+    S.action('config:business', async () => {
+      const business = Store.business;
+      const values = await S.formModal({
+        title: 'Datos del negocio',
+        fields: [
+          { name: 'name', label: 'Nombre', type: 'text', required: true },
+          { name: 'address', label: 'Dirección', type: 'text' },
+          { name: 'phone', label: 'Teléfono', type: 'tel', width: 'half' },
+          { name: 'email', label: 'Email de contacto', type: 'email', width: 'half' },
+        ],
+        values: business,
+        submitLabel: 'Guardar',
+      });
+      if (!values) return;
+
+      Object.assign(business, values);
+      const stored = Store.data.businesses.find((candidate) => candidate.id === business.id);
+      if (stored) Object.assign(stored, values);
+      $('#brand-name').textContent = business.name;
+      commit('Datos actualizados');
+    });
+
+    S.action('config:hours', async () => {
+      const business = Store.business;
+      const days = [
+        ['mon', 'Lunes'], ['tue', 'Martes'], ['wed', 'Miércoles'], ['thu', 'Jueves'],
+        ['fri', 'Viernes'], ['sat', 'Sábado'], ['sun', 'Domingo'],
+      ];
+
+      const values = await S.formModal({
+        title: 'Horario de apertura',
+        subtitle: 'Deja ambos campos vacíos para marcar el día como cerrado',
+        fields: days.flatMap(([key, label]) => [
+          { name: `${key}_open`, label: `${label} · apertura`, type: 'time', width: 'half' },
+          { name: `${key}_close`, label: `${label} · cierre`, type: 'time', width: 'half' },
+        ]),
+        values: days.reduce((acc, [key]) => {
+          acc[`${key}_open`] = business.config.hours[key]?.open || '';
+          acc[`${key}_close`] = business.config.hours[key]?.close || '';
+          return acc;
+        }, {}),
+        submitLabel: 'Guardar horario',
+      });
+      if (!values) return;
+
+      // El esquema anterior comprobaba `hours.the` en lugar de `hours.thu`,
+      // así que el jueves nunca se cargaba en pantalla.
+      business.config.hours = days.reduce((acc, [key]) => {
+        acc[key] = { open: values[`${key}_open`] || '', close: values[`${key}_close`] || '' };
+        return acc;
+      }, {});
+      const stored = Store.data.businesses.find((candidate) => candidate.id === business.id);
+      if (stored) stored.config.hours = business.config.hours;
+      commit('Horario guardado');
+    });
+
+    S.action('config:notif', ({ key }, input) => {
+      Store.business.config.notifications[key] = input.checked;
+      const stored = Store.data.businesses.find((candidate) => candidate.id === Store.business.id);
+      if (stored) stored.config.notifications = Store.business.config.notifications;
+      Store.save();
+      S.toast('Preferencia guardada', 'success', 1600);
+    });
+
+    S.action('config:export', () => {
+      S.downloadFile(JSON.stringify(Store.data, null, 2), `synkraos_backup_${S.today()}.json`);
+      S.toast('Copia de seguridad descargada', 'success');
+    });
+
+    S.action('config:import', () => {
+      const input = S.el('input', { type: 'file', accept: '.json,application/json' });
+      input.addEventListener('change', async () => {
+        const file = input.files[0];
+        if (!file) return;
+        try {
+          const parsed = JSON.parse(await S.readFileAsText(file));
+          if (!parsed || typeof parsed !== 'object' || (!parsed.businesses && !parsed.synkraUsers)) {
+            throw new Error('El archivo no parece una copia de SynkraOS');
+          }
+          const confirmed = await S.confirm({
+            title: 'Restaurar copia',
+            message: 'Se reemplazarán todos los datos actuales de este dispositivo.',
+            confirmLabel: 'Restaurar',
+            tone: 'danger',
+          });
+          if (!confirmed) return;
+
+          Store.data = parsed; // el setter normaliza y migra el esquema
+          Store.logAction('backup_restore', file.name);
+          Store.save();
+          S.toast('Copia restaurada. Vuelve a iniciar sesión.', 'success');
+          setTimeout(() => {
+            Store.clearSession();
+            window.location.reload();
+          }, 1200);
+        } catch (error) {
+          S.toast(`No se pudo restaurar: ${error.message}`, 'error', 6000);
+        }
+      });
+      input.click();
+    });
+
+    S.action('config:reset', async () => {
+      const first = await S.confirm({
+        title: 'Borrar todos los datos',
+        message: 'Se eliminarán negocios, usuarios, ventas y fichajes de este dispositivo.',
+        confirmLabel: 'Continuar',
+        tone: 'danger',
+      });
+      if (!first) return;
+
+      const second = await S.confirm({
+        title: '¿Seguro del todo?',
+        message: 'Esta acción es irreversible. Te recomendamos exportar antes una copia de seguridad.',
+        confirmLabel: 'Sí, borrar todo',
+        tone: 'danger',
+      });
+      if (!second) return;
+
+      // Solo se borran las claves de SynkraOS, no todo el localStorage del dominio.
+      for (const key of ['synkraos_data', 'synkraos_session', 'synkraos_prefs']) {
+        localStorage.removeItem(key);
+      }
+      window.location.reload();
+    });
+  }
+})();

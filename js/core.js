@@ -1,0 +1,599 @@
+/* ==========================================================================
+   SynkraOS · core.js
+   Utilidades base: DOM, formato, toasts, modales, formularios y confirmaciones.
+   Se carga antes que el resto y expone todo bajo el namespace global `S`.
+   ========================================================================== */
+
+const S = (() => {
+  'use strict';
+
+  /* ---------------------------------------------------------------- DOM -- */
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  /**
+   * Crea un elemento. `attrs.class`, `attrs.dataset` y `attrs.on` reciben
+   * tratamiento especial; el resto se asigna como atributo.
+   */
+  function el(tag, attrs = {}, children = []) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs)) {
+      if (value === null || value === undefined || value === false) continue;
+      if (key === 'class') node.className = value;
+      else if (key === 'text') node.textContent = value;
+      else if (key === 'html') node.innerHTML = value;
+      else if (key === 'dataset') Object.assign(node.dataset, value);
+      else if (key === 'on') for (const [ev, fn] of Object.entries(value)) node.addEventListener(ev, fn);
+      else if (key in node && typeof node[key] === 'boolean') node[key] = Boolean(value);
+      else node.setAttribute(key, value);
+    }
+    for (const child of [].concat(children)) {
+      if (child === null || child === undefined || child === false) continue;
+      node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+    }
+    return node;
+  }
+
+  /** Escapa texto para interpolarlo con seguridad dentro de HTML. */
+  function esc(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  /** Sustituye el contenido de un contenedor por HTML ya escapado. */
+  function render(target, html) {
+    const node = typeof target === 'string' ? $(target) : target;
+    if (node) node.innerHTML = html;
+    return node;
+  }
+
+  /* ------------------------------------------------------------ FORMATO -- */
+
+  const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
+
+  /** Identificador único y estable, siempre string. */
+  function uid(prefix = 'id') {
+    const bytes = new Uint8Array(8);
+    (window.crypto || window.msCrypto).getRandomValues(bytes);
+    let out = '';
+    for (const byte of bytes) out += ID_ALPHABET[byte % ID_ALPHABET.length];
+    return `${prefix}_${Date.now().toString(36)}${out}`;
+  }
+
+  const money = (amount) =>
+    new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(Number(amount) || 0);
+
+  const number = (value, digits = 0) =>
+    new Intl.NumberFormat('es-ES', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+      .format(Number(value) || 0);
+
+  /** Fecha de hoy en formato ISO corto (YYYY-MM-DD), en hora local. */
+  function today() {
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    return now.toISOString().slice(0, 10);
+  }
+
+  /** Hora actual en formato HH:MM (24h). */
+  function nowTime() {
+    return new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+
+  /** Convierte "YYYY-MM-DD" en Date local sin desplazamiento de zona horaria. */
+  function parseDate(iso) {
+    if (!iso) return null;
+    const [y, m, d] = String(iso).split('-').map(Number);
+    if (!y || !m || !d) return null;
+    return new Date(y, m - 1, d);
+  }
+
+  function formatDate(iso, opts = { day: 'numeric', month: 'short' }) {
+    const date = parseDate(iso);
+    return date ? date.toLocaleDateString('es-ES', opts) : '—';
+  }
+
+  function formatDateLong(iso) {
+    return formatDate(iso, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  }
+
+  /** Diferencia en minutos entre dos horas "HH:MM". Soporta cruce de medianoche. */
+  function minutesBetween(from, to) {
+    const toMinutes = (hhmm) => {
+      const [h, m] = String(hhmm || '').split(':').map(Number);
+      return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
+    };
+    const start = toMinutes(from);
+    const end = toMinutes(to);
+    if (start === null || end === null) return 0;
+    return end >= start ? end - start : end + 24 * 60 - start;
+  }
+
+  /** Formatea una cantidad de minutos como "7h 30m". */
+  function formatDuration(totalMinutes) {
+    const mins = Math.max(0, Math.round(totalMinutes));
+    const hours = Math.floor(mins / 60);
+    return hours ? `${hours}h ${mins % 60}m` : `${mins}m`;
+  }
+
+  /** Capitaliza la primera letra. */
+  const capitalize = (text) => (text ? String(text).charAt(0).toUpperCase() + String(text).slice(1) : '');
+
+  /** Elimina acentos y pasa a minúsculas, para búsquedas tolerantes. */
+  const normalize = (text) =>
+    String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  function debounce(fn, wait = 200) {
+    let timer;
+    return (...args) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fn(...args), wait);
+    };
+  }
+
+  /* ------------------------------------------------------------- TOASTS -- */
+
+  const TOAST_ICONS = { success: '✅', error: '⛔', warning: '⚠️', info: '💡' };
+
+  function toast(message, type = 'info', duration = 3200) {
+    const stack = $('#toast-stack') || document.body.appendChild(el('div', { id: 'toast-stack', class: 'toast-stack' }));
+    const node = el('div', { class: `toast toast--${type}`, role: 'status' }, [
+      el('span', { class: 'toast__icon', text: TOAST_ICONS[type] || TOAST_ICONS.info }),
+      el('span', { class: 'toast__message', text: message }),
+      el('button', {
+        class: 'toast__close',
+        type: 'button',
+        'aria-label': 'Cerrar aviso',
+        text: '✕',
+        on: { click: () => dismiss() },
+      }),
+    ]);
+
+    let timer;
+    function dismiss() {
+      clearTimeout(timer);
+      node.classList.add('is-leaving');
+      node.addEventListener('animationend', () => node.remove(), { once: true });
+      setTimeout(() => node.remove(), 400);
+    }
+
+    stack.append(node);
+    requestAnimationFrame(() => node.classList.add('is-visible'));
+    timer = setTimeout(dismiss, duration);
+    return dismiss;
+  }
+
+  /* ------------------------------------------------------------- MODALES -- */
+
+  const Modal = (() => {
+    let host = null;
+    let closer = null;
+    let lastFocused = null;
+
+    function ensureHost() {
+      if (!host) {
+        host = $('#modal-host') || document.body.appendChild(el('div', { id: 'modal-host' }));
+      }
+      return host;
+    }
+
+    function close(result) {
+      if (!closer) return;
+      const finish = closer;
+      closer = null;
+      finish(result);
+    }
+
+    function onKeydown(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        close(null);
+      }
+    }
+
+    /** Atrapa el foco dentro del diálogo mientras esté abierto. */
+    function trapFocus(dialog, event) {
+      if (event.key !== 'Tab') return;
+      const focusables = $$(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        dialog
+      ).filter((node) => node.offsetParent !== null);
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    /**
+     * Abre un diálogo genérico. `build(api)` debe devolver el nodo del cuerpo.
+     * Resuelve con el valor pasado a `api.close(valor)` o `null` si se cancela.
+     */
+    function open({ title, subtitle, size = 'md', build, dismissible = true }) {
+      close(null);
+      lastFocused = document.activeElement;
+
+      return new Promise((resolve) => {
+        const root = ensureHost();
+        const overlay = el('div', { class: 'modal-overlay' });
+        const dialog = el('div', {
+          class: `modal modal--${size}`,
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-label': title || 'Diálogo',
+        });
+
+        const api = { close: (value) => close(value) };
+
+        const header = el('header', { class: 'modal__header' }, [
+          el('div', { class: 'modal__titles' }, [
+            el('h3', { class: 'modal__title', text: title || '' }),
+            subtitle ? el('p', { class: 'modal__subtitle', text: subtitle }) : null,
+          ]),
+          dismissible
+            ? el('button', {
+                class: 'modal__close',
+                type: 'button',
+                'aria-label': 'Cerrar',
+                text: '✕',
+                on: { click: () => close(null) },
+              })
+            : null,
+        ]);
+
+        dialog.append(header, build(api));
+        overlay.append(dialog);
+        root.append(overlay);
+        document.body.classList.add('has-modal');
+
+        const keyHandler = (event) => {
+          if (dismissible) onKeydown(event);
+          trapFocus(dialog, event);
+        };
+        document.addEventListener('keydown', keyHandler);
+        if (dismissible) {
+          overlay.addEventListener('click', (event) => {
+            if (event.target === overlay) close(null);
+          });
+        }
+
+        requestAnimationFrame(() => {
+          overlay.classList.add('is-open');
+          const target = $('[autofocus]', dialog) || $('input, select, textarea, button', dialog);
+          if (target) target.focus();
+        });
+
+        closer = (value) => {
+          document.removeEventListener('keydown', keyHandler);
+          overlay.classList.remove('is-open');
+          document.body.classList.remove('has-modal');
+          setTimeout(() => overlay.remove(), 200);
+          if (lastFocused && lastFocused.focus) lastFocused.focus();
+          resolve(value);
+        };
+      });
+    }
+
+    return { open, close };
+  })();
+
+  /** Diálogo de confirmación. Devuelve `true` si el usuario acepta. */
+  function confirmDialog({
+    title = '¿Confirmar acción?',
+    message = '',
+    confirmLabel = 'Confirmar',
+    cancelLabel = 'Cancelar',
+    tone = 'default',
+  }) {
+    return Modal.open({
+      title,
+      size: 'sm',
+      build: (api) =>
+        el('div', { class: 'modal__body modal__body--confirm' }, [
+          message ? el('p', { class: 'modal__message', text: message }) : null,
+          el('div', { class: 'modal__actions' }, [
+            el('button', {
+              class: 'btn btn--ghost',
+              type: 'button',
+              text: cancelLabel,
+              on: { click: () => api.close(false) },
+            }),
+            el('button', {
+              class: `btn ${tone === 'danger' ? 'btn--danger' : 'btn--primary'}`,
+              type: 'button',
+              text: confirmLabel,
+              autofocus: true,
+              on: { click: () => api.close(true) },
+            }),
+          ]),
+        ]),
+    }).then((value) => value === true);
+  }
+
+  /* --------------------------------------------------------- FORMULARIOS -- */
+
+  /**
+   * Construye el control de un campo a partir de su descriptor.
+   * Tipos: text, email, tel, password, number, date, time, textarea,
+   *        select, checkbox, file, static.
+   */
+  function buildControl(field, value) {
+    const common = {
+      id: `f_${field.name}`,
+      name: field.name,
+      class: 'field__control',
+      required: field.required,
+      placeholder: field.placeholder,
+      autocomplete: field.autocomplete || 'off',
+    };
+
+    if (field.type === 'textarea') {
+      const node = el('textarea', { ...common, rows: field.rows || 3 });
+      node.value = value ?? '';
+      return node;
+    }
+
+    if (field.type === 'select') {
+      const node = el('select', common);
+      for (const option of field.options || []) {
+        const { value: optValue, label } = typeof option === 'string' ? { value: option, label: option } : option;
+        node.append(el('option', { value: optValue, text: label }));
+      }
+      node.value = value ?? (field.options?.[0]?.value ?? field.options?.[0] ?? '');
+      return node;
+    }
+
+    if (field.type === 'checkbox') {
+      const node = el('input', { ...common, type: 'checkbox', class: 'field__checkbox' });
+      node.checked = Boolean(value ?? field.value);
+      return node;
+    }
+
+    const node = el('input', {
+      ...common,
+      type: field.type || 'text',
+      min: field.min,
+      max: field.max,
+      step: field.step,
+      accept: field.accept,
+      minlength: field.minlength,
+      inputmode: field.inputmode,
+    });
+    node.value = value ?? '';
+    return node;
+  }
+
+  function readControl(control, field) {
+    if (field.type === 'checkbox') return control.checked;
+    if (field.type === 'number') {
+      if (control.value === '') return null;
+      const parsed = Number(control.value);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+    if (field.type === 'file') return control.files?.[0] || null;
+    return typeof control.value === 'string' ? control.value.trim() : control.value;
+  }
+
+  /**
+   * Modal con formulario declarativo.
+   *
+   * fields: [{ name, label, type, required, placeholder, hint, options,
+   *            min, max, step, width: 'full'|'half', validate(value, all) }]
+   *
+   * Resuelve con un objeto de valores, o `null` si se cancela.
+   */
+  function formModal({ title, subtitle, fields, values = {}, submitLabel = 'Guardar', size = 'md', onValidate }) {
+    return Modal.open({
+      title,
+      subtitle,
+      size,
+      build: (api) => {
+        const form = el('form', { class: 'modal__body form', novalidate: 'novalidate' });
+        const controls = new Map();
+
+        for (const field of fields) {
+          if (field.type === 'static') {
+            form.append(el('p', { class: 'field__static', text: field.label }));
+            continue;
+          }
+
+          const control = buildControl(field, values[field.name]);
+          controls.set(field.name, control);
+
+          const errorNode = el('p', { class: 'field__error', id: `e_${field.name}` });
+          const label = el('label', { class: 'field__label', for: `f_${field.name}` }, [
+            field.label,
+            field.required ? el('span', { class: 'field__required', text: '*', 'aria-hidden': 'true' }) : null,
+          ]);
+
+          const wrapper = el('div', { class: `field field--${field.width || 'full'}` });
+          if (field.type === 'checkbox') {
+            wrapper.classList.add('field--inline');
+            wrapper.append(el('label', { class: 'field__toggle', for: `f_${field.name}` }, [control, el('span', { text: field.label })]));
+          } else {
+            wrapper.append(label, control);
+          }
+          if (field.hint) wrapper.append(el('p', { class: 'field__hint', text: field.hint }));
+          wrapper.append(errorNode);
+          form.append(wrapper);
+        }
+
+        const actions = el('div', { class: 'modal__actions' }, [
+          el('button', {
+            class: 'btn btn--ghost',
+            type: 'button',
+            text: 'Cancelar',
+            on: { click: () => api.close(null) },
+          }),
+          el('button', { class: 'btn btn--primary', type: 'submit', text: submitLabel }),
+        ]);
+        form.append(actions);
+
+        function collect() {
+          const result = {};
+          for (const field of fields) {
+            if (field.type === 'static') continue;
+            result[field.name] = readControl(controls.get(field.name), field);
+          }
+          return result;
+        }
+
+        function showErrors(errors) {
+          for (const field of fields) {
+            if (field.type === 'static') continue;
+            const wrapper = controls.get(field.name).closest('.field');
+            const errorNode = $(`#e_${field.name}`, form);
+            const message = errors[field.name];
+            wrapper.classList.toggle('has-error', Boolean(message));
+            errorNode.textContent = message || '';
+          }
+          const firstInvalid = fields.find((f) => errors[f.name]);
+          if (firstInvalid) controls.get(firstInvalid.name).focus();
+        }
+
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const data = collect();
+          const errors = {};
+
+          for (const field of fields) {
+            if (field.type === 'static') continue;
+            const value = data[field.name];
+            const isEmpty = value === '' || value === null || value === undefined;
+
+            if (field.required && field.type !== 'checkbox' && isEmpty) {
+              errors[field.name] = 'Este campo es obligatorio';
+              continue;
+            }
+            if (isEmpty) continue;
+            if (field.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) {
+              errors[field.name] = 'Introduce un email válido';
+              continue;
+            }
+            if (field.type === 'number') {
+              if (field.min !== undefined && value < field.min) errors[field.name] = `Mínimo ${field.min}`;
+              if (field.max !== undefined && value > field.max) errors[field.name] = `Máximo ${field.max}`;
+              if (errors[field.name]) continue;
+            }
+            if (field.minlength && String(value).length < field.minlength) {
+              errors[field.name] = `Mínimo ${field.minlength} caracteres`;
+              continue;
+            }
+            if (typeof field.validate === 'function') {
+              const message = field.validate(value, data);
+              if (message) errors[field.name] = message;
+            }
+          }
+
+          if (!Object.keys(errors).length && typeof onValidate === 'function') {
+            Object.assign(errors, (await onValidate(data)) || {});
+          }
+
+          if (Object.keys(errors).length) {
+            showErrors(errors);
+            return;
+          }
+          showErrors({});
+          api.close(data);
+        });
+
+        return form;
+      },
+    });
+  }
+
+  /* --------------------------------------------------------- DELEGACIÓN -- */
+
+  const actions = new Map();
+
+  /** Registra un manejador para `data-action="nombre"`. */
+  function action(name, handler) {
+    actions.set(name, handler);
+  }
+
+  /**
+   * Un único listener global resuelve todos los clics con `data-action`.
+   * Evita `onclick` inline: los IDs viajan en `data-id`, nunca interpolados
+   * dentro de una cadena de código.
+   */
+  function bindDelegation() {
+    document.addEventListener('click', (event) => {
+      const trigger = event.target.closest('[data-action]');
+      if (!trigger || trigger.disabled) return;
+      const handler = actions.get(trigger.dataset.action);
+      if (!handler) return;
+      event.preventDefault();
+      handler(trigger.dataset, trigger, event);
+    });
+
+    document.addEventListener('change', (event) => {
+      const trigger = event.target.closest('[data-change]');
+      if (!trigger) return;
+      const handler = actions.get(trigger.dataset.change);
+      if (handler) handler(trigger.dataset, trigger, event);
+    });
+
+    document.addEventListener(
+      'input',
+      debounce((event) => {
+        const trigger = event.target.closest('[data-input]');
+        if (!trigger) return;
+        const handler = actions.get(trigger.dataset.input);
+        if (handler) handler(trigger.dataset, trigger, event);
+      }, 180)
+    );
+  }
+
+  /* ------------------------------------------------------------ ARCHIVOS -- */
+
+  function downloadFile(content, filename, type = 'application/json') {
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const link = el('a', { href: url, download: filename });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /** Lee un fichero como Data URL, con límite de tamaño en MB. */
+  function readFileAsDataURL(file, maxMB = 2) {
+    return new Promise((resolve, reject) => {
+      if (!file) return reject(new Error('No hay archivo'));
+      if (file.size > maxMB * 1024 * 1024) return reject(new Error(`El archivo supera ${maxMB} MB`));
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('No se pudo leer el archivo'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function readFileAsText(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('No se pudo leer el archivo'));
+      reader.readAsText(file);
+    });
+  }
+
+  /* ------------------------------------------------------------- PÚBLICO -- */
+
+  return {
+    $, $$, el, esc, render,
+    uid, money, number, today, nowTime, parseDate, formatDate, formatDateLong,
+    minutesBetween, formatDuration, capitalize, normalize, debounce,
+    toast, Modal, confirm: confirmDialog, formModal,
+    action, bindDelegation,
+    downloadFile, readFileAsDataURL, readFileAsText,
+  };
+})();

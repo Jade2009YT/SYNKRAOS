@@ -1,0 +1,86 @@
+/* ==========================================================================
+   SynkraOS · sw.js
+   Service worker: precarga el shell de la app para que funcione sin conexión.
+
+   Estrategia:
+   - Navegaciones → red primero, con index.html cacheado como respaldo.
+     Así una tablet sin cobertura sigue abriendo la app.
+   - Recursos estáticos → caché primero y actualización en segundo plano.
+   ========================================================================== */
+
+const VERSION = 'synkraos-v2.0.0';
+const SHELL = [
+  './',
+  './index.html',
+  './manifest.json',
+  './css/style.css',
+  './js/core.js',
+  './js/store.js',
+  './js/auth.js',
+  './js/views.js',
+  './js/app.js',
+  './assets/icon.svg',
+  './assets/icon-192.png',
+  './assets/icon-512.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(VERSION)
+      // addAll falla entero si un recurso da error; los añadimos uno a uno
+      // para que un 404 aislado no impida instalar el service worker.
+      .then((cache) => Promise.allSettled(SHELL.map((url) => cache.add(url))))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((key) => key !== VERSION).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          const copy = response.clone();
+          caches.open(VERSION).then((cache) => cache.put('./index.html', copy));
+          return response;
+        })
+        .catch(() => caches.match('./index.html').then((cached) => cached || Response.error()))
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      const network = fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(VERSION).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => cached);
+      return cached || network;
+    })
+  );
+});
+
+// Permite que la app fuerce la activación de una versión nueva sin recargar dos veces.
+self.addEventListener('message', (event) => {
+  if (event.data === 'skip-waiting') self.skipWaiting();
+});
