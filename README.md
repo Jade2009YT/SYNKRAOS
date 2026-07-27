@@ -91,6 +91,17 @@ python3 -m http.server 8000
 Hace falta servirlo por HTTP (no `file://`) para que funcionen el service worker
 y el cifrado de contraseñas, que requieren un contexto seguro.
 
+### Archivo único, para enseñarla
+
+```bash
+node build.mjs        # → dist/synkraos.html
+```
+
+Empaqueta estilos, tipografías y código en **un solo HTML** que se abre con
+doble clic, sin servidor y sin conexión. Útil para una demostración en un
+portátil o para llevarla en un USB. Genera además `dist/embed.html`, sin las
+etiquetas envolventes, para publicadores que aportan su propio esqueleto.
+
 ### En la tablet
 
 1. Publica la carpeta en cualquier hosting con HTTPS (Netlify, Vercel, GitHub Pages…).

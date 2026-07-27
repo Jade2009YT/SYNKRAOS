@@ -203,6 +203,29 @@
     if (choice) navigate(choice);
   }
 
+  /* ------------------------------------------------------- MODO PANTALLA -- */
+
+  let kitchenTimer = null;
+  let wakeLock = null;
+
+  /**
+   * Repinta la pantalla de cocina cada 15 s. No hay sincronización todavía,
+   * pero sí actualiza los minutos de espera de cada comanda, que es lo que
+   * el cocinero mira.
+   */
+  function startKitchenRefresh() {
+    stopKitchenRefresh();
+    kitchenTimer = setInterval(() => {
+      if (currentView === 'cocinaTv') refresh();
+      else stopKitchenRefresh();
+    }, 15000);
+  }
+
+  function stopKitchenRefresh() {
+    clearInterval(kitchenTimer);
+    kitchenTimer = null;
+  }
+
   /* -------------------------------------------------------------- RELOJ --- */
 
   function startClock() {
@@ -1293,6 +1316,28 @@
 
     S.action('cocina:advance', ({ id, next }) => advanceOrder(id, next));
 
+    /**
+     * El modo pantalla oculta la navegación y se refresca solo. Pensado para
+     * una tele colgada en cocina, que no es táctil.
+     */
+    S.action('cocina:screen', () => {
+      document.body.classList.add('tv-mode');
+      navigate('cocinaTv');
+      startKitchenRefresh();
+      // Mantener la pantalla encendida mientras dure el servicio.
+      if (navigator.wakeLock) {
+        navigator.wakeLock.request('screen').then((lock) => { wakeLock = lock; }).catch(() => {});
+      }
+      S.toast('Modo pantalla activo. Las comandas se marcan desde la tablet.', 'info', 5000);
+    });
+
+    S.action('cocina:screen-exit', () => {
+      document.body.classList.remove('tv-mode');
+      stopKitchenRefresh();
+      if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+      navigate('cocina');
+    });
+
     S.action('cocina:new', async () => {
       const bucket = Store.bucket();
       const productos = bucket.productos.filter((p) => p.showInPos !== false);
@@ -2237,6 +2282,20 @@
       Store.data.businesses = Store.data.businesses.filter((candidate) => candidate.id !== id);
       Store.data.users = Store.data.users.filter((user) => user.businessId !== id);
       delete Store.data.businessData[id];
+
+      // Las licencias de un negocio que ya no existe no sirven para nada y
+      // ensuciarían el centro de alertas para siempre.
+      Store.data.licencias = Store.data.licencias.filter((licencia) => licencia.businessId !== id);
+
+      // Las facturas y los contratos SÍ se conservan: son historial contable
+      // y no deben desaparecer porque se dé de baja a un cliente.
+      for (const contrato of Store.synkra.contratos) {
+        if (contrato.businessId === id && contrato.estado === 'activo') {
+          contrato.estado = 'terminado';
+          contrato.fin = S.today();
+        }
+      }
+
       Store.logAction('business_delete', business.name);
       commit('Negocio eliminado');
     });

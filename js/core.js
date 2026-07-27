@@ -558,21 +558,6 @@ const S = (() => {
 
   /* ----------------------------------------------------- FIRMA MANUSCRITA */
 
-  /** Dibuja los trazos de una firma sobre un lienzo. */
-  function paintSignature(ctx, strokes, scale = 1) {
-    ctx.lineWidth = 3.2 * scale;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#111';
-    for (const stroke of strokes) {
-      if (stroke.length < 2) continue;
-      ctx.beginPath();
-      ctx.moveTo(stroke[0][0] * scale, stroke[0][1] * scale);
-      for (let i = 1; i < stroke.length; i += 1) ctx.lineTo(stroke[i][0] * scale, stroke[i][1] * scale);
-      ctx.stroke();
-    }
-  }
-
   /**
    * Convierte una firma guardada en un SVG listo para mostrar.
    * Devuelve cadena vacía si la firma no es válida.
@@ -801,7 +786,7 @@ const S = (() => {
     $, $$, el, esc, render,
     uid, money, number, today, nowTime, parseDate, formatDate, formatDateLong,
     minutesBetween, formatDuration, capitalize, normalize, debounce,
-    toast, beep, Modal, confirm: confirmDialog, formModal, signatureModal, signatureSvg, paintSignature,
+    toast, beep, Modal, confirm: confirmDialog, formModal, signatureModal, signatureSvg,
     action, bindDelegation,
     downloadFile, safeFilename, readFileAsDataURL, readFileAsText,
   };

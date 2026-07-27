@@ -8,7 +8,7 @@
    - Recursos estáticos → caché primero y actualización en segundo plano.
    ========================================================================== */
 
-const VERSION = 'synkraos-v2.3.0';
+const VERSION = 'synkraos-v2.4.0';
 const SHELL = [
   './',
   './index.html',

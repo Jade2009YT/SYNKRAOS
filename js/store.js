@@ -386,7 +386,13 @@ const Store = (() => {
 
   /* ------------------------------------------------- BASE DE SINCRONIZACIÓN */
 
-  const OUTBOX_LIMIT = 5000;
+  /**
+   * Con 5.000 entradas el registro de cambios se comía unos 750 KB de los
+   * 5 MB de localStorage: un 15 % del espacio del negocio gastado en un log.
+   * Se limita a 2.000 y, cuando se llena, se descartan primero los cambios
+   * que el servidor ya confirmó.
+   */
+  const OUTBOX_LIMIT = 2000;
 
   /**
    * Anota un cambio para poder subirlo después al servidor.
@@ -405,7 +411,12 @@ const Store = (() => {
       at: new Date().toISOString(),
       by: currentUser ? currentUser.id : null,
     });
-    if (data.outbox.length > OUTBOX_LIMIT) data.outbox.splice(0, data.outbox.length - OUTBOX_LIMIT);
+    if (data.outbox.length > OUTBOX_LIMIT) {
+      // Primero se tiran los cambios ya confirmados por el servidor; solo si
+      // aun así no cabe, se descartan los más antiguos sin sincronizar.
+      const pendientes = data.outbox.filter((entry) => !entry.syncedAt);
+      data.outbox = pendientes.length > OUTBOX_LIMIT ? pendientes.slice(-OUTBOX_LIMIT) : pendientes;
+    }
   }
 
   /**

@@ -1440,6 +1440,117 @@ select.field__control {
 .theme-option:hover { color: var(--text); border-color: var(--border-strong); }
 .theme-option.is-active { color: var(--text); border-color: var(--accent); background: var(--accent-soft); }
 
+/* --------------------------------------------- MODO PANTALLA (COCINA) --- */
+
+/* En una tele solo se mira: fuera menús, barras y márgenes. */
+body.tv-mode .topbar,
+body.tv-mode .sidebar,
+body.tv-mode .bottombar,
+body.tv-mode .fab { display: none !important; }
+
+body.tv-mode .app { grid-template-columns: 1fr; grid-template-rows: 1fr; grid-template-areas: 'view'; }
+body.tv-mode .view { padding: 0; gap: 0; }
+
+.tv {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  height: 100dvh;
+  background: #06070a;
+  color: #f4f7fb;
+}
+
+.tv__bar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 16px clamp(16px, 2vw, 32px);
+  background: #0d1014;
+  border-bottom: 2px solid var(--accent);
+}
+.tv__title { font-family: var(--font-display); font-size: clamp(18px, 2vw, 26px); font-weight: 700; }
+.tv__count {
+  padding: 5px 16px;
+  font-size: clamp(14px, 1.4vw, 19px);
+  font-weight: 700;
+  color: var(--on-accent);
+  background: var(--accent);
+  border-radius: 99px;
+}
+.tv__clock {
+  margin-left: auto;
+  font-family: var(--font-display);
+  font-size: clamp(20px, 2.4vw, 32px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.tv__exit {
+  width: 42px;
+  height: 42px;
+  font-size: 18px;
+  color: #7b8794;
+  border-radius: 10px;
+}
+.tv__exit:hover { background: #1a1f26; color: #fff; }
+
+.tv__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+  padding: clamp(16px, 2vw, 28px);
+  overflow-y: auto;
+  align-content: start;
+}
+
+.tv__card {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+  background: #12161c;
+  border: 2px solid #232a33;
+  border-radius: 16px;
+  align-content: start;
+}
+.tv__card--preparando { border-color: var(--info); }
+/* El color avisa del retraso sin que nadie tenga que leer el reloj. */
+.tv__card--warn { border-color: var(--warn); }
+.tv__card--late { border-color: var(--danger); animation: tvPulse 1.6s ease-in-out infinite; }
+@keyframes tvPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(240, 96, 92, 0); }
+  50% { box-shadow: 0 0 0 5px rgba(240, 96, 92, 0.28); }
+}
+
+.tv__card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
+.tv__mesa { font-family: var(--font-display); font-size: clamp(20px, 2.1vw, 28px); font-weight: 700; }
+.tv__wait { font-size: clamp(17px, 1.8vw, 23px); font-weight: 700; color: var(--warn); font-variant-numeric: tabular-nums; }
+.tv__card--late .tv__wait { color: var(--danger); }
+
+.tv__items { list-style: none; display: grid; gap: 7px; }
+.tv__items li { font-size: clamp(16px, 1.6vw, 21px); line-height: 1.35; }
+.tv__items b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  margin-right: 10px;
+  font-size: 0.9em;
+  color: var(--on-accent);
+  background: var(--accent);
+  border-radius: 8px;
+}
+
+.tv__note {
+  padding: 10px 12px;
+  font-size: clamp(14px, 1.3vw, 17px);
+  color: #ffd489;
+  background: rgba(240, 168, 58, 0.14);
+  border-radius: 10px;
+}
+.tv__state { font-size: clamp(13px, 1.2vw, 16px); color: #8894a2; }
+
+.tv__empty { display: grid; place-content: center; justify-items: center; gap: 16px; }
+.tv__empty span { font-size: clamp(56px, 8vw, 96px); }
+.tv__empty p { font-size: clamp(20px, 2.4vw, 30px); color: #8894a2; }
+
 /* ------------------------------------------------- EMBUDO Y CRONOLOGÍA -- */
 
 .funnel { display: grid; gap: 8px; }

@@ -1489,12 +1489,64 @@ const Views = (() => {
       ${pageHeader({
         title: 'Cocina',
         subtitle: `${porEstado('pendiente').length + porEstado('preparando').length} comandas en curso`,
-        actions: [{ label: 'Nueva comanda', action: 'cocina:new', icon: '＋' }],
+        actions: [
+          { label: 'Nueva comanda', action: 'cocina:new', icon: '＋' },
+          { label: 'Modo pantalla', action: 'cocina:screen', variant: 'btn--ghost', icon: '📺' },
+        ],
       })}
       <div class="kds">
         ${columna('Pendientes', 'pendiente', '🕐', 'preparando', 'Empezar a preparar')}
         ${columna('En preparación', 'preparando', '🔥', 'servido', 'Marcar servido')}
         ${columna('Servidas', 'servido', '✅', null, null)}
+      </div>`;
+  }
+
+  /**
+   * Vista para la televisión de cocina: solo lectura, letra grande y sin
+   * botones. Una tele no es táctil, así que la pantalla informa y el personal
+   * marca las comandas desde la tablet o el móvil.
+   */
+  function renderCocinaPantalla() {
+    const pedidos = bucket().pedidos;
+    const activos = pedidos
+      .filter((p) => p.estado !== 'servido')
+      .sort((a, b) => String(a.hora).localeCompare(b.hora));
+
+    // Minutos que lleva esperando la comanda: lo que de verdad importa mirar.
+    const espera = (pedido) => S.minutesBetween(pedido.hora, S.nowTime());
+
+    return `
+      <div class="tv">
+        <header class="tv__bar">
+          <span class="tv__title">Cocina · ${esc(Store.business.name)}</span>
+          <span class="tv__count">${activos.length} ${activos.length === 1 ? 'comanda' : 'comandas'}</span>
+          <span class="tv__clock" id="live-clock">${esc(new Date().toLocaleTimeString('es-ES'))}</span>
+          <button class="tv__exit" data-action="cocina:screen-exit" aria-label="Salir del modo pantalla">✕</button>
+        </header>
+        ${
+          activos.length
+            ? `<div class="tv__grid">
+                ${activos
+                  .map((p) => {
+                    const min = espera(p);
+                    const urgencia = min >= 20 ? 'late' : min >= 10 ? 'warn' : '';
+                    return `
+                  <article class="tv__card tv__card--${esc(p.estado)} ${urgencia ? `tv__card--${urgencia}` : ''}">
+                    <header class="tv__card-head">
+                      <span class="tv__mesa">${p.mesaNumero ? `Mesa ${esc(p.mesaNumero)}` : 'Para llevar'}</span>
+                      <span class="tv__wait">${esc(min)}′</span>
+                    </header>
+                    <ul class="tv__items">
+                      ${p.items.map((i) => `<li><b>${esc(i.cantidad)}</b> ${esc(i.nombre)}</li>`).join('')}
+                    </ul>
+                    ${p.notas ? `<p class="tv__note">${esc(p.notas)}</p>` : ''}
+                    <footer class="tv__state">${p.estado === 'preparando' ? '🔥 En preparación' : '🕐 Pendiente'}</footer>
+                  </article>`;
+                  })
+                  .join('')}
+              </div>`
+            : `<div class="tv__empty"><span>✅</span><p>Sin comandas pendientes</p></div>`
+        }
       </div>`;
   }
 
@@ -1901,8 +1953,10 @@ const Views = (() => {
       }
     }
 
+    const existe = (id) => Store.data.businesses.some((b) => b.id === id);
+
     for (const factura of synkra().facturas) {
-      if (factura.estado === 'cobrada') continue;
+      if (factura.estado === 'cobrada' || !existe(factura.businessId)) continue;
       const dias = daysTo(factura.vencimiento);
       if (dias !== null && dias < 0) {
         alertas.push({ tone: 'danger', icon: '💸', titulo: `Factura vencida · ${businessName(factura.businessId)}`, detalle: `${factura.numero} · ${money(factura.importe)} · ${Math.abs(dias)} días de retraso`, accion: 'nav:facturacion' });
@@ -1910,6 +1964,7 @@ const Views = (() => {
     }
 
     for (const contrato of synkra().contratos) {
+      if (!existe(contrato.businessId)) continue;
       const dias = daysTo(contrato.fin);
       if (contrato.estado === 'activo' && dias !== null && dias >= 0 && dias <= 45) {
         alertas.push({ tone: 'warn', icon: '📄', titulo: `Contrato por renovar · ${businessName(contrato.businessId)}`, detalle: `Termina en ${dias} días`, accion: 'nav:contratosSynkra' });
@@ -2425,6 +2480,8 @@ const Views = (() => {
     inventario:  { label: 'Inventario', icon: '📦', roles: ['admin', 'empleado'], module: 'inventory', render: renderInventario },
     mesas:       { label: 'Sala', icon: '🍽️', roles: ['admin', 'empleado'], module: 'kitchen', render: renderMesas },
     cocina:      { label: 'Cocina', icon: '🍳', roles: ['admin', 'empleado'], module: 'kitchen', render: renderCocina },
+    // Fuera de MENU_ORDER a propósito: se entra desde Cocina, no desde el menú.
+    cocinaTv:    { label: 'Modo pantalla', icon: '📺', roles: ['admin', 'empleado'], module: 'kitchen', render: renderCocinaPantalla },
     delivery:    { label: 'Delivery', icon: '🚴', roles: ['admin', 'empleado'], module: 'delivery', render: renderDelivery },
     servicios:   { label: 'Servicios', icon: '💇', roles: ['admin'], module: 'appointments', render: renderServicios },
     clientes:    { label: 'Clientes', icon: '⭐', roles: ['admin', 'empleado'], module: 'loyalty', render: renderClientes },
