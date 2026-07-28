@@ -1,0 +1,19 @@
+{
+  "appId": "es.synkra.os",
+  "appName": "SynkraOS",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true
+  },
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "backgroundColor": "#08090b",
+      "showSpinner": false
+    }
+  }
+}

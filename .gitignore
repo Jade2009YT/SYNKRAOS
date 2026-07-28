@@ -2,3 +2,15 @@ node_modules/
 *.log
 .DS_Store
 dist/
+
+# Generado por `node build.mjs`: es una copia de la app para empaquetarla.
+www/
+
+# Compilación de las aplicaciones instalables.
+android/build/
+android/app/build/
+android/.gradle/
+android/local.properties
+android/app/src/main/assets/public/
+src-tauri/target/
+src-tauri/gen/

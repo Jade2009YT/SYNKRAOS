@@ -66,6 +66,11 @@
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
 
+    // Dentro de la aplicación instalada (.apk o .exe) los archivos ya están en
+    // el dispositivo: no hay nada que cachear y el service worker solo daría
+    // errores en la consola.
+    if (window.Capacitor || window.__TAURI__ || window.__TAURI_INTERNALS__) return;
+
     // El manifiesto solo existe en el despliegue completo. En la versión de un
     // solo archivo no hay `sw.js` que registrar, y pedirlo dejaba un 404 en la
     // consola en cada arranque.

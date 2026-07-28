@@ -125,7 +125,22 @@ doble clic, sin servidor y sin conexión. Útil para una demostración en un
 portátil o para llevarla en un USB. Genera además `dist/embed.html`, sin las
 etiquetas envolventes, para publicadores que aportan su propio esqueleto.
 
-### En la tablet
+### Como aplicación instalable
+
+En cada push, GitHub genera los instaladores solo (`.github/workflows/app.yml`):
+
+| Plataforma | Qué sale | Cómo se instala |
+|---|---|---|
+| **Android** | `SynkraOS.apk` | Se copia a la tablet y se abre. Sin Play Store |
+| **Windows 11** | `SynkraOS.msi` | Doble clic. Queda en el menú Inicio |
+| **iPad** | — | Safari → Añadir a pantalla de inicio |
+
+Dentro del `.apk` y del `.msi` va **la misma aplicación**: Capacitor la envuelve
+para Android y Tauri para Windows, así que hay un solo código que mantener.
+
+El paso a paso está en [INSTALAR-APP.md](INSTALAR-APP.md).
+
+### Desde el navegador
 
 1. Publica la carpeta en cualquier hosting con HTTPS (Netlify, Vercel, GitHub Pages…).
 2. Abre la URL en Chrome desde la tablet.
@@ -170,6 +185,9 @@ js/views.js         Registro de vistas: cada pantalla y su HTML
 js/reports.js       Informes imprimibles (cierre diario, balance, facturas)
 js/sync.js          Sincronización entre los dispositivos del negocio
 servidor/           Servidor de sincronización, para el local del cliente
+android/            Proyecto de la app de Android (Capacitor)
+src-tauri/          Proyecto de la app de Windows (Tauri)
+www/                Copia de la app que se empaqueta (la genera build.mjs)
 js/app.js           Arranque, navegación y manejadores de acciones
 assets/             Iconos y tipografías de marca
 ```

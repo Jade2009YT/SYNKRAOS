@@ -1,0 +1,18 @@
+[package]
+name = "synkraos"
+version = "2.4.0"
+description = "SynkraOS · gestión para pequeños negocios"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.release]
+# El instalador se descarga por internet en sitios con mala línea: cuanto
+# más pequeño, mejor.
+opt-level = "s"
+lto = true
+strip = true

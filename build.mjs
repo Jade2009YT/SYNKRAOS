@@ -13,7 +13,7 @@
    Uso:  node build.mjs  →  dist/synkraos.html
    ========================================================================== */
 
-import { readFileSync, writeFileSync, mkdirSync, statSync } from 'fs';
+import { readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync, cpSync } from 'fs';
 
 const ORDEN_SCRIPTS = [
   'js/core.js',
@@ -129,6 +129,22 @@ const revisar = (nombre, texto, esperados) => {
   console.log(`${fallos.length ? '✗' : '✓'} ${nombre.padEnd(20)} ${kb(texto).padStart(7)}${fallos.length ? '  → ' + fallos.join(', ') : ''}`);
   return fallos.length === 0;
 };
+
+/* ------------------------------------------------- APP INSTALABLE --- */
+
+/**
+ * `www/` es lo que se empaqueta dentro del .apk y del .exe. Es una copia de
+ * la aplicación tal cual: dentro del móvil ya no hay red de la que tirar, así
+ * que todo tiene que ir incluido.
+ */
+mkdirSync('www', { recursive: true });
+for (const archivo of ['index.html', 'manifest.json', 'sw.js']) {
+  copyFileSync(archivo, `www/${archivo}`);
+}
+for (const carpeta of ['css', 'js', 'assets']) {
+  cpSync(carpeta, `www/${carpeta}`, { recursive: true });
+}
+console.log('www/ preparado para empaquetar como aplicación');
 
 console.log('');
 const comunes = {
