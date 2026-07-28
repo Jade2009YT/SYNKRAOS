@@ -419,6 +419,7 @@
     registerWorkshopActions();
     registerSchoolActions();
     registerSyncActions();
+    registerPermisoActions();
     registerLicenseActions();
     registerSynkraInternalActions();
     registerReportActions();
@@ -2724,6 +2725,134 @@
       if (activo) Sync.arrancar();
       else Sync.parar();
       commit(activo ? 'Sincronización encendida' : 'Sincronización apagada');
+    });
+  }
+
+
+  /* --- Permisos de acceso a datos ------------------------------------------ */
+
+  /**
+   * Flujo completo dentro del chat:
+   *
+   *   1. Synkra pide permiso indicando qué sección quiere abrir y para qué.
+   *   2. Al dueño le llega como un mensaje con dos botones.
+   *   3. Firma con el dedo desde la propia aplicación.
+   *   4. La referencia firmada es la que se escribe en `restaurar.mjs`.
+   *
+   * Sustituye al papel: el cliente ya está en el chat contando su problema,
+   * así que el permiso se pide donde ya está la conversación.
+   */
+  function registerPermisoActions() {
+    const buscarMensaje = (id) => Store.bucket().chatMessages.find((m) => m.id === id);
+
+    S.action('permiso:pedir', async () => {
+      if (!Store.data.businesses.length) return S.toast('Crea antes un negocio.', 'warning');
+
+      const values = await S.formModal({
+        title: 'Pedir permiso para revisar datos',
+        subtitle: 'Le llega al dueño por el chat y lo firma desde su tablet',
+        fields: [
+          { name: 'businessId', label: 'Cliente', type: 'select', required: true, options: businessOptions() },
+          {
+            name: 'seccion', label: 'Qué necesitas revisar', type: 'select', required: true,
+            hint: 'Se abrirá solo esa parte; el resto sigue cifrado',
+            options: [
+              { value: 'agenda', label: 'Agenda, citas y servicios' },
+              { value: 'ventas', label: 'Ventas' },
+              { value: 'inventario', label: 'Inventario' },
+              { value: 'cocina', label: 'Sala, cocina y delivery' },
+              { value: 'taller', label: 'Vehículos y órdenes' },
+              { value: 'colegio', label: 'Alumnos, asistencia, notas y recibos' },
+              { value: 'equipo', label: 'Equipo, fichajes y nóminas' },
+              { value: 'clientes', label: 'Fichas de cliente' },
+            ],
+          },
+          {
+            name: 'motivo', label: 'Para qué', required: true,
+            placeholder: 'Recuperar las órdenes borradas al cambiar la tablet',
+            hint: 'Lo lee el dueño antes de firmar: escríbelo en claro',
+          },
+          { name: 'dias', label: 'Días de validez', type: 'number', min: 1, max: 30, width: 'half' },
+        ],
+        values: { dias: 7 },
+        submitLabel: 'Enviar al cliente',
+      });
+      if (!values) return;
+
+      const business = Store.data.businesses.find((b) => b.id === values.businessId);
+      const bucket = Store.ensureBusinessData(business.id);
+      const referencia = `AUT-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+
+      const mensaje = {
+        id: S.uid('msg'),
+        fromUserId: 'synkra',
+        fromUserName: 'Soporte Synkra',
+        contenido: `Permiso solicitado · ${referencia}`,
+        fecha: S.today(),
+        hora: S.nowTime(),
+        createdAt: new Date().toISOString(),
+        permiso: {
+          referencia,
+          seccion: values.seccion,
+          motivo: values.motivo,
+          hasta: new Date(Date.now() + (values.dias || 7) * 86400000).toISOString(),
+          estado: 'pendiente',
+        },
+      };
+      bucket.chatMessages.push(mensaje);
+      Store.touch('chatMessages', mensaje, business.id);
+      Store.logAction('permiso_pedido', `${business.name} · ${values.seccion} · ${referencia}`);
+      commit(`Permiso ${referencia} enviado a ${business.name}`);
+    });
+
+    S.action('permiso:firmar', async ({ id }) => {
+      const mensaje = buscarMensaje(id);
+      if (!mensaje?.permiso || mensaje.permiso.estado !== 'pendiente') return;
+
+      const confirmado = await S.confirm({
+        title: 'Autorizar a Synkra',
+        message: `Vas a permitir que Synkra abra «${Views.SECCION_LABEL?.[mensaje.permiso.seccion] || mensaje.permiso.seccion}» para ${mensaje.permiso.motivo}. El resto de tus datos sigue cifrado. Puedes pedir en cualquier momento el registro de lo que han abierto.`,
+        confirmLabel: 'Sí, autorizo',
+      });
+      if (!confirmado) return;
+
+      const firma = await S.signatureModal({
+        title: 'Firma para autorizar',
+        subtitle: `${mensaje.permiso.referencia} · firma con el dedo`,
+      });
+      if (!firma) return;
+
+      Object.assign(mensaje.permiso, {
+        estado: 'firmado',
+        firma,
+        firmadoPor: Store.user.name,
+        firmadoPorId: Store.user.id,
+        firmadoEl: new Date().toISOString(),
+      });
+      Store.touch('chatMessages', mensaje);
+      Store.logAction('permiso_firmado', `${mensaje.permiso.referencia} · ${mensaje.permiso.seccion}`);
+      commit('Autorización firmada. Synkra ya puede revisar esa parte.');
+    });
+
+    S.action('permiso:rechazar', async ({ id }) => {
+      const mensaje = buscarMensaje(id);
+      if (!mensaje?.permiso || mensaje.permiso.estado !== 'pendiente') return;
+
+      const confirmado = await S.confirm({
+        title: 'No autorizar',
+        message: 'Synkra no podrá abrir esa parte de tus datos. Puedes autorizarlo más adelante si cambias de opinión.',
+        confirmLabel: 'No autorizo',
+        tone: 'danger',
+      });
+      if (!confirmado) return;
+
+      Object.assign(mensaje.permiso, {
+        estado: 'rechazado',
+        firmadoPor: Store.user.name,
+        firmadoEl: new Date().toISOString(),
+      });
+      Store.touch('chatMessages', mensaje);
+      commit('Permiso denegado');
     });
   }
 

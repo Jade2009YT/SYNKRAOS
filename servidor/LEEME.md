@@ -194,12 +194,28 @@ node restaurar.mjs --listar datos/respaldos
 Sale el árbol completo con la fecha y cuántos registros tiene cada sección. No
 descifra nada: solo enseña el inventario.
 
-### Abrir una sección (cuando el dueño lo pida)
+### Pedir el permiso por el chat (lo normal)
 
-1. Desde la app: **Licencias → Documentos → Autorización de acceso**. Eliges
-   cliente y sección, sale el papel con su referencia (`AUT-2026-004521`).
-2. El dueño lo firma. Te quedas una copia y él otra.
-3. Entonces:
+El cliente ya está escribiéndote por el chat para contarte su problema. Ahí
+mismo le pides el permiso:
+
+1. **Licencias → Pedir permiso por el chat.** Eliges cliente, sección y para
+   qué. Se genera una referencia (`AUT-2026-400403`).
+2. Al dueño le llega **en su chat**, con lo que vas a abrir escrito en claro y
+   dos botones: *Autorizar y firmar* o *No autorizo*.
+3. Si autoriza, **firma con el dedo** en su propia tablet. La firma queda
+   guardada con su nombre y la fecha.
+4. Esa referencia es la que escribes en `restaurar.mjs`.
+
+Solo puede firmarlo la administración del negocio: un empleado ni siquiera ve
+la pantalla de soporte.
+
+Si prefieres papel (un cliente que quiere el documento físico), sigue estando
+en **Licencias → Autorización en papel**.
+
+### Abrir una sección
+
+Con la referencia ya firmada:
 
 ```bash
 node restaurar.mjs datos/respaldos/taller-sevilla/TALL-001/taller.json \

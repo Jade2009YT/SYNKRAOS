@@ -780,6 +780,73 @@ const Views = (() => {
 
   /* --- Soporte ------------------------------------------------------------ */
 
+
+  /** Nombre legible de una sección de datos, para el permiso. */
+  const SECCION_LABEL = {
+    agenda: 'Agenda, citas y servicios',
+    ventas: 'Ventas',
+    inventario: 'Inventario',
+    cocina: 'Sala, cocina y delivery',
+    taller: 'Vehículos y órdenes de taller',
+    colegio: 'Alumnos, asistencia, notas y recibos',
+    equipo: 'Equipo, fichajes y nóminas',
+    clientes: 'Fichas de cliente',
+    mensajes: 'Conversaciones',
+  };
+
+  /**
+   * Petición de acceso dentro del chat.
+   *
+   * Sustituye al papel firmado: Synkra pide permiso por el mismo sitio por el
+   * que el cliente ya escribe cuando tiene un problema, y el dueño autoriza
+   * con su firma desde la propia aplicación. Queda con fecha, sección y
+   * referencia, que es lo que hay que escribir para abrir la copia.
+   */
+  function permisoBubble(m) {
+    const p = m.permiso;
+    const firmado = p.estado === 'firmado';
+    const rechazado = p.estado === 'rechazado';
+    const soyAdmin = Store.isBusinessAdmin();
+
+    return `
+      <article class="permiso ${firmado ? 'is-ok' : rechazado ? 'is-no' : ''}">
+        <header class="permiso__head">
+          <span class="permiso__icon" aria-hidden="true">${firmado ? '✅' : rechazado ? '🚫' : '🔓'}</span>
+          <div>
+            <h4 class="permiso__title">Permiso para revisar tus datos</h4>
+            <p class="permiso__ref">${esc(p.referencia)}</p>
+          </div>
+        </header>
+
+        <dl class="permiso__datos">
+          <div><dt>Qué quiere revisar</dt><dd>${esc(SECCION_LABEL[p.seccion] || p.seccion || 'Sin concretar')}</dd></div>
+          <div><dt>Para qué</dt><dd>${esc(p.motivo || '—')}</dd></div>
+          <div><dt>Válido hasta</dt><dd>${esc(formatDate(String(p.hasta).slice(0, 10)))}</dd></div>
+        </dl>
+
+        <p class="permiso__nota">
+          Synkra solo abrirá esa parte. El resto de tus datos sigue cifrado y sin abrir, y
+          cada apertura queda registrada.
+        </p>
+
+        ${
+          firmado
+            ? `<p class="permiso__estado">Autorizado por ${esc(p.firmadoPor)} el ${esc(formatDate(String(p.firmadoEl).slice(0, 10)))}${
+                p.firma ? `</p>${S.signatureSvg(p.firma, 42)}` : '</p>'
+              }`
+            : rechazado
+            ? `<p class="permiso__estado">Denegado el ${esc(formatDate(String(p.firmadoEl).slice(0, 10)))}. Synkra no ha accedido a nada.</p>`
+            : soyAdmin
+            ? `<div class="permiso__acciones">
+                 <button class="btn btn--primary btn--sm" data-action="permiso:firmar" data-id="${esc(m.id)}">✍️ Autorizar y firmar</button>
+                 <button class="btn btn--ghost btn--sm" data-action="permiso:rechazar" data-id="${esc(m.id)}">No autorizo</button>
+               </div>`
+            : `<p class="permiso__estado">Pendiente de que lo autorice la dirección.</p>`
+        }
+        <span class="bubble__time">${esc(m.fromUserName)} · ${esc(m.hora)}</span>
+      </article>`;
+  }
+
   function renderSoporte() {
     const mensajes = bucket().chatMessages;
     return `
@@ -797,11 +864,12 @@ const Views = (() => {
               ? mensajes
                   .map(
                     (m) => `
+              ${m.permiso ? permisoBubble(m) : `
               <div class="bubble bubble--${m.fromUserId === 'synkra' ? 'in' : 'out'}">
                 ${m.image ? `<img class="bubble__image" src="${esc(m.image)}" alt="Imagen adjunta">` : ''}
                 <p class="bubble__text">${esc(m.contenido)}</p>
                 <span class="bubble__time">${esc(m.fromUserName)} · ${esc(m.hora)}</span>
-              </div>`
+              </div>`}`
                   )
                   .join('')
               : emptyState({ icon: '💬', title: 'Sin mensajes todavía', text: 'Cuéntanos qué necesitas.' })
@@ -2375,7 +2443,8 @@ const Views = (() => {
         <button class="btn btn--primary btn--sm" data-action="tarifa:print">📋 Tarifa y comparativa</button>
         <button class="btn btn--ghost btn--sm" data-action="propuesta:new">💼 Propuesta para un negocio</button>
         <button class="btn btn--ghost btn--sm" data-action="contrato:print">✍️ Contrato para firmar</button>
-        <button class="btn btn--ghost btn--sm" data-action="autorizacion:print">🔓 Autorización de acceso</button>
+        <button class="btn btn--ghost btn--sm" data-action="permiso:pedir">🔓 Pedir permiso por el chat</button>
+        <button class="btn btn--ghost btn--sm" data-action="autorizacion:print">🖨️ Autorización en papel</button>
       </div>
       <p class="note">El contrato se rellena en la propia ventana antes de imprimir: los huecos
       amarillos (NIF, domicilio, IBAN, localidad) se escriben haciendo clic encima.</p>
@@ -3198,6 +3267,7 @@ const Views = (() => {
     monthMinutes, monthExtraMinutes, EXTRA_RATE,
     vehiculoLabel, clienteName, daysUntil, ORDEN_FLOW,
     alumnoName, claseName, claseActiva, isSchool, isClinic, personaLabel, edad,
+    SECCION_LABEL,
     computeAlertas, businessName, LEAD_STAGES,
   };
 })();

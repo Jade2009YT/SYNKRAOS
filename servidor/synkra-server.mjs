@@ -46,7 +46,10 @@ const MAX_CUERPO = 8 * 1024 * 1024; // 8 MB por petición
 const RESPALDO_URL = (process.env.RESPALDO_URL || '').replace(/\/+$/, '');
 const RESPALDO_CLAVE = process.env.RESPALDO_CLAVE || '';
 const CLAVE_CLIENTE = process.env.CLAVE_CLIENTE || '';
-const RESPALDO_CADA_MIN = Number(process.env.RESPALDO_CADA) || 360;
+// Una vez al día por defecto. No se acumulan copias: cada envío SUSTITUYE al
+// archivo anterior de esa sección, así que en el NAS siempre hay una sola
+// copia por sección, la última. Veinte copias sueltas serían inmanejables.
+const RESPALDO_CADA_MIN = Number(process.env.RESPALDO_CADA) || 1440;
 const ORIGEN = process.env.ORIGEN || 'sin-nombre';
 
 /**
