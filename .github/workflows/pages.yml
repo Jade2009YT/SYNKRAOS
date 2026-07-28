@@ -1,0 +1,66 @@
+# ============================================================================
+# Publica SynkraOS en GitHub Pages en cada push.
+#
+# Qué hace:
+#   1. Genera la versión de un solo archivo (dist/synkraos.html).
+#   2. Sube el proyecto entero como sitio estático.
+#
+# Resultado:
+#   https://<usuario>.github.io/<repositorio>/              → la app (PWA)
+#   https://<usuario>.github.io/<repositorio>/dist/synkraos.html → archivo único
+#
+# Para activarlo: Settings → Pages → Source: "GitHub Actions".
+# ============================================================================
+
+name: Publicar en GitHub Pages
+
+on:
+  push:
+    branches: [claude/app-code-review-iogajd, main]
+  workflow_dispatch: # permite lanzarlo a mano desde la pestaña Actions
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Si se empujan dos cambios seguidos, se publica el último y se cancela el
+# anterior en lugar de encolarlos.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Preparar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Comprobar que el código no tiene errores de sintaxis
+        run: |
+          for f in js/*.js sw.js build.mjs; do
+            node --check "$f" || exit 1
+          done
+          echo "Sintaxis correcta en todos los archivos."
+
+      - name: Generar la versión de un solo archivo
+        run: node build.mjs
+
+      - name: Preparar los archivos a publicar
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+      - name: Publicar
+        id: deployment
+        uses: actions/deploy-pages@v4

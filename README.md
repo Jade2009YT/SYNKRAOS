@@ -81,15 +81,19 @@ genérico, y registrar las vistas con su `module`.
 
 ## Cómo se usa
 
-### En local
+### En tu ordenador
+
+**Windows:** doble clic en `abrir.bat` · **macOS o Linux:** `./abrir.sh`
+
+Levanta un servidor local y abre el navegador. Hace falta servirlo por
+`localhost` (no `file://`) para que funcionen el service worker y el cifrado de
+contraseñas, que requieren un contexto seguro.
+
+También vale a mano:
 
 ```bash
-python3 -m http.server 8000
-# abre http://localhost:8000
+python3 -m http.server 8000   # → http://localhost:8000
 ```
-
-Hace falta servirlo por HTTP (no `file://`) para que funcionen el service worker
-y el cifrado de contraseñas, que requieren un contexto seguro.
 
 ### Archivo único, para enseñarla
 

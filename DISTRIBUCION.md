@@ -4,6 +4,26 @@ Cómo llevar la app a una tablet y dejarla lista para usar en mostrador.
 
 ---
 
+## 0. Probarlo en tu ordenador
+
+**Windows:** doble clic en `abrir.bat`
+**macOS o Linux:** `./abrir.sh`
+
+Levanta un servidor local y abre el navegador. Deja la ventana abierta mientras
+uses la aplicación; para pararlo, ciérrala o pulsa Ctrl+C.
+
+> **¿Por qué un servidor y no abrir el archivo directamente?**
+> El navegador solo trata como «contexto seguro» a `localhost` y a `https`.
+> Fuera de ahí no funcionan el cifrado fuerte de contraseñas, el modo offline
+> ni la instalación como aplicación. Con doble clic en `dist/synkraos.html`
+> también arranca, pero con contraseñas cifradas de forma degradada: sirve para
+> enseñarla, no para usarla de verdad.
+
+Si no tienes Python ni Node instalados, el script te lo dice y te ofrece la
+alternativa.
+
+---
+
 ## 1. Publicar la app
 
 SynkraOS son archivos estáticos: no hay proceso de compilación ni servidor
@@ -26,11 +46,49 @@ npm i -g vercel
 vercel --prod
 ```
 
-### GitHub Pages
+### GitHub Pages (ya configurado)
 
-En **Settings → Pages**, elige la rama y la carpeta raíz. Ojo: la URL incluye el
-nombre del repositorio (`usuario.github.io/synkraos/`). Como todas las rutas del
-proyecto son relativas, funciona sin cambios.
+El repositorio trae un flujo de trabajo en `.github/workflows/pages.yml` que
+publica solo en cada push. Para activarlo, una sola vez:
+
+**Settings → Pages → Source: «GitHub Actions»**
+
+A partir de ahí, cada vez que subas cambios se publica en:
+
+```
+https://<usuario>.github.io/<repositorio>/              ← la app
+https://<usuario>.github.io/<repositorio>/dist/synkraos.html  ← archivo único
+```
+
+El flujo comprueba antes que el código no tenga errores de sintaxis y genera la
+versión de un solo archivo. Si algo falla, no publica.
+
+La URL incluye el nombre del repositorio, pero todas las rutas del proyecto son
+relativas, así que funciona sin tocar nada.
+
+> ⚠️ **GitHub Pages gratuito exige repositorio público.** Cualquiera podrá leer
+> todo tu código. Si quieres mantenerlo privado, mira la sección siguiente.
+
+### Repositorio privado con despliegue automático
+
+Si prefieres no enseñar el código, hay dos caminos:
+
+| Opción | Coste | Repositorio |
+|---|---|---|
+| **GitHub Pages** | Gratis | Debe ser **público** |
+| GitHub Pages con GitHub Pro | ~4 €/mes | Puede ser privado |
+| **Cloudflare Pages** o **Netlify** | Gratis | Puede ser **privado** |
+
+**Cloudflare Pages es la mejor combinación para este proyecto**: gratis,
+repositorio privado, HTTPS y dominio propio. Conectas el repositorio, dejas el
+comando de compilación vacío y el directorio de salida en `/`, y listo. Con tu
+dominio puedes servirlo en `app.synkraos.es`.
+
+> **Aviso honesto:** un repositorio privado protege el *proyecto*, no el
+> *código publicado*. En cuanto la app está en una URL, cualquiera que la abra
+> puede descargar el JavaScript desde el navegador. Eso no tiene solución
+> técnica en una aplicación de cliente. Lo que sí te protege es el sistema de
+> licencias firmadas (sección 4) y el contrato con el cliente.
 
 ### Servidor propio
 
