@@ -25,7 +25,7 @@ import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { networkInterfaces } from 'node:os';
-import { randomBytes, createCipheriv, createDecipheriv, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, createCipheriv, scryptSync, timingSafeEqual, createHmac } from 'node:crypto';
 
 const PUERTO = Number(process.env.PUERTO) || 8787;
 const DATOS = resolve(process.env.DATOS || './datos');
@@ -45,29 +45,55 @@ const MAX_CUERPO = 8 * 1024 * 1024; // 8 MB por petición
  */
 const RESPALDO_URL = (process.env.RESPALDO_URL || '').replace(/\/+$/, '');
 const RESPALDO_CLAVE = process.env.RESPALDO_CLAVE || '';
+const CLAVE_CLIENTE = process.env.CLAVE_CLIENTE || '';
 const RESPALDO_CADA_MIN = Number(process.env.RESPALDO_CADA) || 360;
 const ORIGEN = process.env.ORIGEN || 'sin-nombre';
 
-const claveDe = (secreto) => scryptSync(secreto, 'synkraos-respaldo', 32);
+/**
+ * La clave de cifrado se compone de DOS mitades:
+ *
+ *   RESPALDO_CLAVE  · la de Synkra. Está en el NAS y en el local.
+ *   CLAVE_CLIENTE   · la del negocio. Solo está en el local del cliente y en
+ *                     un papel que guarda el dueño.
+ *
+ * El NAS recibe y guarda las copias, pero NO tiene la mitad del cliente, así
+ * que no puede abrirlas. Para restaurar hacen falta las dos, lo que convierte
+ * «solo entro si el jefe me da permiso» en una imposibilidad matemática y no
+ * en una promesa: sin llamar al dueño no hay forma de leer sus datos.
+ *
+ * Si el cliente no quiere esa protección, se deja `CLAVE_CLIENTE` vacía y la
+ * copia se cifra solo con la mitad de Synkra.
+ */
+const claveDe = (synkra, cliente = '') =>
+  scryptSync(cliente ? `${synkra}\u241F${cliente}` : synkra, 'synkraos-respaldo', 32);
 
-function cifrar(texto, secreto) {
+function cifrar(texto, synkra, cliente) {
   const iv = randomBytes(12);
-  const cifrador = createCipheriv('aes-256-gcm', claveDe(secreto), iv);
+  const cifrador = createCipheriv('aes-256-gcm', claveDe(synkra, cliente), iv);
   const datos = Buffer.concat([cifrador.update(texto, 'utf8'), cifrador.final()]);
-  return {
+  const sobre = {
+    v: 2,
+    dosMitades: Boolean(cliente),
     iv: iv.toString('base64'),
     etiqueta: cifrador.getAuthTag().toString('base64'),
     datos: datos.toString('base64'),
   };
+  // Firma con la mitad de Synkra: permite al NAS comprobar que la copia es
+  // auténtica y no llegó corrupta, SIN poder leer lo que hay dentro.
+  sobre.hmac = createHmac('sha256', synkra)
+    .update(`${sobre.iv}|${sobre.etiqueta}|${sobre.datos}`)
+    .digest('base64');
+  return sobre;
 }
 
-function descifrar(paquete, secreto) {
-  const descifrador = createDecipheriv('aes-256-gcm', claveDe(secreto), Buffer.from(paquete.iv, 'base64'));
-  descifrador.setAuthTag(Buffer.from(paquete.etiqueta, 'base64'));
-  return Buffer.concat([
-    descifrador.update(Buffer.from(paquete.datos, 'base64')),
-    descifrador.final(),
-  ]).toString('utf8');
+/** Comprueba la firma del sobre. No descifra: solo valida. */
+function sobreAutentico(sobre, synkra) {
+  if (!sobre || !sobre.iv || !sobre.etiqueta || !sobre.datos || !sobre.hmac) return false;
+  const esperado = createHmac('sha256', synkra)
+    .update(`${sobre.iv}|${sobre.etiqueta}|${sobre.datos}`)
+    .digest();
+  const recibido = Buffer.from(String(sobre.hmac), 'base64');
+  return esperado.length === recibido.length && timingSafeEqual(esperado, recibido);
 }
 
 /** Comparación en tiempo constante: una clave no se compara con `===`. */
@@ -95,7 +121,7 @@ async function enviarRespaldo() {
           origen: ORIGEN,
           businessId,
           at: new Date().toISOString(),
-          sobre: cifrar(contenido, RESPALDO_CLAVE),
+          sobre: cifrar(contenido, RESPALDO_CLAVE, CLAVE_CLIENTE),
         }),
         signal: AbortSignal.timeout(30_000),
       });
@@ -277,24 +303,30 @@ const servidor = createServer(async (req, res) => {
       return json(res, 400, { error: 'Faltan datos del respaldo' });
     }
 
-    try {
-      // Se descifra para comprobar que la copia es legible y que la clave
-      // coincide de verdad. Guardar un respaldo ilegible es peor que no tener
-      // ninguno: das por hecho que estás cubierto y no lo estás.
-      const contenido = descifrar(sobre, RESPALDO_CLAVE);
-      JSON.parse(contenido);
+    // El NAS ya no descifra: con el reparto en dos mitades no tiene la del
+    // cliente y no podría aunque quisiera. Lo que sí comprueba es la firma,
+    // que le dice que la copia es auténtica y llegó entera.
+    if (!sobreAutentico(sobre, RESPALDO_CLAVE)) {
+      console.error(`[respaldo] sobre no auténtico o corrupto de ${origen}`);
+      return json(res, 400, { error: 'La copia no es auténtica o llegó dañada' });
+    }
 
+    try {
       const carpeta = join(DATOS, 'respaldos', String(origen).replace(/[^\w.-]/g, '_'));
       mkdirSync(carpeta, { recursive: true });
       const destino = join(carpeta, `${String(businessId).replace(/[^\w.-]/g, '_')}.json`);
-      writeFileSync(`${destino}.tmp`, JSON.stringify({ at, sobre }), 'utf8');
+      writeFileSync(`${destino}.tmp`, JSON.stringify({ at, businessId, origen, sobre }, null, 2), 'utf8');
       renameSync(`${destino}.tmp`, destino);
 
-      console.log(`[respaldo] recibido de ${origen} · ${businessId} · ${Math.round(contenido.length / 1024)} KB`);
+      const tam = Math.round(Buffer.from(sobre.datos, 'base64').length / 1024);
+      console.log(
+        `[respaldo] recibido de ${origen} · ${businessId} · ${tam} KB · ` +
+          `${sobre.dosMitades ? 'necesita las dos claves' : 'solo clave de Synkra'}`
+      );
       return json(res, 200, { ok: true });
     } catch (error) {
-      console.error('[respaldo] copia ilegible:', error.message);
-      return json(res, 400, { error: 'La copia no se puede leer con esta clave' });
+      console.error('[respaldo] no se pudo guardar:', error.message);
+      return json(res, 500, { error: 'No se pudo guardar la copia' });
     }
   }
 
@@ -344,7 +376,12 @@ servidor.listen(PUERTO, '0.0.0.0', () => {
   }
   console.log(`    http://localhost:${PUERTO}   (solo este equipo)\n`);
   if (RESPALDO_URL && RESPALDO_CLAVE) {
-    console.log(`  Respaldo remoto: ${RESPALDO_URL} cada ${RESPALDO_CADA_MIN} min (cifrado)\n`);
+    console.log(`  Respaldo remoto: ${RESPALDO_URL} cada ${RESPALDO_CADA_MIN} min`);
+    console.log(
+      CLAVE_CLIENTE
+        ? '  Cifrado con DOS claves: hará falta la del cliente para restaurar\n'
+        : '  Cifrado solo con la clave de Synkra\n'
+    );
     setTimeout(enviarRespaldo, 20_000);
     setInterval(enviarRespaldo, RESPALDO_CADA_MIN * 60_000);
   } else if (RESPALDO_CLAVE) {

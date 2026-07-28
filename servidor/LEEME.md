@@ -109,52 +109,149 @@ corte de luz a mitad de una escritura no deja el archivo a medias.
 guardando copias fuera del local. Si al colegio le entran a robar o se le quema
 el equipo, los datos siguen vivos.
 
+### La idea: la clave va partida en dos
+
+Tú querías «un usuario que solo pueda entrar si el jefe me da permiso». Eso, en
+un NAS, es un permiso que puedes quitarte tú mismo cuando quieras. No sirve.
+
+Lo que sí sirve es partir la clave:
+
+| Mitad | Quién la tiene |
+|---|---|
+| **Clave de Synkra** | Tú, y el servidor de cada local |
+| **Clave del cliente** | El dueño del negocio, en papel |
+
+El NAS **solo tiene la de Synkra**, así que guarda las copias sin poder
+abrirlas. Y tú, solo con la tuya, tampoco puedes.
+
+Para leer los datos de un cliente tienes que llamarle y pedirle su mitad. No
+porque lo diga una norma: porque **matemáticamente no hay otra forma**. Puedes
+decírselo tal cual y es verdad, y eso vende una confianza que un competidor con
+la nube no puede ofrecer.
+
+### Preparar un cliente nuevo
+
+```bash
+node restaurar.mjs --nueva-clave
+```
+
+Genera algo como `HKMQ2-PR7TZ-49XVB-NDS5W`, sin caracteres que se confundan al
+copiarlos a mano. Después:
+
+1. Ponla en el servidor del local, en `CLAVE_CLIENTE`.
+2. **Imprímela y dásela al dueño.** Que la guarde con los papeles importantes.
+3. **No te la quedes tú.** Si la tienes, todo esto no sirve de nada.
+
 ### En el NAS (recibe)
 
 ```bash
-RESPALDO_CLAVE="una-clave-larga-y-secreta" node synkra-server.mjs
+RESPALDO_CLAVE="la-clave-de-synkra" node synkra-server.mjs
 ```
 
-Con `RESPALDO_CLAVE` puesta y sin `RESPALDO_URL`, el servidor entra en **modo
-receptor**: acepta copias y las guarda en `datos/respaldos/<origen>/`.
+Con `RESPALDO_CLAVE` y sin `RESPALDO_URL` entra en **modo receptor**: acepta
+copias y las guarda en `datos/respaldos/<origen>/`.
 
 ### En cada local (envía)
 
 ```bash
 RESPALDO_URL="https://nas.synkra.es:8787" \
-RESPALDO_CLAVE="una-clave-larga-y-secreta" \
+RESPALDO_CLAVE="la-clave-de-synkra" \
+CLAVE_CLIENTE="HKMQ2-PR7TZ-49XVB-NDS5W" \
 RESPALDO_CADA=360 \
 ORIGEN="colegio-malabo" \
 node synkra-server.mjs
 ```
 
-Manda una copia cada `RESPALDO_CADA` minutos (6 horas por defecto).
+### Abrir una copia (cuando el dueño te lo pida)
 
-### Va cifrado, y eso importa
+```bash
+node restaurar.mjs datos/respaldos/colegio-malabo/COLE-001.json --salida rescate.json
+```
 
-Las copias viajan y se guardan cifradas con **AES-256-GCM**, con una clave
-derivada del secreto compartido. El NAS **almacena sin poder leer**.
+Pide las dos claves. Cada apertura queda anotada en `aperturas.log`, al lado del
+respaldo: si algún día un cliente pregunta quién ha mirado sus datos, la
+respuesta está escrita.
 
-No es paranoia: ahí dentro hay teléfonos de familias y datos de menores. Si
-alguien entrara en el NAS, se llevaría archivos que no puede abrir. Y a ti te
-quita de encima ser el custodio de los datos personales de tus clientes.
-
-> **Guarda la clave donde guardas la de firma de licencias.** Sin ella, las
-> copias no sirven para nada. Es el mismo tipo de secreto y merece el mismo
-> cuidado.
+Borra el archivo de salida en cuanto termines: es el único sitio donde los datos
+quedan sin cifrar.
 
 ### Lo que está comprobado
 
 - Una copia sin clave o con clave equivocada se rechaza (401).
 - Un servidor normal, sin modo receptor, no acepta copias de nadie (403).
-- Una copia que no se puede descifrar **no se guarda** (400): un respaldo
-  ilegible es peor que ninguno, porque te crees cubierto y no lo estás.
+- Una copia con la firma rota **no se guarda** (400).
+- **Con la clave de Synkra sola, el archivo no se abre.**
+- **Con la del cliente sola, tampoco.**
+- Un archivo manipulado se detecta antes de intentar descifrarlo.
 - Con el NAS caído, el local **sigue funcionando** y reintenta luego.
 
-### Si expones el NAS a internet
+---
 
-- Ponlo detrás de **HTTPS**, no HTTP pelado.
-- Mejor aún: usa una **VPN** (Tailscale, WireGuard o la del propio NAS) en
-  lugar de abrir el puerto al mundo. Un NAS expuesto es un objetivo, y el que
-  responde de los parches eres tú.
-- Abre **solo** el puerto del respaldo, nunca la administración del NAS.
+## Asegurar el NAS
+
+Dijiste que tu NAS «puede llegar a todo el mundo». Si eso es literal, es lo
+primero que hay que cambiar.
+
+### 1. Comprueba si de verdad está expuesto
+
+Busca en tu NAS estas tres cosas y apágalas si no las necesitas:
+
+- **QuickConnect** (Synology) o **myQNAPcloud**: publican tu NAS en internet a
+  través del fabricante. Cómodo y muy expuesto.
+- **UPnP** en el router: abre puertos solo, sin que te enteres.
+- **Redirección de puertos** hacia el NAS, sobre todo 5000/5001 o 8080.
+
+Para saberlo de verdad, desde fuera de tu casa (con datos del móvil) prueba a
+entrar en la administración del NAS. Si entras, está expuesto.
+
+### 2. Usa la VPN, que dices que ya tienes
+
+Es la respuesta correcta. Con VPN, **el NAS deja de estar en internet**: solo lo
+ven los dispositivos que has autorizado. Tres opciones, de más fácil a más:
+
+| Opción | Cómo va |
+|---|---|
+| **Tailscale** | Se instala en el NAS y en tu portátil. No hay que tocar el router. Lo más simple con diferencia |
+| **WireGuard** | Rápido y ligero, pero hay que abrir un puerto y generar claves |
+| **VPN del propio NAS** | Synology y QNAP la traen. Funciona, y es la que ya tienes |
+
+**Los servidores de los locales sí necesitan llegar al NAS** para respaldar. Con
+Tailscale es trivial: metes cada mini-PC en tu red privada y ya se ven entre
+ellos sin abrir un solo puerto.
+
+### 3. Si tienes que abrir algo, abre solo esto
+
+Si no quieres VPN, abre **únicamente** el puerto del respaldo (8787) y **jamás**
+la administración del NAS. Y ponle HTTPS con un certificado, no HTTP pelado.
+
+### 4. Cuenta de servicio con permisos mínimos
+
+Esto sí es un buen uso de los usuarios del NAS. Crea uno **solo para el
+respaldo**:
+
+- Sin permiso de administración.
+- Acceso **únicamente** a la carpeta de respaldos.
+- **Sin permiso de borrado** si tu NAS lo permite.
+
+Así, si alguien reventara el servidor de un local, no podría leer ni destruir
+los respaldos de los demás clientes.
+
+### 5. Lo demás, en diez minutos
+
+- **Desactiva la cuenta `admin`** por defecto y usa una con otro nombre.
+- **Verificación en dos pasos** en tu cuenta de administración.
+- **Bloqueo automático de IP** tras varios intentos fallidos.
+- **Actualizaciones automáticas** del sistema del NAS.
+- **Instantáneas (snapshots)** de la carpeta de respaldos. Es lo que te salva de
+  un ransomware: aunque te cifren los archivos, recuperas la foto de ayer.
+- **Una copia más fuera del NAS.** Un disco USB que conectas una vez al mes y
+  guardas en otro sitio. Un NAS es un solo aparato, y los aparatos se rompen.
+
+### 6. Lo que NO debes hacer
+
+- Guardar la clave del cliente «por si acaso». Rompe todo el diseño.
+- Usar la misma clave de Synkra para todos los clientes **y** dejarla en un
+  chat. Si se filtra, con las copias en el NAS solo falta la mitad del dueño.
+- Meter en el NAS la clave privada de firma de licencias. Esa no sale de tu
+  ordenador y de su copia en frío.
+
