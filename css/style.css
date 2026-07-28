@@ -985,6 +985,104 @@ select.field__control {
 .module-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .module-option__icon { font-size: 17px; }
 
+/* ------------------------------------------------- CATÁLOGO DE PLANES -- */
+
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(268px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.plan-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+/* Franja de color del plan: identifica el tipo de un vistazo. */
+.plan-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--info);
+}
+.plan-card--ok::before { background: var(--ok); }
+.plan-card--warn::before { background: var(--warn); }
+.plan-card--danger::before { background: var(--danger); }
+
+.plan-card__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.plan-card__head .badge { flex-shrink: 0; }
+.plan-card__icon { font-size: 22px; line-height: 1; }
+.plan-card__head > div { flex: 1; min-width: 0; }
+.plan-card__name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.plan-card__id {
+  margin: 2px 0 0;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--text-subtle);
+}
+.plan-card__text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.plan-card__specs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 10px 0;
+  border-block: 1px solid var(--border);
+}
+.plan-card__specs dt {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-subtle);
+}
+.plan-card__specs dd {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.plan-card__modules {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-subtle);
+}
+
+.plan-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+}
+.plan-card__danger { color: var(--danger); }
+.plan-card__danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+
 /* --------------------------------------------------------------- TOASTS -- */
 
 .toast-stack {

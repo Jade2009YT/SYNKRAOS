@@ -14,6 +14,11 @@
    - El dispositivo verifica la firma al arrancar. Sin firma válida, no entra.
 
    Un JSON manipulado (fecha cambiada, otro negocio) deja de validar.
+
+   Los planes (beta, prueba, esencial…) no viajan como una etiqueta suelta:
+   la licencia lleva **firmado** lo que ese plan concede (módulos y número de
+   dispositivos). Así el plan no es un adorno, sino el límite real, y editar el
+   catálogo en la tablet del cliente no amplía nada.
    ========================================================================== */
 
 const License = (() => {
@@ -23,6 +28,67 @@ const License = (() => {
   const KEYPAIR_KEY = 'synkraos_signing_key'; // solo en el equipo de Synkra
   const ALGO = { name: 'ECDSA', namedCurve: 'P-256' };
   const SIGN_ALGO = { name: 'ECDSA', hash: 'SHA-256' };
+
+  /**
+   * Versión del formato de licencia.
+   *   1 · solo etiqueta de plan (no limitaba nada)
+   *   2 · el plan lleva firmados sus módulos y sus dispositivos
+   * Las del formato 1 se siguen verificando para no invalidar lo ya emitido.
+   */
+  const FORMAT = 2;
+
+  /**
+   * Catálogo de planes que se instala la primera vez. A partir de ahí es
+   * editable desde Licencias → Planes: se pueden crear tipos nuevos (beta de
+   * un cliente concreto, plan de un sector…) sin tocar código.
+   *
+   * `modules: null` significa «todos los que tenga contratados el negocio»,
+   * incluidos los que se añadan en el futuro.
+   */
+  const PLAN_PRESETS = [
+    {
+      id: 'beta', label: 'Beta', icon: '🧪', tone: 'info',
+      days: 90, devices: 5, modules: null, price: 0,
+      description: 'Acceso completo mientras dura la prueba con el negocio. Gratis.',
+    },
+    {
+      id: 'prueba', label: 'Prueba', icon: '⏳', tone: 'warn',
+      days: 15, devices: 1, price: 0,
+      modules: ['appointments', 'sales', 'employees', 'chat'],
+      description: 'Quince días en un solo dispositivo para enseñar la app.',
+    },
+    {
+      id: 'esencial', label: 'Esencial', icon: '▫️', tone: 'info',
+      days: 365, devices: 2, price: 29,
+      modules: ['appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'chat'],
+      description: 'Lo básico para un negocio pequeño: agenda, caja y equipo.',
+    },
+    {
+      id: 'completo', label: 'Completo', icon: '★', tone: 'ok',
+      days: 365, devices: 5, modules: null, price: 49,
+      description: 'Todos los módulos del sector del negocio.',
+    },
+    {
+      id: 'multi', label: 'Multi-local', icon: '🏢', tone: 'ok',
+      days: 365, devices: 15, modules: null, price: 99,
+      description: 'Para cadenas: mismo plan completo con más dispositivos.',
+    },
+  ];
+
+  /** Rellena los huecos de un plan venido del almacén. */
+  function normalizePlan(plan) {
+    return {
+      id: String(plan.id || '').trim(),
+      label: plan.label || plan.id,
+      icon: plan.icon || '🔑',
+      tone: plan.tone || 'info',
+      days: Number.isFinite(Number(plan.days)) ? Number(plan.days) : 365,
+      devices: Math.max(1, Number(plan.devices) || 1),
+      modules: Array.isArray(plan.modules) ? [...plan.modules] : null,
+      price: Number(plan.price) || 0,
+      description: plan.description || '',
+    };
+  }
 
   const subtle = window.crypto && window.crypto.subtle;
   const encoder = new TextEncoder();
@@ -95,40 +161,92 @@ const License = (() => {
 
   /* --------------------------------------------------------------- EMITIR */
 
-  /** Datos que se firman. El orden importa: debe ser idéntico al verificar. */
-  const payloadOf = (license) =>
-    JSON.stringify({
+  /**
+   * Datos que se firman. El orden importa: debe ser idéntico al verificar.
+   *
+   * El formato 1 se conserva tal cual para que las licencias emitidas antes
+   * del catálogo de planes sigan validando. Las nuevas incluyen los módulos y
+   * los dispositivos concedidos, que es lo que convierte el plan en un límite
+   * y no en una etiqueta.
+   */
+  function payloadOf(license) {
+    if (Number(license.format) < 2 || !license.format) {
+      return JSON.stringify({
+        businessId: license.businessId,
+        businessName: license.businessName,
+        plan: license.plan,
+        devices: license.devices,
+        issuedAt: license.issuedAt,
+        expiresAt: license.expiresAt,
+      });
+    }
+    return JSON.stringify({
+      format: 2,
       businessId: license.businessId,
       businessName: license.businessName,
       plan: license.plan,
+      planLabel: license.planLabel,
+      // Ordenados: así el mismo conjunto de módulos produce siempre la misma
+      // firma, sin depender de en qué orden se marcaron las casillas.
+      modules: license.modules === null ? null : [...license.modules].sort(),
       devices: license.devices,
       issuedAt: license.issuedAt,
       expiresAt: license.expiresAt,
     });
+  }
 
   /**
-   * Emite una licencia firmada para un negocio.
-   * `days = 0` significa perpetua (sin caducidad).
+   * Calcula la fecha de caducidad.
+   *   until · fecha concreta 'YYYY-MM-DD' (deja de funcionar al día siguiente)
+   *   days  · número de días desde hoy; 0 o menos = perpetua
+   * La fecha manda sobre los días cuando llegan las dos.
    */
-  async function issue({ businessId, businessName, plan = 'completo', days = 365, devices = 3 }) {
-    if (!subtle) throw new Error('Se necesita HTTPS (o localhost) para firmar licencias.');
-    const privateJwk = getSigningKey();
-    if (!privateJwk) throw new Error('No hay clave de firma en este equipo. Genérala primero.');
-
-    const issuedAt = new Date().toISOString();
-    let expiresAt = null;
+  function expiryFrom({ days = 365, until = null } = {}) {
+    if (until) {
+      const end = new Date(`${until}T23:59:59`);
+      if (Number.isNaN(end.getTime())) throw new Error('La fecha de caducidad no es válida.');
+      return end.toISOString();
+    }
     if (Number(days) > 0) {
       const end = new Date();
       end.setDate(end.getDate() + Number(days));
       end.setHours(23, 59, 59, 999);
-      expiresAt = end.toISOString();
+      return end.toISOString();
     }
+    return null;
+  }
 
-    const license = { businessId, businessName, plan, devices: Number(devices) || 1, issuedAt, expiresAt };
+  /**
+   * Emite una licencia firmada para un negocio.
+   * `days = 0` sin fecha significa perpetua (sin caducidad).
+   */
+  async function issue({
+    businessId, businessName,
+    plan = 'completo', planLabel = null, modules = null,
+    days = 365, until = null, devices = 3, notes = '',
+  }) {
+    if (!subtle) throw new Error('Se necesita HTTPS (o localhost) para firmar licencias.');
+    const privateJwk = getSigningKey();
+    if (!privateJwk) throw new Error('No hay clave de firma en este equipo. Genérala primero.');
+
+    const license = {
+      format: FORMAT,
+      businessId,
+      businessName,
+      plan,
+      planLabel: planLabel || plan,
+      modules: Array.isArray(modules) ? [...modules].sort() : null,
+      devices: Math.max(1, Number(devices) || 1),
+      issuedAt: new Date().toISOString(),
+      expiresAt: expiryFrom({ days, until }),
+    };
+
     const key = await importPrivateKey(privateJwk);
     const signature = await subtle.sign(SIGN_ALGO, key, encoder.encode(payloadOf(license)));
 
-    return { ...license, signature: toB64(signature), emisor: 'SynkraOS' };
+    // `notes` va fuera de la firma a propósito: es una nota interna de Synkra
+    // ("cliente de Santi", "pagado por transferencia") y no concede nada.
+    return { ...license, notes, signature: toB64(signature), emisor: 'SynkraOS' };
   }
 
   /* ------------------------------------------------------------- VERIFICAR */
@@ -172,6 +290,24 @@ const License = (() => {
     return { valid: true, reason: 'perpetual', license, daysLeft: null };
   }
 
+  /**
+   * Lo que la licencia concede de verdad. Se lee solo de datos firmados.
+   *
+   * `modules: null` = sin recorte, el negocio ve todos sus módulos. Es lo que
+   * devuelven las licencias del formato 1 y los planes sin lista, así que
+   * activar el catálogo de planes no quita nada a nadie por sorpresa.
+   */
+  function grantOf(license) {
+    if (!license) return { plan: null, planLabel: null, modules: null, devices: 1 };
+    const conLimite = Number(license.format) >= 2 && Array.isArray(license.modules);
+    return {
+      plan: license.plan || null,
+      planLabel: license.planLabel || license.plan || null,
+      modules: conLimite ? [...license.modules] : null,
+      devices: Math.max(1, Number(license.devices) || 1),
+    };
+  }
+
   /* ------------------------------------------------- ALMACÉN EN EL EQUIPO */
 
   function getInstalled() {
@@ -204,8 +340,9 @@ const License = (() => {
   };
 
   return {
+    FORMAT, PLAN_PRESETS, normalizePlan, expiryFrom,
     generateKeyPair, hasSigningKey, getSigningKey, installSigningKey, getPublicKey,
-    issue, verify, status,
+    issue, verify, status, grantOf,
     getInstalled, install, uninstall,
     REASONS,
   };

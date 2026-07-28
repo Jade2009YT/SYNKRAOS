@@ -177,12 +177,61 @@ deja de validar en cuanto se toca un solo carácter.
 > Cualquiera con la clave privada puede emitir licencias de SynkraOS. No la
 > envíes por email ni por WhatsApp.
 
+### Planes: tus tipos de licencia
+
+Un plan es la **plantilla** con la que emites: qué módulos concede, cuántos
+dispositivos y cuánto dura por defecto. Vienen cinco de fábrica y puedes crear
+los tuyos en **Licencias → Planes → Nuevo plan**.
+
+| Plan | Duración | Dispositivos | Módulos | Precio |
+|---|---|---|---|---|
+| 🧪 Beta | 90 días | 5 | Todos | Gratis |
+| ⏳ Prueba | 15 días | 1 | Agenda, ventas, equipo y soporte | Gratis |
+| ▫️ Esencial | 365 días | 2 | Agenda, ventas, TPV, inventario, equipo, turnos, soporte | 29 €/mes |
+| ★ Completo | 365 días | 5 | Todos | 49 €/mes |
+| 🏢 Multi-local | 365 días | 15 | Todos | 99 €/mes |
+
+Al crear un plan eliges:
+
+- **Identificador** — interno y permanente (`beta_taller`). No se puede cambiar
+  después porque es lo que llevan firmado las licencias ya emitidas.
+- **Nombre visible, icono y color** — lo que ves tú en el panel.
+- **Duración por defecto y dispositivos** — se pueden ajustar al emitir.
+- **Módulos** — «todos los del negocio» o solo los que marques.
+- **Precio** — informativo, para acordarte de lo que cobras por ese plan.
+
+**Duplicar** copia un plan para partir de él, y **Restaurar los de fábrica**
+recupera el catálogo original.
+
+> Editar un plan **no cambia las licencias ya emitidas**: cada una lleva
+> firmada su propia copia de las condiciones. El plan nuevo se aplica cuando
+> renuevas. Es a propósito: nadie se queda sin módulos de un día para otro
+> porque hayas tocado una plantilla.
+
+### El plan es un límite real, no una etiqueta
+
+Los módulos y los dispositivos van **dentro de la firma**. En la tablet del
+cliente, la app enseña únicamente lo que cruza dos filtros: lo que el negocio
+tiene contratado y lo que su licencia concede.
+
+Eso significa que un cliente con plan Esencial no ve Contratos ni
+Fidelización aunque su negocio los tenga activados, y que editar el catálogo
+de planes en su propio dispositivo no le sirve de nada: el límite se lee de la
+licencia firmada, no del catálogo local.
+
 ### Emitir una licencia
 
 1. **Licencias → Emitir licencia**.
-2. Elige negocio, plan, número de dispositivos y días de vigencia
-   (**0 = perpetua**).
-3. Se descarga `licencia_CODIGO.json`.
+2. Elige **negocio** y **plan**.
+3. Decide cuándo caduca:
+   - **Dentro de X días** — parte de la duración del plan.
+   - **Un día concreto que yo elija** — deja de funcionar al terminar ese día.
+     Es lo que quieres cuando el cliente paga hasta una fecha fija.
+   - **Nunca** — licencia perpetua.
+4. Ajusta los dispositivos y, si quieres, añade una **nota interna**
+   («pagado por transferencia»). La nota es solo para ti: viaja fuera de la
+   firma y no concede nada.
+5. Se descarga `licencia_CODIGO.json`.
 
 ### Instalar en el dispositivo del cliente
 
@@ -197,9 +246,17 @@ instalaciones del mismo archivo.
 ### Renovaciones
 
 Cuando quedan **15 días o menos**, el cliente ve un aviso al entrar. Desde
-**Licencias → Renovar** emites una nueva y se la instalas igual que la primera.
-La caducada deja de dar acceso, pero **los datos del negocio no se tocan**:
-al instalar la nueva vuelve todo tal y como estaba.
+**Licencias → Renovar** emites una nueva —con el mismo plan o con la vigencia
+que decidas— y se la instalas igual que la primera. La caducada deja de dar
+acceso, pero **los datos del negocio no se tocan**: al instalar la nueva vuelve
+todo tal y como estaba.
+
+La caducidad se comprueba **cada vez que se abre la app**, no solo al iniciar
+sesión. Una licencia que vence a mitad de jornada corta el acceso en cuanto se
+vuelve a abrir; no basta con dejar la sesión abierta.
+
+Si quieres cortar en una fecha exacta, emite con el modo **«un día concreto»**:
+la licencia funciona hasta el final de ese día y deja de validar al siguiente.
 
 ---
 

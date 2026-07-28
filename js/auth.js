@@ -159,6 +159,9 @@ const Auth = (() => {
       Store.recordLoginAttempt(email, true);
       Store.user = user;
       Store.business = business;
+      // El plan de la licencia recorta los módulos visibles. Se aplica antes
+      // de construir el menú, que se genera a partir de `Store.hasModule`.
+      Store.grant = License.grantOf(licencia.license);
       Store.ensureBusinessData(business.id);
       Store.saveSession();
       Store.logAction('login', `Acceso a ${business.name}`);
@@ -243,10 +246,15 @@ const Auth = (() => {
     $('#license-reason').textContent = License.REASONS[estado.reason] || 'La licencia no se ha podido verificar.';
 
     const licencia = estado.license;
+    const fechaLarga = { day: 'numeric', month: 'long', year: 'numeric' };
+    const caducada = estado.reason === 'expired';
     const filas = [
       ['Negocio', business ? business.name : licencia?.businessName || '—'],
-      licencia?.expiresAt ? ['Caducó el', S.formatDate(licencia.expiresAt.slice(0, 10), { day: 'numeric', month: 'long', year: 'numeric' })] : null,
-      licencia?.plan ? ['Plan', S.capitalize(licencia.plan)] : null,
+      licencia?.plan ? ['Plan', licencia.planLabel || S.capitalize(licencia.plan)] : null,
+      licencia?.expiresAt
+        ? [caducada ? 'Caducó el' : 'Vigente hasta', S.formatDate(licencia.expiresAt.slice(0, 10), fechaLarga)]
+        : null,
+      licencia?.devices ? ['Dispositivos', String(licencia.devices)] : null,
     ].filter(Boolean);
 
     $('#license-details').innerHTML = filas
@@ -381,5 +389,5 @@ const Auth = (() => {
     $('#login-form').reset();
   }
 
-  return { init, show, checkPassword };
+  return { init, show, checkPassword, showLicenseScreen };
 })();

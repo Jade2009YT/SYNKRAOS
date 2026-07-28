@@ -201,7 +201,7 @@ con su propio producto**.
 | **CRM** | Oportunidades con etapa e historial. Un lead ganado se convierte en negocio con un clic |
 | **Facturación** | Facturas a los clientes, control de vencidas y factura imprimible con IVA |
 | **Contratos** | Cuota y alta de cada cliente. Facturar la cuota del mes es un botón |
-| **Licencias** | Emisión, renovación y clave de firma |
+| **Licencias** | Catálogo de planes, emisión, renovación y clave de firma |
 | **Referidos** | Quién recomienda a quién y qué recompensa queda por pagar |
 | **Nóminas** | Retribución del equipo de Synkra |
 | **Alertas** | Licencias por vencer, facturas impagadas, clientes inactivos |
@@ -259,8 +259,12 @@ porque `localStorage` ronda los 5 MB por dominio y base64 infla un 33 %.
 - Todo el texto se escapa al pintarlo.
 - Los fichajes llevan **firma manuscrita** como prueba de presencia, guardada
   como vector (unos cientos de bytes) en lugar de imagen (18 KB).
-- El acceso de cada negocio requiere una **licencia firmada** por Synkra. El
-  detalle operativo está en [DISTRIBUCION.md](DISTRIBUCION.md).
+- El acceso de cada negocio requiere una **licencia firmada** por Synkra. La
+  licencia lleva dentro de la firma su plan, sus módulos, sus dispositivos y su
+  caducidad, así que el plan es un límite real: la app solo enseña lo que cruza
+  el filtro del negocio **y** el de la licencia. Retocar el archivo o el
+  catálogo local de planes no amplía nada. El detalle operativo está en
+  [DISTRIBUCION.md](DISTRIBUCION.md).
 
 > **Aviso importante.** Una aplicación que corre entera en el navegador **no es
 > un control de acceso real**: cualquiera con acceso al dispositivo y a las

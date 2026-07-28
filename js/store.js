@@ -84,6 +84,9 @@ const Store = (() => {
   let currentUser = null;
   let currentBusiness = null;
 
+  /** Lo que concede la licencia con la que se ha entrado. Ver `hasModule`. */
+  let licenseGrant = null;
+
   /** Colecciones internas de Synkra: la empresa gestionada con su propio producto. */
   const SYNKRA_COLLECTIONS = ['leads', 'facturas', 'contratos', 'nominas', 'referidos', 'wiki'];
 
@@ -94,6 +97,10 @@ const Store = (() => {
       businesses: [],
       users: [],
       businessData: {},
+      // Catálogo de planes de licencia (beta, prueba, completo…), editable
+      // desde Licencias → Planes. Arranca con los de fábrica; si Álvaro los
+      // edita o borra, `normalizeData` respeta lo guardado.
+      planes: License.PLAN_PRESETS.map(License.normalizePlan),
       licencias: [],
       synkra: { leads: [], facturas: [], contratos: [], nominas: [], referidos: [], wiki: [] },
       auditLog: [],
@@ -191,6 +198,12 @@ const Store = (() => {
     next.users = Array.isArray(next.users) ? next.users : [];
     next.auditLog = Array.isArray(next.auditLog) ? next.auditLog : [];
     next.licencias = Array.isArray(next.licencias) ? next.licencias : [];
+
+    // Si en el almacén hay catálogo, manda ese: los planes editados o
+    // borrados no vuelven a aparecer en cada arranque. Si no lo hay (datos de
+    // una versión anterior), se queda el de fábrica que puso `emptyData`.
+    if (Array.isArray(raw?.planes)) next.planes = raw.planes.map(License.normalizePlan);
+    else next.planes = next.planes.map(License.normalizePlan);
     next.outbox = Array.isArray(next.outbox) ? next.outbox : [];
     next.synkra = next.synkra && typeof next.synkra === 'object' ? next.synkra : {};
     for (const key of SYNKRA_COLLECTIONS) {
@@ -350,6 +363,7 @@ const Store = (() => {
   function clearSession() {
     currentUser = null;
     currentBusiness = null;
+    licenseGrant = null;
     S.storage.remove(SESSION_KEY);
     return false;
   }
@@ -470,8 +484,28 @@ const Store = (() => {
     return data.users.filter((user) => user.businessId === businessId);
   }
 
+  /**
+   * ¿Está disponible este módulo ahora mismo?
+   *
+   * Dos filtros encadenados: lo que el negocio tiene contratado y lo que su
+   * licencia permite. El segundo viene de datos firmados por Synkra, así que
+   * un plan «esencial» no ve el TPV aunque alguien toque el localStorage.
+   */
   function hasModule(moduleName) {
-    return Boolean(currentBusiness && currentBusiness.modules.includes(moduleName));
+    if (!currentBusiness || !currentBusiness.modules.includes(moduleName)) return false;
+    if (licenseGrant && Array.isArray(licenseGrant.modules)) {
+      return licenseGrant.modules.includes(moduleName);
+    }
+    return true;
+  }
+
+  /** Plan y límites de la licencia activa. `null` mientras no se ha entrado. */
+  function getGrant() {
+    return licenseGrant;
+  }
+
+  function setGrant(grant) {
+    licenseGrant = grant || null;
   }
 
   function isSynkraAdmin() {
@@ -840,6 +874,9 @@ const Store = (() => {
     set user(value) { currentUser = value; },
     get business() { return currentBusiness; },
     set business(value) { currentBusiness = value ? normalizeBusiness(value) : null; },
+    get grant() { return getGrant(); },
+    set grant(value) { setGrant(value); },
+    get planes() { return data.planes; },
 
     // Ciclo de vida
     load, save, seedDemoData, normalizeData, normalizeBusiness, ensureBusinessData,
@@ -851,6 +888,7 @@ const Store = (() => {
 
     // Consultas
     bucket, staff, hasModule, isSynkraAdmin, isBusinessAdmin, nextBusinessCode,
+    getGrant, setGrant,
 
     // Sincronización
     track, touch, pendingChanges, markSynced,

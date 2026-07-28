@@ -45,8 +45,9 @@
 
     Auth.init({ onAuthenticated: enterApp });
 
-    if (Store.restoreSession()) enterApp();
-    else Auth.show();
+    const sesion = await resumeSession();
+    if (sesion === 'ok') enterApp();
+    else if (sesion === 'none') Auth.show(); // 'blocked' ya muestra la licencia
 
     startClock();
     hideSplash();
@@ -76,6 +77,30 @@
   }
 
   /* ------------------------------------------------------------- SESIÓN --- */
+
+  /**
+   * Reanuda la sesión guardada comprobando la licencia otra vez.
+   *
+   * Sin esto, una licencia que caduca a mitad de jornada seguía dando acceso
+   * hasta que expirase la sesión (12 h), y bastaba con no cerrar la app para
+   * estirarla indefinidamente.
+   */
+  async function resumeSession() {
+    if (!Store.restoreSession()) return 'none';
+
+    const business = Store.business;
+    if (!business) return 'ok'; // Synkra Admin: no depende de licencia.
+
+    const licencia = await License.status(business.id);
+    if (!licencia.valid) {
+      Store.clearSession();
+      Auth.showLicenseScreen(licencia, business);
+      return 'blocked';
+    }
+
+    Store.grant = License.grantOf(licencia.license);
+    return 'ok';
+  }
 
   function enterApp() {
     $('#auth-screen').hidden = true;
@@ -2371,10 +2396,10 @@
   }
 
   /** Selector de módulos reutilizable. Devuelve un array o `null` si se cancela. */
-  function pickModules(selected, businessName) {
+  function pickModules(selected, subject, { title = 'Módulos activos', verb = 'Configuración de' } = {}) {
     return S.Modal.open({
-      title: 'Módulos activos',
-      subtitle: businessName ? `Configuración de ${businessName}` : 'Elige qué verá este negocio',
+      title,
+      subtitle: subject ? `${verb} ${subject}` : 'Elige qué verá este negocio',
       build: (api) => {
         const body = S.el('div', { class: 'modal__body' });
         const grid = S.el('div', { class: 'module-grid' });
@@ -2436,14 +2461,22 @@
         );
 
         // Sin esto, activar las licencias dejaría fuera de golpe a todos los
-        // negocios ya dados de alta.
+        // negocios ya dados de alta. Se emiten con el plan más generoso del
+        // catálogo para no recortarle módulos a nadie sin avisar.
+        const inicial =
+          (Store.data.planes || []).find((p) => p.id === 'completo') ||
+          (Store.data.planes || []).find((p) => p.modules === null) ||
+          License.normalizePlan({ id: 'completo', label: 'Completo', days: 365, devices: 3 });
+
         for (const business of Store.data.businesses) {
           const licencia = await License.issue({
             businessId: business.id,
             businessName: business.name,
-            plan: 'completo',
+            plan: inicial.id,
+            planLabel: inicial.label,
+            modules: inicial.modules,
             days: 365,
-            devices: 3,
+            devices: inicial.devices,
           });
           Store.data.licencias.push({ id: S.uid('lic'), ...licencia });
         }
@@ -2487,55 +2520,288 @@
       S.toast('Clave exportada', 'success');
     });
 
+    /* --- Catálogo de planes ------------------------------------------------- */
+
+    const planById = (id) => (Store.data.planes || []).find((plan) => plan.id === id) || null;
+
+    const TONOS = [
+      { value: 'ok', label: 'Verde · plan de pago' },
+      { value: 'info', label: 'Azul · plan estándar' },
+      { value: 'warn', label: 'Ámbar · plan temporal' },
+      { value: 'danger', label: 'Rojo · plan restringido' },
+    ];
+
+    /**
+     * Alta y edición de un plan. El identificador es permanente: es lo que
+     * viaja firmado dentro de las licencias ya emitidas, así que cambiarlo
+     * dejaría huérfanas las que están instaladas en los clientes.
+     */
+    async function editarPlan(existente) {
+      const nuevo = !existente;
+      const base = existente || License.normalizePlan({ id: '', label: '', days: 365, devices: 3 });
+
+      const identificador = nuevo
+        ? {
+            name: 'id', label: 'Identificador', required: true, width: 'half',
+            placeholder: 'beta_hosteleria', minlength: 2,
+            hint: 'Interno y permanente. Minúsculas, sin espacios.',
+            validate: (value) => {
+              if (!/^[a-z0-9_-]+$/.test(value)) return 'Solo minúsculas, números, guion y guion bajo';
+              if (planById(value)) return 'Ya existe un plan con ese identificador';
+              return null;
+            },
+          }
+        : { type: 'static', label: `Identificador: ${base.id} · permanente, no se puede cambiar` };
+
+      const values = await S.formModal({
+        title: nuevo ? 'Nuevo plan' : `Editar plan ${base.label}`,
+        subtitle: 'Define qué concede y cuánto dura por defecto',
+        fields: [
+          identificador,
+          { name: 'label', label: 'Nombre visible', required: true, width: nuevo ? 'half' : 'full', placeholder: 'Beta hostelería' },
+          { name: 'icon', label: 'Icono', width: 'half', placeholder: '🧪', hint: 'Un solo emoji' },
+          { name: 'tone', label: 'Color', type: 'select', width: 'half', options: TONOS },
+          {
+            name: 'days', label: 'Duración por defecto (días)', type: 'number', min: 0, max: 3650, width: 'half',
+            hint: '0 = perpetua. Al emitir se puede cambiar.',
+          },
+          { name: 'devices', label: 'Dispositivos', type: 'number', min: 1, max: 100, width: 'half' },
+          { name: 'price', label: 'Precio mensual (€)', type: 'number', min: 0, max: 9999, width: 'half', hint: 'Solo informativo' },
+          {
+            name: 'alcance', label: 'Módulos que incluye', type: 'select', width: 'half',
+            options: [
+              { value: 'todos', label: 'Todos los del negocio' },
+              { value: 'elegir', label: 'Solo los que yo elija' },
+            ],
+          },
+          { name: 'description', label: 'Descripción', type: 'textarea', rows: 2, placeholder: 'Para qué sirve este plan' },
+        ],
+        values: {
+          id: base.id,
+          label: base.label,
+          icon: base.icon,
+          tone: base.tone,
+          days: base.days,
+          devices: base.devices,
+          price: base.price,
+          alcance: base.modules ? 'elegir' : 'todos',
+          description: base.description,
+        },
+        submitLabel: nuevo ? 'Crear plan' : 'Guardar cambios',
+      });
+      if (!values) return null;
+
+      let modules = null;
+      if (values.alcance === 'elegir') {
+        modules = await pickModules(base.modules || Object.keys(Store.MODULE_CATALOG), values.label, {
+          title: 'Módulos del plan',
+          verb: 'Qué incluye el plan',
+        });
+        if (!modules) return null; // se canceló la selección de módulos
+      }
+
+      return License.normalizePlan({
+        id: nuevo ? values.id : base.id,
+        label: values.label,
+        icon: values.icon || '🔑',
+        tone: values.tone,
+        days: values.days,
+        devices: values.devices,
+        price: values.price,
+        modules,
+        description: values.description,
+      });
+    }
+
+    S.action('planes:new', async () => {
+      const plan = await editarPlan(null);
+      if (!plan) return;
+      Store.data.planes.push(plan);
+      Store.logAction('plan_create', `Plan ${plan.label} (${plan.id})`);
+      commit(`Plan «${plan.label}» creado`);
+    });
+
+    S.action('planes:edit', async ({ id }) => {
+      const actual = planById(id);
+      if (!actual) return;
+      const plan = await editarPlan(actual);
+      if (!plan) return;
+      Object.assign(actual, plan);
+      Store.logAction('plan_update', `Plan ${plan.label} (${plan.id})`);
+      // Aviso honesto: lo emitido lleva su propia copia firmada y no cambia.
+      const emitidas = Store.data.licencias.filter((l) => l.plan === id).length;
+      commit(
+        emitidas
+          ? `Plan actualizado. Las ${emitidas} licencias ya emitidas mantienen sus condiciones hasta que las renueves.`
+          : 'Plan actualizado'
+      );
+    });
+
+    S.action('planes:duplicate', async ({ id }) => {
+      const actual = planById(id);
+      if (!actual) return;
+      let copia = `${actual.id}_copia`;
+      let n = 2;
+      while (planById(copia)) copia = `${actual.id}_copia${n++}`;
+      Store.data.planes.push(License.normalizePlan({ ...actual, id: copia, label: `${actual.label} (copia)` }));
+      commit('Plan duplicado. Edítalo para ajustarlo.');
+    });
+
+    S.action('planes:delete', async ({ id }) => {
+      const plan = planById(id);
+      if (!plan) return;
+      const emitidas = Store.data.licencias.filter((l) => l.plan === id).length;
+      const confirmed = await S.confirm({
+        title: `Borrar plan ${plan.label}`,
+        message: emitidas
+          ? `Hay ${emitidas} licencias emitidas con este plan. Seguirán funcionando tal y como se firmaron, pero no podrás renovarlas con este plan.`
+          : 'Se quita del catálogo. No afecta a ninguna licencia.',
+        confirmLabel: 'Borrar',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+      Store.data.planes = Store.data.planes.filter((p) => p.id !== id);
+      Store.logAction('plan_delete', `Plan ${plan.label}`);
+      commit('Plan eliminado');
+    });
+
+    S.action('planes:reset', async () => {
+      const confirmed = await S.confirm({
+        title: 'Restaurar planes de fábrica',
+        message: 'Se recupera el catálogo original (beta, prueba, esencial, completo, multi-local). Los planes que hayas creado tú se pierden.',
+        confirmLabel: 'Restaurar',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+      Store.data.planes = License.PLAN_PRESETS.map(License.normalizePlan);
+      commit('Catálogo de planes restaurado');
+    });
+
+    /* --- Emisión ------------------------------------------------------------ */
+
     /** Emite el JSON firmado y lo descarga listo para copiar en la tablet. */
-    async function emitir(business, days, plan, devices) {
+    async function emitir(business, plan, { days, until, devices, notes }) {
       const licencia = await License.issue({
         businessId: business.id,
         businessName: business.name,
-        plan,
+        plan: plan.id,
+        planLabel: plan.label,
+        modules: plan.modules,
         days,
+        until,
         devices,
+        notes,
       });
       const registro = { id: S.uid('lic'), ...licencia };
       Store.data.licencias.push(registro);
       S.downloadFile(JSON.stringify(licencia, null, 2), `licencia_${business.code}.json`);
-      Store.logAction('license_issue', `${business.name} · ${days > 0 ? days + ' días' : 'perpetua'}`);
+      Store.logAction(
+        'license_issue',
+        `${business.name} · ${plan.label} · ${licencia.expiresAt ? `hasta ${licencia.expiresAt.slice(0, 10)}` : 'perpetua'}`
+      );
       return registro;
     }
 
+    /**
+     * Segundo paso de la emisión: vigencia y dispositivos, ya con los valores
+     * del plan puestos. Devuelve `null` si se cancela.
+     */
+    function vigenciaForm({ title, plan, devices, notes = '', submitLabel }) {
+      const hoy = new Date();
+      const sugerida = new Date(hoy.getTime() + (plan.days > 0 ? plan.days : 365) * 86400000);
+
+      return S.formModal({
+        title,
+        subtitle: `Plan ${plan.label} · ${plan.modules ? `${plan.modules.length} módulos` : 'todos los módulos'}`,
+        fields: [
+          {
+            name: 'modo', label: 'Cuándo caduca', type: 'select', required: true,
+            options: [
+              { value: 'dias', label: `Dentro de X días (el plan trae ${plan.days || 0})` },
+              { value: 'fecha', label: 'Un día concreto que yo elija' },
+              { value: 'perpetua', label: 'Nunca: licencia perpetua' },
+            ],
+          },
+          {
+            name: 'days', label: 'Días de vigencia', type: 'number', min: 1, max: 3650, width: 'half',
+            hint: 'Solo se usa en el modo «dentro de X días»',
+          },
+          {
+            name: 'until', label: 'Deja de funcionar después del', type: 'date', width: 'half',
+            hint: 'Solo se usa en el modo «un día concreto»',
+          },
+          { name: 'devices', label: 'Dispositivos', type: 'number', required: true, min: 1, max: 100, width: 'half' },
+          { name: 'notes', label: 'Nota interna', width: 'half', placeholder: 'Pagado por transferencia' },
+        ],
+        values: {
+          modo: plan.days > 0 ? 'dias' : 'perpetua',
+          days: plan.days > 0 ? plan.days : 365,
+          until: sugerida.toISOString().slice(0, 10),
+          devices,
+          notes,
+        },
+        submitLabel,
+        onValidate: (valores) => {
+          if (valores.modo === 'fecha') {
+            if (!valores.until) return { until: 'Elige el día en que dejará de funcionar' };
+            if (new Date(`${valores.until}T23:59:59`) <= new Date()) {
+              return { until: 'Esa fecha ya ha pasado: la licencia nacería caducada' };
+            }
+          }
+          if (valores.modo === 'dias' && !valores.days) return { days: 'Indica cuántos días' };
+          return null;
+        },
+      });
+    }
+
+    /** Traduce el modo elegido a los parámetros que entiende `License.issue`. */
+    const vigenciaDe = (valores) => ({
+      days: valores.modo === 'dias' ? valores.days : 0,
+      until: valores.modo === 'fecha' ? valores.until : null,
+      devices: valores.devices,
+      notes: valores.notes,
+    });
+
     S.action('licencias:issue', async () => {
       if (!Store.data.businesses.length) return S.toast('Crea antes un negocio.', 'warning');
+      const planes = Store.data.planes || [];
+      if (!planes.length) return S.toast('Crea antes un plan en el catálogo.', 'warning');
 
-      const values = await S.formModal({
+      const eleccion = await S.formModal({
         title: 'Emitir licencia',
         subtitle: 'Se descargará un archivo para instalar en el dispositivo del cliente',
+        size: 'sm',
         fields: [
           {
             name: 'businessId', label: 'Negocio', type: 'select', required: true,
             options: Store.data.businesses.map((b) => ({ value: b.id, label: `${b.name} (${b.code})` })),
           },
           {
-            name: 'plan', label: 'Plan', type: 'select', width: 'half',
-            options: [
-              { value: 'completo', label: 'Completo' },
-              { value: 'esencial', label: 'Esencial' },
-              { value: 'prueba', label: 'Prueba' },
-            ],
-          },
-          { name: 'devices', label: 'Dispositivos', type: 'number', min: 1, max: 50, width: 'half', value: 3 },
-          {
-            name: 'days', label: 'Días de vigencia', type: 'number', min: 0, max: 3650, value: 365,
-            hint: 'Pon 0 para una licencia perpetua',
+            name: 'plan', label: 'Plan', type: 'select', required: true,
+            options: planes.map((p) => ({
+              value: p.id,
+              label: `${p.icon} ${p.label} · ${p.days > 0 ? `${p.days} días` : 'perpetua'} · ${p.devices} disp.`,
+            })),
           },
         ],
-        values: { plan: 'completo', devices: 3, days: 365 },
+        submitLabel: 'Siguiente',
+      });
+      if (!eleccion) return;
+
+      const business = Store.data.businesses.find((b) => b.id === eleccion.businessId);
+      const plan = planById(eleccion.plan);
+      if (!business || !plan) return;
+
+      const values = await vigenciaForm({
+        title: `Licencia para ${business.name}`,
+        plan,
+        devices: plan.devices,
         submitLabel: 'Emitir y descargar',
       });
       if (!values) return;
 
-      const business = Store.data.businesses.find((b) => b.id === values.businessId);
       try {
-        await emitir(business, values.days, values.plan, values.devices);
+        await emitir(business, plan, vigenciaDe(values));
         commit(`Licencia de ${business.name} emitida y descargada`);
       } catch (error) {
         S.toast(error.message, 'error', 7000);
@@ -2548,17 +2814,29 @@
       const business = Store.data.businesses.find((b) => b.id === previa.businessId);
       if (!business) return S.toast('El negocio de esa licencia ya no existe.', 'error');
 
-      const values = await S.formModal({
+      // Si el plan se borró del catálogo, se renueva con las condiciones que
+      // llevaba firmada la licencia anterior en lugar de fallar.
+      const plan =
+        planById(previa.plan) ||
+        License.normalizePlan({
+          id: previa.plan,
+          label: previa.planLabel || previa.plan,
+          days: 365,
+          devices: previa.devices,
+          modules: Array.isArray(previa.modules) ? previa.modules : null,
+        });
+
+      const values = await vigenciaForm({
         title: `Renovar ${business.name}`,
-        size: 'sm',
-        fields: [{ name: 'days', label: 'Días de vigencia', type: 'number', required: true, min: 0, max: 3650, value: 365 }],
-        values: { days: 365 },
+        plan,
+        devices: previa.devices,
+        notes: previa.notes || '',
         submitLabel: 'Renovar y descargar',
       });
       if (!values) return;
 
       try {
-        await emitir(business, values.days, previa.plan, previa.devices);
+        await emitir(business, plan, vigenciaDe(values));
         commit('Licencia renovada. Instala el archivo nuevo en el dispositivo.');
       } catch (error) {
         S.toast(error.message, 'error', 7000);

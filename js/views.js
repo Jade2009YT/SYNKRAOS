@@ -1846,10 +1846,72 @@ const Views = (() => {
    * Emisión de licencias. Solo el equipo de Synkra llega aquí: la clave
    * privada de firma vive en este equipo y nunca se distribuye.
    */
+  /**
+   * Catálogo de planes. Cada plan es una plantilla: define qué módulos
+   * concede, cuántos dispositivos y cuánto dura por defecto. Lo que se firma
+   * en cada licencia es una copia de esas condiciones, así que editar un plan
+   * nunca cambia lo ya entregado a un cliente.
+   */
+  function planCatalog(planes, emitidas) {
+    const usos = (id) => emitidas.filter((l) => l.plan === id).length;
+
+    const tarjetas = planes.length
+      ? `<div class="plan-grid">${planes
+          .map((plan) => {
+            const modulos = plan.modules
+              ? plan.modules
+                  .map((key) => Store.MODULE_CATALOG[key]?.name)
+                  .filter(Boolean)
+                  .join(', ')
+              : 'Todos los módulos del negocio';
+            const enUso = usos(plan.id);
+            return `
+              <article class="plan-card plan-card--${esc(plan.tone)}">
+                <header class="plan-card__head">
+                  <span class="plan-card__icon" aria-hidden="true">${esc(plan.icon)}</span>
+                  <div>
+                    <h4 class="plan-card__name">${esc(plan.label)}</h4>
+                    <p class="plan-card__id">${esc(plan.id)}</p>
+                  </div>
+                  <span class="badge badge--${esc(plan.tone)}">${plan.price > 0 ? `${money(plan.price)}/mes` : 'Gratis'}</span>
+                </header>
+                ${plan.description ? `<p class="plan-card__text">${esc(plan.description)}</p>` : ''}
+                <dl class="plan-card__specs">
+                  <div><dt>Duración</dt><dd>${plan.days > 0 ? `${plan.days} días` : 'Perpetua'}</dd></div>
+                  <div><dt>Dispositivos</dt><dd>${plan.devices}</dd></div>
+                  <div><dt>Emitidas</dt><dd>${enUso}</dd></div>
+                </dl>
+                <p class="plan-card__modules">${esc(modulos)}</p>
+                <div class="plan-card__actions">
+                  <button class="btn btn--ghost btn--sm" data-action="planes:edit" data-id="${esc(plan.id)}">Editar</button>
+                  <button class="btn btn--ghost btn--sm" data-action="planes:duplicate" data-id="${esc(plan.id)}">Duplicar</button>
+                  <button class="btn btn--ghost btn--sm plan-card__danger" data-action="planes:delete" data-id="${esc(plan.id)}">Borrar</button>
+                </div>
+              </article>`;
+          })
+          .join('')}</div>`
+      : `<p class="panel__text">No hay ningún plan en el catálogo. Crea uno para poder emitir licencias.</p>`;
+
+    return section(
+      'Planes',
+      `<p class="panel__text">
+        Las plantillas con las que emites. Cada licencia se firma con los módulos y los
+        dispositivos del plan, así que un plan no es una etiqueta: es el límite real que
+        aplica la app en la tablet del cliente.
+      </p>
+      ${tarjetas}
+      <div class="panel__actions">
+        <button class="btn btn--primary btn--sm" data-action="planes:new">＋ Nuevo plan</button>
+        <button class="btn btn--ghost btn--sm" data-action="planes:reset">Restaurar los de fábrica</button>
+      </div>`
+    );
+  }
+
   function renderLicencias() {
     const tieneClave = License.hasSigningKey();
     const publica = License.getPublicKey();
     const emitidas = Store.data.licencias || [];
+    const planes = Store.data.planes || [];
 
     if (!tieneClave) {
       return `
@@ -1866,7 +1928,8 @@ const Views = (() => {
             <button class="btn btn--primary" data-action="licencias:genkey">🔑 Generar clave de firma</button>
             <button class="btn btn--ghost" data-action="licencias:importkey">Importar clave existente</button>
           </div>`
-        )}`;
+        )}
+        ${planCatalog(planes, emitidas)}`;
     }
 
     return `
@@ -1878,7 +1941,7 @@ const Views = (() => {
       ${statGrid([
         { icon: '🔑', label: 'Clave de firma', value: 'Activa', sub: 'ECDSA P-256', tone: 'ok' },
         { icon: '📜', label: 'Licencias emitidas', value: String(emitidas.length) },
-        { icon: '🏢', label: 'Negocios', value: String(Store.data.businesses.length) },
+        { icon: '🧩', label: 'Planes en catálogo', value: String(planes.length) },
         {
           icon: '⏳', label: 'Caducan en 30 días',
           value: String(emitidas.filter((l) => {
@@ -1889,6 +1952,7 @@ const Views = (() => {
           tone: 'warn',
         },
       ])}
+      ${planCatalog(planes, emitidas)}
       ${listOf(
         [...emitidas].sort((a, b) => String(b.issuedAt).localeCompare(a.issuedAt)),
         (l) => {
@@ -1900,9 +1964,10 @@ const Views = (() => {
             : dias <= 30
             ? `<span class="badge badge--warn">Caduca en ${dias} d</span>`
             : `<span class="badge badge--ok">${dias} días</span>`;
+          const alcance = Array.isArray(l.modules) ? `${l.modules.length} módulos` : 'todos los módulos';
           return listRow({
             title: l.businessName,
-            sub: `${l.businessId} · plan ${l.plan} · ${l.devices} ${l.devices === 1 ? 'dispositivo' : 'dispositivos'}`,
+            sub: `${l.businessId} · ${l.planLabel || l.plan} · ${alcance} · ${l.devices} ${l.devices === 1 ? 'dispositivo' : 'dispositivos'}${l.notes ? ` · ${l.notes}` : ''}`,
             meta: `Emitida el ${formatDate(String(l.issuedAt).slice(0, 10))}${l.expiresAt ? ` · vence el ${formatDate(String(l.expiresAt).slice(0, 10))}` : ' · sin caducidad'}`,
             badge,
             actions: [
