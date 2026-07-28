@@ -438,22 +438,29 @@ const Reports = (() => {
         .map((p) => `<td class="mark">${planIncludes(p, key) ? '<span class="yes">●</span>' : '<span class="no">—</span>'}</td>`)
         .join('')}</tr>`;
 
-    let body = `<p class="lead">Todos los planes incluyen instalación en el local, funcionamiento
-      sin conexión, copias de seguridad y soporte directo. Los dispositivos (tablet, móviles,
-      pantalla) no están incluidos en la cuota.</p>
+    const t = Store.data.tarifa;
+    const precioDe = (p) => {
+      if (!p.precio) return 'Gratis';
+      return License.esCompra(p) ? money(p.precio) : `${money(p.precio)}/mes`;
+    };
+
+    let body = `<p class="lead">La licencia <strong>se compra una vez y es tuya</strong>: no hay
+      cuota mensual ni caducidad. Incluye la instalación en tu local, el funcionamiento sin
+      conexión y ${t.soporteIncluidoMeses} meses de soporte y actualizaciones. Los dispositivos
+      (tablet, móviles, pantalla) no están incluidos.</p>
 
       <h2>Comparativa</h2>
       <table class="matrix">
         <thead><tr>${cabecera.map((h, i) => `<th${i ? ' class="plan"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
         <tbody>
-          <tr class="price"><td><strong>Cuota mensual</strong></td>${orden
-            .map((p) => `<td class="mark">${p.price > 0 ? esc(money(p.price)) : 'Gratis'}</td>`)
-            .join('')}</tr>
-          <tr class="price"><td><strong>Alta e instalación</strong></td>${orden
-            .map((p) => `<td class="mark">${p.alta > 0 ? esc(money(p.alta)) : '—'}</td>`)
+          <tr class="price"><td><strong>Precio</strong></td>${orden
+            .map((p) => `<td class="mark">${esc(precioDe(p))}</td>`)
             .join('')}</tr>
           ${fila('Dispositivos', (p) => String(p.devices))}
-          ${fila('Duración', (p) => (p.days > 0 ? `${p.days} días` : 'Sin caducidad'))}
+          ${fila('Vigencia', (p) => (p.days > 0 ? `${p.days} días` : 'Para siempre'))}
+          ${fila('Soporte anual (a partir del 2.º año)', (p) =>
+            License.esCompra(p) && p.soporte > 0 ? esc(money(p.soporte)) : '—'
+          )}
         </tbody>
       </table>
 
@@ -467,13 +474,31 @@ const Reports = (() => {
     orden.forEach((plan, i) => {
       const sube = planUpgrade(plan, orden[i - 1]);
       body += `<div class="pitch">
-        <strong>${esc(plan.icon)} ${esc(plan.label)} · ${plan.price > 0 ? esc(`${money(plan.price)}/mes`) : 'gratis'}${plan.alta > 0 ? esc(` + ${money(plan.alta)} de alta`) : ''}</strong>
+        <strong>${esc(plan.icon)} ${esc(plan.label)} · ${esc(precioDe(plan).toLowerCase())}</strong>
         ${esc(plan.pitch || plan.description)}
         ${sube.length ? `<br><em>Añade sobre ${esc(orden[i - 1].label)}: ${esc(sube.join(', '))}.</em>` : ''}
       </div>`;
     });
 
-    body += `<p class="fine">Precios sin IVA. Esta hoja es informativa y no constituye una oferta
+    body += `<h2>Si necesitas más</h2>
+      ${table(
+        ['Concepto', { label: 'Precio', num: true }],
+        [
+          ['Dispositivo adicional', esc(money(t.dispositivoExtra))],
+          ['Añadir un módulo suelto al plan', esc(money(t.moduloExtra))],
+          ['Instalación y puesta en marcha en tu local', esc(money(t.instalacion))],
+          ['Formación adicional al equipo (por hora)', esc(money(t.formacionHora))],
+        ]
+      )}
+
+      <div class="pitch">
+        <strong>Qué pasa cuando termina el soporte incluido</strong>
+        Nada: la licencia sigue funcionando igual, para siempre. El soporte anual es opcional y
+        solo cubre la atención directa y las actualizaciones nuevas. Si lo pagas por adelantado,
+        ${esc(String(t.descuentoAnualPct))} % de descuento.
+      </div>
+
+      <p class="fine">Precios sin IVA. Esta hoja es informativa y no constituye una oferta
       vinculante; las condiciones de cada negocio se recogen en su contrato. SynkraOS es una
       herramienta de gestión: la responsabilidad del registro de jornada y del tratamiento de
       datos personales corresponde a la empresa que la utiliza.</p>`;
@@ -487,50 +512,59 @@ const Reports = (() => {
    * Propuesta para un negocio concreto: la tarifa reducida a la opción que le
    * has recomendado, con su nombre y un total claro.
    */
-  function proposal({ business, plan, alta, cuota, descuento = 0, validezDias = 15, notas = '' }) {
+  function proposal({ business, plan, presupuesto, validezDias = 15, notas = '' }) {
     const modulos = plan.modules
       ? plan.modules.map(moduleName)
       : (business?.modules || Object.keys(Store.MODULE_CATALOG)).map(moduleName);
 
-    const altaFinal = Math.max(0, Number(alta) - Number(descuento || 0));
-    const anual = Number(cuota) * 10; // dos meses de regalo pagando el año
     const valida = new Date(Date.now() + validezDias * 86400000);
+    const { lineas, total, recurrente } = presupuesto;
 
-    let body = `<p class="lead">Propuesta para <strong>${esc(business?.name || '—')}</strong>${
+    let body = `<p class="lead">Presupuesto para <strong>${esc(business?.name || '—')}</strong>${
       business?.address ? ` · ${esc(business.address)}` : ''
     }.</p>
 
       <h2>Plan recomendado</h2>
       <div class="pitch">
-        <strong>${esc(plan.icon)} ${esc(plan.label)}</strong>
+        <strong>${esc(plan.icon)} ${esc(plan.label)} · ${esc(String(presupuesto.devices))} dispositivos</strong>
         ${esc(plan.pitch || plan.description)}
       </div>
 
       <h2>Qué incluye</h2>
       <ul class="cols2">${modulos.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>
 
-      <h2>Condiciones económicas</h2>
-      <table>
-        <tbody>
-          <tr><td>Alta e instalación (pago único)</td><td class="num">${esc(money(alta))}</td></tr>
-          ${descuento > 0 ? `<tr><td>Descuento comercial</td><td class="num">− ${esc(money(descuento))}</td></tr>` : ''}
-          <tr><td>Cuota mensual</td><td class="num">${esc(money(cuota))}</td></tr>
-          <tr><td>Dispositivos incluidos</td><td class="num">${esc(String(plan.devices))}</td></tr>
-        </tbody>
-        <tfoot>
-          <tr><td>A PAGAR HOY</td><td class="num">${esc(money(altaFinal))}</td></tr>
-        </tfoot>
-      </table>
-      <p class="fine">Después: ${esc(money(cuota))} al mes. Pagando el año por adelantado,
-      ${esc(money(anual))} (dos meses de regalo). Precios sin IVA.</p>`;
+      <h2>Presupuesto</h2>
+      ${table(
+        ['Concepto', 'Detalle', { label: 'Importe', num: true }],
+        lineas.map((l) => [esc(l.concepto), esc(l.detalle || ''), esc(money(l.importe))]),
+        ['TOTAL', License.esCompra(plan) ? 'Pago único' : 'Pago inicial', esc(money(total))]
+      )}`;
+
+    if (License.esCompra(plan)) {
+      body += `<div class="pitch">
+        <strong>La licencia es tuya para siempre</strong>
+        No hay cuota mensual ni caducidad: se paga una vez y el programa sigue funcionando
+        aunque no vuelvas a pagar nada nunca más.
+        ${
+          recurrente.importe > 0
+            ? `El soporte y las actualizaciones están incluidos los primeros
+               ${esc(String(recurrente.desde))} meses. A partir de ahí son
+               ${esc(money(recurrente.importe))} al año, y son opcionales
+               (${esc(money(recurrente.anticipado))} pagándolos por adelantado).`
+            : 'Soporte incluido.'
+        }
+      </div>`;
+    } else {
+      body += `<p class="fine">Después: ${esc(money(recurrente.importe))} al mes.</p>`;
+    }
 
     if (notas) body += `<h2>Notas</h2><p class="clause">${esc(notas)}</p>`;
 
-    body += `<p class="fine">Propuesta válida hasta el
+    body += `<p class="fine">Precios sin IVA. Presupuesto válido hasta el
       ${esc(formatDate(valida.toISOString().slice(0, 10), { day: 'numeric', month: 'long', year: 'numeric' }))}.
       Los dispositivos (tablet, móviles y pantalla) no están incluidos.</p>`;
 
-    return open(`Propuesta · ${business?.name || 'negocio'}`, body, { emisor: SYNKRA });
+    return open(`Presupuesto · ${business?.name || 'negocio'}`, body, { emisor: SYNKRA });
   }
 
   /* ----------------------------------------------------------- CONTRATO -- */
@@ -549,10 +583,14 @@ const Reports = (() => {
    *
    * No se abre el diálogo de impresión automáticamente: primero se rellena.
    */
-  function contract({ business, plan, cuota, alta, inicio, meses = 12, permanencia = 12, notas = '' }) {
-    const fin = (() => {
+  function contract({ business, plan, presupuesto, inicio, notas = '' }) {
+    const compra = License.esCompra(plan);
+    const t = Store.data.tarifa;
+    const { total, recurrente, devices } = presupuesto;
+
+    const finSoporte = (() => {
       const d = new Date(`${inicio}T00:00:00`);
-      d.setMonth(d.getMonth() + Number(meses || 12));
+      d.setMonth(d.getMonth() + Number(recurrente.desde || t.soporteIncluidoMeses));
       return d.toISOString().slice(0, 10);
     })();
     const largo = (iso) => formatDate(iso, { day: 'numeric', month: 'long', year: 'numeric' });
@@ -583,14 +621,26 @@ const Reports = (() => {
       <h2>Objeto y condiciones</h2>
       <table>
         <tbody>
-          <tr><td><strong>Servicio</strong></td><td>Licencia de uso de SynkraOS e instalación en los dispositivos del Cliente</td></tr>
-          <tr><td><strong>Plan contratado</strong></td><td>${esc(plan.label)}</td></tr>
-          <tr><td><strong>Dispositivos</strong></td><td>${esc(String(plan.devices))}</td></tr>
-          <tr><td><strong>Alta e instalación</strong></td><td>${esc(money(alta))} (pago único)</td></tr>
-          <tr><td><strong>Cuota</strong></td><td>${esc(money(cuota))} al mes</td></tr>
-          <tr><td><strong>Inicio</strong></td><td>${esc(largo(inicio))}</td></tr>
-          <tr><td><strong>Vencimiento</strong></td><td>${esc(largo(fin))}</td></tr>
-          <tr><td><strong>Forma de pago</strong></td><td>${gap('', 'domiciliación / transferencia')} · IBAN ${gap('', 'IBAN')}</td></tr>
+          <tr><td><strong>Servicio</strong></td><td>${
+            compra
+              ? 'Compra de licencia perpetua de SynkraOS e instalación en los dispositivos del Cliente'
+              : 'Licencia de uso de SynkraOS por suscripción e instalación en los dispositivos del Cliente'
+          }</td></tr>
+          <tr><td><strong>Plan</strong></td><td>${esc(plan.label)}</td></tr>
+          <tr><td><strong>Dispositivos</strong></td><td>${esc(String(devices))}</td></tr>
+          ${
+            compra
+              ? `<tr><td><strong>Precio de la licencia</strong></td><td>${esc(money(total))} · pago único</td></tr>
+                 <tr><td><strong>Vigencia de la licencia</strong></td><td>Perpetua, sin caducidad</td></tr>
+                 <tr><td><strong>Soporte incluido</strong></td><td>Hasta el ${esc(largo(finSoporte))}</td></tr>
+                 <tr><td><strong>Soporte posterior</strong></td><td>${
+                   recurrente.importe > 0 ? `${esc(money(recurrente.importe))} al año · opcional` : 'No procede'
+                 }</td></tr>`
+              : `<tr><td><strong>Pago inicial</strong></td><td>${esc(money(total))}</td></tr>
+                 <tr><td><strong>Cuota</strong></td><td>${esc(money(recurrente.importe))} al mes</td></tr>`
+          }
+          <tr><td><strong>Fecha de entrega</strong></td><td>${esc(largo(inicio))}</td></tr>
+          <tr><td><strong>Forma de pago</strong></td><td>${gap('', 'transferencia / efectivo')} · IBAN ${gap('', 'IBAN')}</td></tr>
         </tbody>
       </table>
 
@@ -599,45 +649,79 @@ const Reports = (() => {
 
       <h2>Cláusulas</h2>
       <ol class="clauses">
-        <li><strong>Objeto.</strong> El Proveedor cede al Cliente el derecho de uso no exclusivo e
-          intransferible de SynkraOS en el plan indicado, e instala la aplicación en los
-          dispositivos del Cliente. La propiedad intelectual del software sigue siendo del Proveedor.</li>
+        <li><strong>Objeto.</strong> El Proveedor ${
+          compra
+            ? 'vende al Cliente una licencia de uso perpetua, no exclusiva e intransferible de SynkraOS'
+            : 'cede al Cliente el derecho de uso no exclusivo e intransferible de SynkraOS'
+        } en el plan indicado, e instala la aplicación en los dispositivos del Cliente. La
+          propiedad intelectual del software sigue siendo del Proveedor: lo que se
+          ${compra ? 'compra' : 'contrata'} es el derecho de uso, no el programa.</li>
 
         <li><strong>Alcance de la licencia.</strong> La licencia habilita el número de dispositivos
-          indicado. Para usarla en más dispositivos hay que ampliar el plan. El Cliente no puede
-          ceder, revender ni sublicenciar la aplicación a terceros.</li>
+          indicado. Para usarla en más dispositivos hay que ampliar la licencia, al precio de la
+          tarifa vigente. El Cliente no puede ceder, revender ni sublicenciar la aplicación a
+          terceros, ni instalarla en un negocio distinto del indicado.</li>
 
-        <li><strong>Duración y renovación.</strong> El contrato entra en vigor en la fecha de inicio
-          y vence en la de vencimiento. Se renueva por periodos iguales salvo que cualquiera de las
-          partes avise por escrito con ${gap(String(30), 'días')} días de antelación.
-          ${permanencia > 0 ? `Se acuerda una permanencia inicial de ${esc(String(permanencia))} meses.` : 'No se acuerda permanencia.'}</li>
+        ${
+          compra
+            ? `<li><strong>Duración.</strong> La licencia es <strong>perpetua</strong>: una vez
+                 pagada, el Cliente puede seguir usando la versión entregada indefinidamente, sin
+                 cuotas ni renovaciones. Este contrato no tiene fecha de vencimiento ni permanencia.</li>
 
-        <li><strong>Precio y pago.</strong> El alta se abona a la firma. La cuota se factura por
-          meses anticipados. Los precios no incluyen IVA. El impago de una cuota faculta al
-          Proveedor a suspender el servicio previo aviso de ${gap(String(15), 'días')} días.</li>
+               <li><strong>Precio y pago.</strong> El precio de ${esc(money(total))} se abona
+                 ${gap('a la entrega', 'a la firma / a la entrega')} y es un pago único. Los precios no
+                 incluyen IVA. La licencia se entrega una vez cobrado el importe.</li>
+
+               <li><strong>Soporte y actualizaciones.</strong> El precio incluye soporte por teléfono
+                 y correo en horario laboral y las actualizaciones publicadas hasta el
+                 ${esc(largo(finSoporte))}. A partir de esa fecha, ${
+                   recurrente.importe > 0
+                     ? `el Cliente puede contratar el mantenimiento anual por ${esc(money(recurrente.importe))} al año.
+                        <strong>Es opcional</strong>: si no lo contrata, la aplicación sigue funcionando
+                        exactamente igual, pero no recibirá versiones nuevas ni atención prioritaria.`
+                     : 'las partes acordarán las condiciones de soporte que procedan.'
+                 } No incluye el suministro, la reparación ni la sustitución de los dispositivos.</li>`
+            : `<li><strong>Duración y renovación.</strong> El contrato entra en vigor en la fecha
+                 indicada y se renueva por periodos iguales salvo que cualquiera de las partes avise
+                 por escrito con ${gap(String(30), 'días')} días de antelación.</li>
+
+               <li><strong>Precio y pago.</strong> El pago inicial se abona a la firma. La cuota se
+                 factura por meses anticipados. Los precios no incluyen IVA. El impago de una cuota
+                 faculta al Proveedor a suspender el servicio previo aviso de
+                 ${gap(String(15), 'días')} días.</li>
+
+               <li><strong>Soporte y actualizaciones.</strong> La cuota incluye soporte por teléfono
+                 y correo en horario laboral y las actualizaciones de la aplicación. No incluye el
+                 suministro, la reparación ni la sustitución de los dispositivos.</li>`
+        }
 
         <li><strong>Datos del Cliente.</strong> La información introducida en la aplicación es
           propiedad del Cliente. Se almacena en sus propios dispositivos y es exportable en
-          cualquier momento desde la propia aplicación. A la terminación del contrato, el Cliente
-          conserva sus datos y sus copias de seguridad.</li>
+          cualquier momento desde la propia aplicación. El Proveedor no retiene copia de los datos
+          del Cliente.</li>
 
         <li><strong>Protección de datos.</strong> El Cliente es responsable del tratamiento de los
           datos personales de su personal y de su clientela. El Proveedor actúa como encargado del
           tratamiento únicamente en las tareas de soporte e instalación, conforme al Reglamento
           (UE) 2016/679, y no accede a los datos salvo petición expresa del Cliente.</li>
 
-        <li><strong>Soporte y actualizaciones.</strong> La cuota incluye soporte por teléfono y
-          correo en horario laboral, y las actualizaciones de la aplicación. No incluye el
-          suministro, la reparación ni la sustitución de los dispositivos.</li>
-
         <li><strong>Alcance del servicio.</strong> SynkraOS es una herramienta de gestión. El
           cumplimiento de las obligaciones legales del Cliente, incluido el registro de jornada,
           corresponde al propio Cliente. El Proveedor no responde de sanciones derivadas de un uso
           incorrecto o incompleto de la aplicación.</li>
 
-        <li><strong>Terminación.</strong> Cualquiera de las partes puede resolver el contrato por
-          incumplimiento grave de la otra, previo requerimiento por escrito y un plazo de quince
-          días para subsanarlo.</li>
+        ${
+          compra
+            ? `<li><strong>Garantía y revocación.</strong> El Proveedor garantiza durante
+                 ${gap(String(12), 'meses')} meses que la aplicación funciona conforme a lo descrito, y
+                 corregirá sin coste los defectos que se le comuniquen en ese plazo. La licencia
+                 solo puede revocarse si el Cliente incumple la cláusula de alcance (revenderla,
+                 cederla o instalarla en otro negocio), previo requerimiento por escrito y quince
+                 días para subsanarlo.</li>`
+            : `<li><strong>Terminación.</strong> Cualquiera de las partes puede resolver el contrato
+                 por incumplimiento grave de la otra, previo requerimiento por escrito y un plazo de
+                 quince días para subsanarlo.</li>`
+        }
 
         <li><strong>Fuero.</strong> Para cualquier controversia las partes se someten a los
           juzgados y tribunales de ${gap('', 'localidad')}, con renuncia a cualquier otro fuero.</li>
@@ -656,7 +740,7 @@ const Reports = (() => {
         <div class="sig__box"><div class="sig__line">Por el Cliente</div></div>
       </div>`;
 
-    return open(`Contrato · ${business?.name || 'cliente'}`, body, {
+    return open(`${compra ? 'Contrato de compra' : 'Contrato'} · ${business?.name || 'cliente'}`, body, {
       emisor: SYNKRA,
       subtitulo: `Plan ${plan.label} · ${largo(inicio)}`,
       autoPrint: false, // primero se rellena, luego se imprime

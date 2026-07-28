@@ -69,6 +69,19 @@ const Store = (() => {
   };
 
   /**
+   * Los importes que no dependen del plan. Es lo que hace que el precio final
+   * «dependa de lo que quieran»: se parte del plan y se suman los extras.
+   */
+  const DEFAULT_TARIFA = {
+    dispositivoExtra: 40, // por cada dispositivo por encima de los del plan
+    moduloExtra: 90, // añadir un módulo suelto a un plan que no lo trae
+    instalacion: 120, // desplazamiento y puesta en marcha en el local
+    formacionHora: 35, // formación adicional al equipo
+    soporteIncluidoMeses: 12, // mantenimiento incluido con la compra
+    descuentoAnualPct: 15, // descuento si pagan el mantenimiento por adelantado
+  };
+
+  /**
    * Chuletas de venta e instalación. Viven en el código, no solo en los datos
    * de demostración, para poder reinstalarlas en cualquier momento desde
    * Wiki → Chuletas de Synkra sin perder las notas propias.
@@ -82,35 +95,51 @@ const Store = (() => {
       titulo: 'Qué diferencia a cada plan (y cómo contarlo)',
       categoria: 'Ventas',
       contenido: [
-        'La escalera va de menos a más. Nunca empieces por el precio: empieza por el problema que tiene delante.',
+        'LO PRIMERO, Y SIEMPRE: esto SE COMPRA, no se alquila.',
+        'Un solo pago y la licencia es suya para siempre. Ni cuotas ni caducidad.',
+        'Es el mejor argumento que tienes: dilo en la primera frase.',
+        '',
+        'La escalera va de menos a más. Nunca empieces por el precio: empieza por el',
+        'problema que tiene delante.',
         '',
         'PRUEBA · 15 días · 1 dispositivo · gratis',
         '  Agenda, ventas, equipo y soporte. Es para que lo toquen, no para trabajar.',
-        '  Frase: «Te lo dejo 15 días en tu tablet. Si a los 15 días no te ha ahorrado tiempo, no me llames.»',
+        '  Frase: «Te lo dejo 15 días en tu tablet. Si no te ha ahorrado tiempo, no me llames.»',
         '',
         'BETA · 90 días · 5 dispositivos · gratis',
         '  Todo abierto. Se da a los primeros clientes a cambio de opinión y de poder nombrarlos.',
         '  Frase: «Te lo doy tres meses completo. Lo único que te pido es que me digas qué te falta.»',
         '',
-        'ESENCIAL · 29 €/mes · 149 € alta · 2 dispositivos',
+        'BÁSICO · 500 € · 3 dispositivos · para siempre',
         '  Agenda, ventas, TPV, inventario, equipo y fichajes, turnos y soporte.',
         '  NO lleva: contratos y documentos, fidelización, ni lo específico del sector',
         '  (cocina y mesas, delivery, vehículos, órdenes de taller).',
         '  Frase: «Si sois tú y una persona más, con esto vas sobrado.»',
         '',
-        'COMPLETO · 49 €/mes · 199 € alta · 5 dispositivos',
-        '  Todos los módulos de su sector. Es el plan normal y el que deberías cerrar.',
-        '  Lo que añade sobre Esencial es lo que más se nota: contratos del personal,',
+        'COMPLETO · 750 € · 6 dispositivos · para siempre',
+        '  Todos los módulos de su sector. Es el que deberías cerrar casi siempre.',
+        '  Lo que añade sobre Básico es lo que más se nota: contratos del personal,',
         '  fidelización de clientes y el módulo propio de su negocio.',
-        '  Frase: «Por 20 € más al mes tienes lo tuyo: las mesas / los coches / el reparto.»',
+        '  Frase: «Por 250 € más lo tienes todo, y es una vez en la vida.»',
         '',
-        'MULTI-LOCAL · 99 €/mes · 299 € alta · 15 dispositivos',
-        '  Lo mismo que Completo pero con dispositivos para varios locales o turnos.',
+        'MULTI-LOCAL · 1.000 € · 15 dispositivos · para siempre',
+        '  Lo mismo que Completo con dispositivos para varios locales o turnos.',
         '  Frase: «Si tienes dos sitios, esto sale más barato que dos licencias sueltas.»',
         '',
-        'REGLA: la diferencia entre Esencial y Completo son 20 €/mes. Si dudan,',
-        'que empiecen en Completo con el alta rebajada, no en Esencial: bajar de plan',
-        'después es fácil, subir cuesta otra conversación.',
+        'LO QUE SE SUMA SI PIDEN MÁS',
+        '  Dispositivo adicional        40 €',
+        '  Módulo suelto añadido        90 €',
+        '  Instalación en el local     120 €',
+        '  Formación extra (hora)       35 €',
+        '  Mantenimiento anual     120-200 € · primer año incluido · OPCIONAL',
+        '',
+        'REGLA: entre Básico y Completo hay 250 € una sola vez. Si dudan, que se lleven',
+        'Completo: subir después cuesta otra conversación y otra visita.',
+        '',
+        'EL MANTENIMIENTO ES OPCIONAL Y HAY QUE DECIRLO',
+        '  Si no lo pagan, el programa sigue funcionando exactamente igual para siempre.',
+        '  Lo que dejan de tener es soporte y versiones nuevas. Decirlo claro genera',
+        '  más confianza que esconderlo, y casi todos acaban pagándolo.',
       ].join('\n'),
     },
     {
@@ -119,8 +148,16 @@ const Store = (() => {
       categoria: 'Ventas',
       contenido: [
         '«Es caro.»',
-        '  → ¿Comparado con qué? Suma lo que ya pagas: TPV, agenda online, gestor de fichajes.',
-        '    Casi siempre pasan de 60 €. Aquí es una sola cosa y una sola cuota.',
+        '  → ¿Comparado con qué? Suma lo que pagarías al mes en TPV, agenda online y',
+        '    control de fichajes: rondan los 60 €. En un año son 720 €, y al año',
+        '    siguiente otros 720. Esto se paga UNA VEZ y es tuyo. En diez meses',
+        '    ya te ha salido más barato, y de ahí en adelante es gratis.',
+        '    Esta cuenta es tu mejor argumento: hazla delante de él, en papel.',
+        '',
+        '«¿Y esto es una cuota mensual?»',
+        '  → No. Se compra una vez y es tuyo para siempre. Sin caducidad y sin recibos.',
+        '    Lo único opcional es el mantenimiento anual, y si no lo pagas el',
+        '    programa sigue funcionando igual.',
         '',
         '«Ya tengo un programa.»',
         '  → Perfecto, ¿y los fichajes? ¿Y las citas? Casi nadie lo tiene todo en uno.',
@@ -143,8 +180,15 @@ const Store = (() => {
         '    delante de él. Sin fecha, «me lo pienso» es un no.',
         '',
         '«¿Me lo dejas más barato?»',
-        '  → El alta se negocia, la cuota NO. Puedes bajar el alta hasta la mitad para cerrar.',
-        '    Por debajo de 29 €/mes se pierde dinero solo con el soporte.',
+        '  → Margen: puedes quitar la instalación (120 €) y bajar hasta un 10 % del plan.',
+        '    Por debajo de 450 € en Básico y 650 € en Completo, NO. Cuenta las horas:',
+        '    la visita, la instalación, la formación y el primer mes de llamadas.',
+        '  → Mejor que bajar el precio: regala un dispositivo extra o dos horas de',
+        '    formación. Le suena igual de bien y a ti te cuesta mucho menos.',
+        '',
+        '«¿Puedo pagarlo a plazos?»',
+        '  → Sí: mitad a la firma y mitad al mes de estar funcionando. Nunca entregues',
+        '    la licencia sin haber cobrado al menos la mitad.',
       ].join('\n'),
     },
     {
@@ -184,28 +228,45 @@ const Store = (() => {
       titulo: 'Precios, descuentos y hasta dónde puedes bajar',
       categoria: 'Ventas',
       contenido: [
-        'TARIFA',
-        '  Esencial      149 € alta + 29 €/mes',
-        '  Completo      199 € alta + 49 €/mes   ← el objetivo',
-        '  Multi-local   299 € alta + 99 €/mes',
-        '  Anual: 10 meses por 12 (dos meses de regalo si paga el año por delante).',
+        'TARIFA · pago único, licencia para siempre',
+        '  Básico        500 €    3 dispositivos',
+        '  Completo      750 €    6 dispositivos   ← el objetivo',
+        '  Multi-local  1.000 €  15 dispositivos',
         '',
-        'QUÉ PUEDES TOCAR',
-        '  El alta: hasta la mitad para cerrar en el momento.',
-        '  Un mes gratis al principio: sí, si firma el año.',
-        '  La cuota: NO. Nunca por debajo de 29 €.',
+        'EXTRAS',
+        '  Dispositivo adicional     40 €',
+        '  Módulo suelto             90 €',
+        '  Instalación en el local  120 €',
+        '  Formación (hora)          35 €',
         '',
-        'POR QUÉ NO SE BAJA LA CUOTA',
-        '  El soporte de un cliente cuesta más o menos una hora al mes entre dudas,',
-        '  cambios y renovaciones. Por debajo de 29 € estás pagando tú por trabajar.',
+        'DESPUÉS DE LA VENTA',
+        '  Mantenimiento anual: 120 € (Básico), 150 € (Completo), 200 € (Multi).',
+        '  El primer año va incluido. Es OPCIONAL: sin él la app sigue funcionando,',
+        '  pero no hay soporte ni versiones nuevas.',
+        '  Pagándolo por adelantado, 15 % de descuento.',
+        '',
+        'SUELO DE PRECIO · no bajes de aquí',
+        '  Básico 450 € · Completo 650 € · Multi 900 €.',
+        '  Antes de bajar el precio, quita la instalación o regala un dispositivo:',
+        '  suena igual de bien y te cuesta mucho menos.',
+        '',
+        'FORMA DE COBRO',
+        '  Mitad a la firma, mitad al mes de estar funcionando.',
+        '  NUNCA entregues la licencia sin haber cobrado al menos la mitad.',
         '',
         'REFERIDOS',
-        '  Cliente que trae cliente: 49 € de descuento en su siguiente cuota,',
-        '  cuando el nuevo haya pagado su primera factura. No antes.',
+        '  Cliente que trae cliente: 100 € para él (en metálico o en mantenimiento),',
+        '  cuando el nuevo haya pagado. No antes.',
         '',
         'LO QUE NO ESTÁ INCLUIDO',
         '  Los dispositivos. La tablet, los móviles y la tele los pone el cliente,',
-        '  o se los compras tú y se los facturas aparte. No los metas en la cuota.',
+        '  o se los compras tú y se los facturas aparte. Nunca los metas en el precio',
+        '  de la licencia: te comen el margen y encima cargas con la garantía.',
+        '',
+        'LA CUENTA QUE CONVENCE',
+        '  Un TPV + agenda online + fichajes por suscripción: ~60 €/mes = 720 €/año.',
+        '  SynkraOS Completo: 750 € UNA VEZ. Al mes 11 ya está amortizado.',
+        '  Hazla en papel delante de él.',
       ].join('\n'),
     },
     {
@@ -289,33 +350,43 @@ const Store = (() => {
         '  Si es el propio administrador, se hace desde el panel de Synkra.',
         '',
         '«¿Puedo usarlo en casa también?»',
-        '  Cada licencia lleva un número de dispositivos. Si necesita más, se sube',
-        '  de plan o se le emite una licencia con más dispositivos.',
+        '  Cada licencia lleva un número de dispositivos. Si necesita más, son 40 €',
+        '  por dispositivo: se emite una licencia nueva con el número ampliado y se',
+        '  instala en todos. No cuesta más trabajo que la primera vez.',
       ].join('\n'),
     },
     {
       clave: 'renovaciones',
-      titulo: 'Renovaciones: cuándo llamar y qué decir',
+      titulo: 'Mantenimiento anual: cuándo llamar y qué decir',
       categoria: 'Soporte',
       contenido: [
-        'CUÁNDO',
-        '  A los 30 días de caducar aparece el aviso en Alertas.',
-        '  A los 15 días el cliente ve el aviso al entrar.',
-        '  Llama tú a los 30. Si esperas a los 15, la llamada ya es de urgencia.',
+        'OJO: la licencia comprada NO caduca. Aquí no se renueva nada obligatorio.',
+        'Lo que se ofrece al año es el mantenimiento, y es opcional.',
+        '',
+        'CUÁNDO LLAMAR',
+        '  Un mes antes de que se cumpla el año de la entrega.',
+        '  Llama tú. Si esperas a que llamen ellos, no llaman.',
         '',
         'QUÉ DECIR',
-        '  «Te caduca el día X. Te preparo la renovación de otro año, ¿seguimos igual',
-        '   o has crecido y necesitas más dispositivos?»',
-        '  Es el momento natural de subir de Esencial a Completo. Aprovéchalo.',
+        '  «Se cumple el año. Tu programa sigue funcionando igual, eso no cambia.',
+        '   Lo que se acaba es el soporte y las versiones nuevas. ¿Te lo renuevo?»',
+        '  Di primero lo que NO pierde. Genera confianza y venden más así.',
         '',
-        'CÓMO',
-        '  Licencias → Renovar → eliges vigencia → se descarga el archivo nuevo.',
-        '  Se lo instalas igual que la primera vez, en cada dispositivo.',
+        'CÓMO SUBIR LA VENTA',
+        '  Es el momento natural de preguntar si han crecido: más dispositivos,',
+        '  otro local, el módulo que no compraron. Ahí está el dinero de verdad,',
+        '  no en los 150 € del mantenimiento.',
         '',
-        'SI NO RENUEVA',
-        '  La app deja de dar acceso, pero los datos siguen en el dispositivo intactos.',
-        '  Díselo: no es un castigo, es que la licencia venció. Si vuelve, entra',
-        '  con todo su histórico donde lo dejó.',
+        'SI NO LO QUIERE',
+        '  Perfecto, y que se note que no pasa nada. Sigue funcionando todo.',
+        '  Apunta la fecha y vuelve a llamar al año siguiente: muchos lo contratan',
+        '  la segunda vez, cuando echan de menos una versión nueva.',
+        '',
+        'LICENCIAS CON FECHA (prueba y beta)',
+        '  Esas sí caducan. A los 15 días el cliente ve el aviso al entrar y a los',
+        '  30 aparece en Alertas. Cuando caduca, la app deja de dar acceso pero',
+        '  los datos siguen intactos: al instalar la licencia comprada vuelve',
+        '  todo con su histórico donde lo dejó. Díselo, quita mucho miedo.',
       ].join('\n'),
     },
   ];
@@ -353,6 +424,7 @@ const Store = (() => {
       // desde Licencias → Planes. Arranca con los de fábrica; si Álvaro los
       // edita o borra, `normalizeData` respeta lo guardado.
       planes: License.PLAN_PRESETS.map(License.normalizePlan),
+      tarifa: { ...DEFAULT_TARIFA },
       licencias: [],
       synkra: { leads: [], facturas: [], contratos: [], nominas: [], referidos: [], wiki: [] },
       auditLog: [],
@@ -456,6 +528,8 @@ const Store = (() => {
     // una versión anterior), se queda el de fábrica que puso `emptyData`.
     if (Array.isArray(raw?.planes)) next.planes = raw.planes.map(License.normalizePlan);
     else next.planes = next.planes.map(License.normalizePlan);
+
+    next.tarifa = { ...DEFAULT_TARIFA, ...(next.tarifa && typeof next.tarifa === 'object' ? next.tarifa : {}) };
     next.outbox = Array.isArray(next.outbox) ? next.outbox : [];
     next.synkra = next.synkra && typeof next.synkra === 'object' ? next.synkra : {};
     for (const key of SYNKRA_COLLECTIONS) {
@@ -749,6 +823,59 @@ const Store = (() => {
       }
     }
     return { nuevas, actualizadas };
+  }
+
+  /**
+   * Presupuesto de una venta. Devuelve las líneas y los dos importes que le
+   * importan al cliente: lo que paga hoy y lo que pagará cada año.
+   *
+   * Es lo que responde a «depende de lo que quieran»: se parte del precio del
+   * plan y se suma lo que pida de más.
+   */
+  function quote({
+    plan,
+    devices = plan.devices,
+    modulosExtra = 0,
+    instalacion = true,
+    formacionHoras = 0,
+    descuento = 0,
+    soporte = true,
+  }) {
+    const t = data.tarifa;
+    const lineas = [];
+    const add = (concepto, importe, detalle = '') => {
+      if (importe) lineas.push({ concepto, importe, detalle });
+    };
+
+    if (License.esCompra(plan)) {
+      add(`Licencia ${plan.label}`, plan.precio, `${plan.devices} dispositivos incluidos`);
+      const extra = Math.max(0, Number(devices) - plan.devices);
+      add('Dispositivos adicionales', extra * t.dispositivoExtra, `${extra} × ${t.dispositivoExtra} €`);
+      add('Módulos adicionales', modulosExtra * t.moduloExtra, `${modulosExtra} × ${t.moduloExtra} €`);
+    } else {
+      add('Alta e instalación', plan.alta);
+    }
+
+    if (instalacion && License.esCompra(plan)) {
+      add('Instalación y puesta en marcha', t.instalacion, 'Desplazamiento incluido');
+    }
+    add('Formación adicional', formacionHoras * t.formacionHora, `${formacionHoras} h × ${t.formacionHora} €`);
+    add('Descuento comercial', -Math.abs(Number(descuento) || 0));
+
+    const total = lineas.reduce((suma, linea) => suma + linea.importe, 0);
+
+    // Lo que se cobra después de la venta: mantenimiento anual (con el primer
+    // periodo incluido) o la cuota mensual, según la modalidad del plan.
+    const recurrente = License.esCompra(plan)
+      ? {
+          tipo: 'anual',
+          importe: soporte ? plan.soporte : 0,
+          desde: t.soporteIncluidoMeses,
+          anticipado: soporte ? Math.round(plan.soporte * (1 - t.descuentoAnualPct / 100)) : 0,
+        }
+      : { tipo: 'mensual', importe: plan.precio, desde: 0, anticipado: 0 };
+
+    return { lineas, total: Math.max(0, total), recurrente, devices: Number(devices) || plan.devices };
   }
 
   /** Colecciones del negocio activo, siempre con forma válida. */
@@ -1089,29 +1216,33 @@ const Store = (() => {
       },
       {
         id: S.uid('lead'), nombre: 'Peluquería Nova', contacto: 'Marta', sector: 'peluqueria',
-        telefono: '+34 611 900 300', email: '', valor: 588, estado: 'nuevo', notas: 'Contacto en frío desde Instagram.',
+        telefono: '+34 611 900 300', email: '', valor: 750, estado: 'nuevo', notas: 'Contacto en frío desde Instagram.',
         timeline: [{ at: iso(1), texto: 'Oportunidad creada', by: 'Álvaro Rodrigo' }],
         createdAt: iso(1),
       },
     ];
 
+    // Ventas de licencia: pago único y `fin` marca hasta cuándo llega el
+    // mantenimiento incluido, no una caducidad de la licencia.
     data.synkra.contratos = [
-      { id: S.uid('csk'), businessId: 'PELU-001', plan: 'completo', cuota: 49, alta: 199, inicio: hace(120), fin: enDiasIso(245), estado: 'activo', notas: '', createdAt: iso(120) },
-      { id: S.uid('csk'), businessId: 'REST-001', plan: 'multi', cuota: 99, alta: 299, inicio: hace(80), fin: enDiasIso(30), estado: 'activo', notas: 'Dos salas.', createdAt: iso(80) },
-      { id: S.uid('csk'), businessId: 'TALL-001', plan: 'completo', cuota: 49, alta: 199, inicio: hace(35), fin: null, estado: 'activo', notas: '', createdAt: iso(35) },
+      { id: S.uid('csk'), businessId: 'PELU-001', plan: 'completo', modalidad: 'compra', devices: 6, precio: 750, soporte: 150, cuota: 0, alta: 750, inicio: hace(120), fin: enDiasIso(245), estado: 'activo', notas: '', createdAt: iso(120) },
+      { id: S.uid('csk'), businessId: 'REST-001', plan: 'multi', modalidad: 'compra', devices: 15, precio: 1000, soporte: 200, cuota: 0, alta: 1000, inicio: hace(80), fin: enDiasIso(30), estado: 'activo', notas: 'Dos salas.', createdAt: iso(80) },
+      { id: S.uid('csk'), businessId: 'TALL-001', plan: 'completo', modalidad: 'compra', devices: 8, precio: 830, soporte: 0, cuota: 0, alta: 830, inicio: hace(35), fin: null, estado: 'activo', notas: 'Dos dispositivos de más.', createdAt: iso(35) },
     ];
 
     const year = new Date().getFullYear();
     data.synkra.facturas = [
-      { id: S.uid('fac'), numero: `F${year}-0001`, businessId: 'PELU-001', concepto: 'Alta e instalación · plan completo', importe: 199, fecha: hace(120), vencimiento: hace(105), estado: 'cobrada', cobradaEl: hace(112) },
-      { id: S.uid('fac'), numero: `F${year}-0002`, businessId: 'REST-001', concepto: 'Alta e instalación · plan multi-local', importe: 299, fecha: hace(80), vencimiento: hace(65), estado: 'cobrada', cobradaEl: hace(72) },
-      { id: S.uid('fac'), numero: `F${year}-0003`, businessId: 'PELU-001', concepto: 'Cuota SynkraOS · mes en curso', importe: 49, fecha: hace(20), vencimiento: hace(5), estado: 'emitida' },
-      { id: S.uid('fac'), numero: `F${year}-0004`, businessId: 'TALL-001', concepto: 'Cuota SynkraOS · mes en curso', importe: 49, fecha: hace(6), vencimiento: enDiasIso(9), estado: 'emitida' },
+      { id: S.uid('fac'), numero: `F${year}-0001`, businessId: 'PELU-001', concepto: 'Licencia SynkraOS · plan Completo', importe: 750, fecha: hace(120), vencimiento: hace(105), estado: 'cobrada', cobradaEl: hace(112) },
+      { id: S.uid('fac'), numero: `F${year}-0002`, businessId: 'REST-001', concepto: 'Licencia SynkraOS · plan Multi-local', importe: 1000, fecha: hace(80), vencimiento: hace(65), estado: 'cobrada', cobradaEl: hace(72) },
+      { id: S.uid('fac'), numero: `F${year}-0003`, businessId: 'TALL-001', concepto: 'Licencia SynkraOS · plan Completo + 2 dispositivos', importe: 830, fecha: hace(35), vencimiento: hace(20), estado: 'cobrada', cobradaEl: hace(30) },
+      // Vencida a propósito: así la demo enseña las alertas de impago.
+      { id: S.uid('fac'), numero: `F${year}-0004`, businessId: 'REST-001', concepto: 'Mantenimiento anual SynkraOS', importe: 200, fecha: hace(20), vencimiento: hace(5), estado: 'emitida' },
+      { id: S.uid('fac'), numero: `F${year}-0005`, businessId: 'TIEN-001', concepto: 'Licencia SynkraOS · plan Básico', importe: 500, fecha: hace(6), vencimiento: enDiasIso(9), estado: 'emitida' },
     ];
 
     data.synkra.referidos = [
-      { id: S.uid('ref'), referidoPor: 'PELU-001', nombre: 'Barbería Central', contacto: 'Diego', recompensa: 49, estado: 'convertido', recompensaPagada: false, notas: 'María se lo comentó a un amigo.', fecha: hace(14) },
-      { id: S.uid('ref'), referidoPor: 'REST-001', nombre: 'Cafetería Mónaco', contacto: '', recompensa: 49, estado: 'pendiente', recompensaPagada: false, notas: '', fecha: hace(3) },
+      { id: S.uid('ref'), referidoPor: 'PELU-001', nombre: 'Barbería Central', contacto: 'Diego', recompensa: 100, estado: 'convertido', recompensaPagada: false, notas: 'María se lo comentó a un amigo.', fecha: hace(14) },
+      { id: S.uid('ref'), referidoPor: 'REST-001', nombre: 'Cafetería Mónaco', contacto: '', recompensa: 100, estado: 'pendiente', recompensaPagada: false, notas: '', fecha: hace(3) },
     ];
 
     data.synkra.wiki = [
@@ -1132,7 +1263,7 @@ const Store = (() => {
 
   return {
     // Constantes
-    MODULE_CATALOG, BUSINESS_TYPES, BUSINESS_PRESETS, DEFAULT_HOURS, SALES_KIT,
+    MODULE_CATALOG, BUSINESS_TYPES, BUSINESS_PRESETS, DEFAULT_HOURS, SALES_KIT, DEFAULT_TARIFA,
     MAX_USERS_PER_BUSINESS, MAX_LOGIN_ATTEMPTS, MAX_ATTACHMENT_MB,
 
     // Acceso al estado
@@ -1145,6 +1276,7 @@ const Store = (() => {
     get grant() { return getGrant(); },
     set grant(value) { setGrant(value); },
     get planes() { return data.planes; },
+    get tarifa() { return data.tarifa; },
 
     // Ciclo de vida
     load, save, seedDemoData, normalizeData, normalizeBusiness, ensureBusinessData,
@@ -1157,7 +1289,7 @@ const Store = (() => {
 
     // Consultas
     bucket, staff, hasModule, isSynkraAdmin, isBusinessAdmin, nextBusinessCode,
-    getGrant, setGrant,
+    getGrant, setGrant, quote,
 
     // Sincronización
     track, touch, pendingChanges, markSynced,

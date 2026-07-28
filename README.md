@@ -12,7 +12,7 @@ Un mismo sistema sirve a tres perfiles distintos, y cada uno ve solo lo suyo:
 
 | Perfil | Qué ve |
 |---|---|
-| **Synkra Admin** | Panel de la empresa, negocios, CRM, facturación, contratos, licencias, referidos, nóminas propias, alertas, wiki y actividad |
+| **Synkra Admin** | Panel de la empresa, negocios, CRM, facturación, ventas, licencias, referidos, nóminas propias, alertas, wiki y actividad |
 | **Administración del negocio** | Agenda, TPV, ventas, cocina, sala, delivery, inventario, clientes, servicios, equipo, turnos, tareas, ausencias, nóminas, mensajes, contratos, soporte |
 | **Empleado** | Su espacio, fichaje, tareas, vacaciones, nóminas, documentos, mensajes, y los módulos operativos que le correspondan |
 
@@ -197,11 +197,11 @@ con su propio producto**.
 
 | Sección | Para qué |
 |---|---|
-| **Panel** | Ingresos recurrentes, cobros del mes, avisos y embudo comercial |
+| **Panel** | Vendido en el año, mantenimiento contratado, avisos y embudo comercial |
 | **CRM** | Oportunidades con etapa e historial. Un lead ganado se convierte en negocio con un clic |
 | **Facturación** | Facturas a los clientes, control de vencidas y factura imprimible con IVA |
-| **Contratos** | Cuota y alta de cada cliente. Facturar la cuota del mes es un botón |
-| **Licencias** | Catálogo de planes, emisión, renovación y clave de firma |
+| **Licencias** | Catálogo de planes, extras, emisión, renovación y clave de firma |
+| **Ventas** | Licencias vendidas a cada cliente, mantenimiento anual y facturación |
 | **Referidos** | Quién recomienda a quién y qué recompensa queda por pagar |
 | **Nóminas** | Retribución del equipo de Synkra |
 | **Alertas** | Licencias por vencer, facturas impagadas, clientes inactivos |
@@ -217,9 +217,9 @@ documento imprimible, y abre el diálogo del sistema — donde "Guardar como PDF
 está a un clic, tanto en Android como en escritorio.
 
 Para vender hay tres documentos más: **tarifa y comparativa** (matriz de módulos
-plan por plan), **propuesta** para un negocio concreto y **contrato**. Los dos
-primeros se generan desde el catálogo de planes, así que editar un plan cambia
-la hoja impresa sin tocar código.
+plan por plan), **presupuesto** para un negocio concreto y **contrato de
+compra**. Los tres se generan desde el catálogo de planes y la tabla de extras,
+así que cambiar un precio cambia lo impreso sin tocar código.
 
 El contrato es **editable antes de imprimir**: los huecos que no podemos saber
 (NIF, domicilio, representante, IBAN, localidad) son regiones `contenteditable`

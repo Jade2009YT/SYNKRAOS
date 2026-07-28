@@ -183,18 +183,43 @@ Un plan es la **plantilla** con la que emites: qué módulos concede, cuántos
 dispositivos y cuánto dura por defecto. Vienen cinco de fábrica y puedes crear
 los tuyos en **Licencias → Planes → Nuevo plan**.
 
-| Plan | Duración | Disp. | Módulos | Alta | Cuota |
-|---|---|---|---|---|---|
-| ⏳ Prueba | 15 días | 1 | Agenda, ventas, equipo y soporte | — | Gratis |
-| 🧪 Beta | 90 días | 5 | Todos | — | Gratis |
-| ▫️ Esencial | 365 días | 2 | Agenda, ventas, TPV, inventario, equipo, turnos, soporte | 149 € | 29 €/mes |
-| ★ Completo | 365 días | 5 | Todos | 199 € | 49 €/mes |
-| 🏢 Multi-local | 365 días | 15 | Todos | 299 € | 99 €/mes |
+**El modelo es de venta, no de suscripción.** El cliente compra la licencia una
+vez y es suya para siempre: los planes de pago nacen perpetuos (`0` días) y su
+precio es un importe único.
 
-Lo que separa **Esencial** de **Completo** son seis módulos: contratos y
+| Plan | Vigencia | Disp. | Módulos | Precio | Soporte/año |
+|---|---|---|---|---|---|
+| ⏳ Prueba | 15 días | 1 | Agenda, ventas, equipo y soporte | Gratis | — |
+| 🧪 Beta | 90 días | 5 | Todos | Gratis | — |
+| ▫️ Básico | Para siempre | 3 | Agenda, ventas, TPV, inventario, equipo, turnos, soporte | 500 € | 120 € |
+| ★ Completo | Para siempre | 6 | Todos | 750 € | 150 € |
+| 🏢 Multi-local | Para siempre | 15 | Todos | 1.000 € | 200 € |
+
+Lo que separa **Básico** de **Completo** son seis módulos: contratos y
 documentos, fidelización, cocina y mesas, delivery, vehículos, y presupuestos y
-órdenes. Es decir: Esencial lleva el día a día genérico y Completo añade lo
+órdenes. Es decir: Básico lleva el día a día genérico y Completo añade lo
 propio del sector. **Multi-local** es Completo con más dispositivos.
+
+El **mantenimiento anual es opcional** y el primer año va incluido. Si el
+cliente no lo renueva, la aplicación sigue funcionando exactamente igual: lo
+que pierde es el soporte y las versiones nuevas. Conviene decirlo claro, está
+escrito así en el contrato y en la chuleta de precios.
+
+### Extras: por qué el precio «depende de lo que quieran»
+
+Se parte del precio del plan y se suma lo que pidan de más. Los importes se
+editan en **Licencias → Extras**.
+
+| Concepto | Precio |
+|---|---|
+| Dispositivo adicional | 40 € |
+| Módulo suelto añadido | 90 € |
+| Instalación y puesta en marcha | 120 € |
+| Formación adicional (hora) | 35 € |
+| Pago adelantado del mantenimiento | −15 % |
+
+Un Completo con 10 dispositivos, instalación y 3 horas de formación sale a
+750 + 160 + 120 + 105 = **1.135 €**. El presupuesto lo calcula solo.
 
 Al crear un plan eliges:
 
@@ -203,7 +228,10 @@ Al crear un plan eliges:
 - **Nombre visible, icono y color** — lo que ves tú en el panel.
 - **Duración por defecto y dispositivos** — se pueden ajustar al emitir.
 - **Módulos** — «todos los del negocio» o solo los que marques.
-- **Cuota y alta** — salen en la tarifa, en la propuesta y en el contrato.
+- **Cómo se paga** — compra (un pago, licencia perpetua) o suscripción (cuota
+  mensual). Lo normal es compra.
+- **Precio y mantenimiento anual** — salen en la tarifa, en el presupuesto y en
+  el contrato.
 - **Posición en la tarifa** — ordena la comparativa impresa, de menor a mayor.
 - **Para quién es** — la frase que aparece en la tarifa y en la propuesta.
   Escríbela pensando en el cliente, no en el producto.
@@ -253,11 +281,15 @@ instalaciones del mismo archivo.
 
 ### Renovaciones
 
-Cuando quedan **15 días o menos**, el cliente ve un aviso al entrar. Desde
-**Licencias → Renovar** emites una nueva —con el mismo plan o con la vigencia
-que decidas— y se la instalas igual que la primera. La caducada deja de dar
-acceso, pero **los datos del negocio no se tocan**: al instalar la nueva vuelve
-todo tal y como estaba.
+Las licencias **compradas no caducan**, así que aquí no hay nada que renovar:
+lo que se ofrece al año es el mantenimiento, y es opcional.
+
+Lo de abajo aplica solo a las licencias con fecha (prueba, beta o cualquier
+plan al que le pongas caducidad). Cuando quedan **15 días o menos**, el cliente
+ve un aviso al entrar. Desde **Licencias → Renovar** emites una nueva —con el
+mismo plan o con la vigencia que decidas— y se la instalas igual que la
+primera. La caducada deja de dar acceso, pero **los datos del negocio no se
+tocan**: al instalar la nueva vuelve todo tal y como estaba.
 
 La caducidad se comprueba **cada vez que se abre la app**, no solo al iniciar
 sesión. Una licencia que vence a mitad de jornada corta el acceso en cuanto se
@@ -293,8 +325,8 @@ Funcionan sin conexión y sin ninguna librería de PDF.
 | Documento | Para qué |
 |---|---|
 | **Tarifa y comparativa** | La hoja que dejas encima de la mesa: precios, matriz de módulos plan por plan y para quién es cada uno |
-| **Propuesta** | Personalizada para un negocio: plan recomendado, qué incluye, descuento aplicado y total a pagar hoy |
-| **Contrato** | El que se firma. Se rellena en la propia ventana y luego se imprime |
+| **Presupuesto** | Personalizado para un negocio: plan, extras desglosados línea a línea, descuento y total del pago único |
+| **Contrato de compra** | El que se firma. Se rellena en la propia ventana y luego se imprime |
 
 La tarifa y la propuesta se generan **desde el catálogo de planes**. Si creas o
 editas un plan, la hoja impresa lo refleja sin tocar nada.
@@ -307,10 +339,14 @@ condiciones particulares) se rellenan **haciendo clic encima y escribiendo**.
 Al imprimir, los recuadros desaparecen y sale un documento limpio.
 
 Lo que ya sabemos viene puesto: nombre del cliente, dirección, plan,
-dispositivos, alta, cuota, fechas de inicio y vencimiento, y la lista de
-módulos contratados. Lleva once cláusulas (objeto, alcance de la licencia,
-duración, pago, propiedad de los datos, protección de datos, soporte, alcance
-del servicio, terminación, fuero y condiciones particulares).
+dispositivos, precio total con sus extras, fecha de entrega, hasta cuándo llega
+el soporte incluido y la lista de módulos.
+
+El texto **cambia según la modalidad del plan**. En un plan de compra dice que
+la licencia es perpetua, que el mantenimiento posterior es opcional y que si no
+se contrata la aplicación sigue funcionando igual, y lleva una cláusula de
+garantía y revocación en lugar de una de terminación. En un plan de
+suscripción vuelven la duración, la renovación y la suspensión por impago.
 
 Desde **Contratos**, el botón 🖨️ de cada fila genera el contrato con los datos
 de ese acuerdo ya registrado.

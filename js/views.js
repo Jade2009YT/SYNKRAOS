@@ -1873,14 +1873,26 @@ const Views = (() => {
                     <h4 class="plan-card__name">${esc(plan.label)}</h4>
                     <p class="plan-card__id">${esc(plan.id)}</p>
                   </div>
-                  <span class="badge badge--${esc(plan.tone)}">${plan.price > 0 ? `${money(plan.price)}/mes` : 'Gratis'}</span>
+                  <span class="badge badge--${esc(plan.tone)}">${
+                    plan.precio > 0
+                      ? esc(License.esCompra(plan) ? money(plan.precio) : `${money(plan.precio)}/mes`)
+                      : 'Gratis'
+                  }</span>
                 </header>
                 ${plan.description ? `<p class="plan-card__text">${esc(plan.description)}</p>` : ''}
                 ${plan.pitch ? `<p class="plan-card__pitch">${esc(plan.pitch)}</p>` : ''}
                 <dl class="plan-card__specs">
-                  <div><dt>Duración</dt><dd>${plan.days > 0 ? `${plan.days} días` : 'Perpetua'}</dd></div>
+                  <div><dt>Licencia</dt><dd>${plan.days > 0 ? `${plan.days} días` : 'Perpetua'}</dd></div>
                   <div><dt>Dispositivos</dt><dd>${plan.devices}</dd></div>
-                  <div><dt>Alta</dt><dd>${plan.alta > 0 ? esc(money(plan.alta)) : '—'}</dd></div>
+                  <div><dt>${License.esCompra(plan) ? 'Soporte/año' : 'Alta'}</dt><dd>${
+                    License.esCompra(plan)
+                      ? plan.soporte > 0
+                        ? esc(money(plan.soporte))
+                        : '—'
+                      : plan.alta > 0
+                      ? esc(money(plan.alta))
+                      : '—'
+                  }</dd></div>
                   <div><dt>Emitidas</dt><dd>${enUso}</dd></div>
                 </dl>
                 <p class="plan-card__modules">${esc(modulos)}</p>
@@ -1905,6 +1917,36 @@ const Views = (() => {
       <div class="panel__actions">
         <button class="btn btn--primary btn--sm" data-action="planes:new">＋ Nuevo plan</button>
         <button class="btn btn--ghost btn--sm" data-action="planes:reset">Restaurar los de fábrica</button>
+      </div>`
+    );
+  }
+
+  /**
+   * Los importes que no dependen del plan. Es lo que hace que el precio final
+   * dependa de lo que pida cada cliente.
+   */
+  function extrasPanel() {
+    const t = Store.data.tarifa;
+    const fila = (etiqueta, valor) =>
+      `<div><dt>${esc(etiqueta)}</dt><dd>${esc(valor)}</dd></div>`;
+
+    return section(
+      'Extras',
+      `<p class="panel__text">
+        Se parte del precio del plan y se suma lo que pidan de más. Al hacer un presupuesto
+        estos importes salen ya aplicados.
+      </p>
+      <dl class="extras-grid">
+        ${fila('Dispositivo adicional', money(t.dispositivoExtra))}
+        ${fila('Módulo suelto', money(t.moduloExtra))}
+        ${fila('Instalación en el local', money(t.instalacion))}
+        ${fila('Formación por hora', money(t.formacionHora))}
+        ${fila('Soporte incluido', `${t.soporteIncluidoMeses} meses`)}
+        ${fila('Pago adelantado', `−${t.descuentoAnualPct} %`)}
+      </dl>
+      <div class="panel__actions">
+        <button class="btn btn--ghost btn--sm" data-action="tarifa:edit">Editar extras</button>
+        <button class="btn btn--ghost btn--sm" data-action="tarifa:reset">Restaurar</button>
       </div>`
     );
   }
@@ -1955,6 +1997,7 @@ const Views = (() => {
           </div>`
         )}
         ${planCatalog(planes, emitidas)}
+        ${extrasPanel()}
         ${salesDocs()}`;
     }
 
@@ -1979,6 +2022,7 @@ const Views = (() => {
         },
       ])}
       ${planCatalog(planes, emitidas)}
+      ${extrasPanel()}
       ${listOf(
         [...emitidas].sort((a, b) => String(b.issuedAt).localeCompare(a.issuedAt)),
         (l) => {
@@ -2088,7 +2132,19 @@ const Views = (() => {
     const facturas = synkra().facturas;
     const mes = S.today().slice(0, 7);
 
-    const mrr = synkra().contratos.filter((c) => c.estado === 'activo').reduce((sum, c) => sum + (Number(c.cuota) || 0), 0);
+    // El negocio es de venta: lo que manda es cuánto se ha vendido en el año,
+    // no una cuota mensual. La cuota solo cuenta si algún cliente la tiene.
+    const contratos = synkra().contratos;
+    const anio = S.today().slice(0, 4);
+    const vendidoAnio = contratos
+      .filter((c) => c.modalidad !== 'cuota' && String(c.inicio).startsWith(anio))
+      .reduce((sum, c) => sum + (Number(c.precio ?? c.alta) || 0), 0);
+    const mrr = contratos
+      .filter((c) => c.estado === 'activo' && c.modalidad === 'cuota')
+      .reduce((sum, c) => sum + (Number(c.cuota) || 0), 0);
+    const mantenimiento = contratos
+      .filter((c) => c.estado === 'activo' && c.modalidad !== 'cuota')
+      .reduce((sum, c) => sum + (Number(c.soporte) || 0), 0);
     const cobradoMes = facturas.filter((f) => f.estado === 'cobrada' && String(f.fecha).startsWith(mes)).reduce((sum, f) => sum + Number(f.importe || 0), 0);
     const pendiente = facturas.filter((f) => f.estado !== 'cobrada').reduce((sum, f) => sum + Number(f.importe || 0), 0);
     const alertas = computeAlertas();
@@ -2099,10 +2155,12 @@ const Views = (() => {
     return `
       ${pageHeader({ title: 'Panel Synkra', subtitle: 'La empresa de un vistazo' })}
       ${statGrid([
-        { icon: '🔁', label: 'Ingresos recurrentes', value: money(mrr), sub: 'Cuotas activas al mes', tone: 'ok' },
+        { icon: '💰', label: `Vendido en ${anio}`, value: money(vendidoAnio), sub: 'Licencias entregadas', tone: 'ok' },
+        mrr > 0
+          ? { icon: '🔁', label: 'Cuotas mensuales', value: money(mrr), sub: 'Clientes por suscripción' }
+          : { icon: '🔧', label: 'Mantenimiento anual', value: money(mantenimiento), sub: 'Contratado y activo' },
         { icon: '🏢', label: 'Clientes', value: String(negocios.length), sub: `${Store.data.users.length} usuarios` },
-        { icon: '💶', label: 'Cobrado este mes', value: money(cobradoMes) },
-        { icon: '⏰', label: 'Pendiente de cobro', value: money(pendiente), tone: pendiente ? 'warn' : undefined },
+        { icon: '⏰', label: 'Pendiente de cobro', value: money(pendiente), sub: `${money(cobradoMes)} cobrado este mes`, tone: pendiente ? 'warn' : undefined },
       ])}
 
       <div class="quick-actions">
@@ -2271,37 +2329,58 @@ const Views = (() => {
     const contratos = [...synkra().contratos].sort((a, b) => String(b.inicio).localeCompare(a.inicio));
     const activos = contratos.filter((c) => c.estado === 'activo');
 
+    // Una venta y una suscripción se miden distinto: la primera es dinero
+    // cobrado de una vez, la segunda ingreso que se repite. Mezclarlas en un
+    // solo total daba una cifra que no significaba nada.
+    const ventas = contratos.filter((c) => c.modalidad !== 'cuota');
+    const suscripciones = activos.filter((c) => c.modalidad === 'cuota');
+    const facturado = ventas.reduce((s, c) => s + Number(c.precio || c.alta || 0), 0);
+    const mantenimiento = ventas
+      .filter((c) => c.estado === 'activo')
+      .reduce((s, c) => s + Number(c.soporte || 0), 0);
+
     return `
       ${pageHeader({
-        title: 'Contratos',
-        subtitle: 'Acuerdos con cada negocio cliente',
+        title: 'Ventas y contratos',
+        subtitle: 'Lo vendido a cada negocio cliente',
         actions: [
-          { label: 'Nuevo contrato', action: 'contratosSynkra:new', icon: '＋' },
+          { label: 'Registrar venta', action: 'contratosSynkra:new', icon: '＋' },
           { label: 'Contrato para firmar', action: 'contrato:print', icon: '✍️' },
         ],
       })}
       ${statGrid([
-        { icon: '📄', label: 'Activos', value: String(activos.length), tone: 'ok' },
-        { icon: '🔁', label: 'Cuota mensual', value: money(activos.reduce((s, c) => s + Number(c.cuota || 0), 0)) },
-        { icon: '💶', label: 'Altas cobradas', value: money(contratos.reduce((s, c) => s + Number(c.alta || 0), 0)) },
-        { icon: '⏳', label: 'Vencen en 45 días', value: String(contratos.filter((c) => c.estado === 'activo' && daysTo(c.fin) !== null && daysTo(c.fin) <= 45 && daysTo(c.fin) >= 0).length), tone: 'warn' },
+        { icon: '💶', label: 'Licencias vendidas', value: money(facturado), sub: `${ventas.length} ventas`, tone: 'ok' },
+        { icon: '🔧', label: 'Mantenimiento anual', value: money(mantenimiento), sub: 'Contratado y activo' },
+        ...(suscripciones.length
+          ? [{ icon: '🔁', label: 'Cuotas mensuales', value: money(suscripciones.reduce((s, c) => s + Number(c.cuota || 0), 0)) }]
+          : [{ icon: '📄', label: 'Activos', value: String(activos.length) }]),
+        { icon: '⏳', label: 'Soporte vence en 45 días', value: String(contratos.filter((c) => c.estado === 'activo' && daysTo(c.fin) !== null && daysTo(c.fin) <= 45 && daysTo(c.fin) >= 0).length), tone: 'warn' },
       ])}
       ${listOf(
         contratos,
-        (c) =>
-          listRow({
+        (c) => {
+          const compra = c.modalidad !== 'cuota';
+          const importe = compra ? Number(c.precio ?? c.alta ?? 0) : Number(c.cuota || 0);
+          return listRow({
             title: businessName(c.businessId),
-            sub: `Plan ${c.plan} · ${money(c.cuota)}/mes · alta ${money(c.alta)}`,
-            meta: `Desde ${formatDate(c.inicio)}${c.fin ? ` hasta ${formatDate(c.fin)}` : ' · sin fecha de fin'}${c.notas ? ' · ' + c.notas : ''}`,
+            sub: compra
+              ? `Plan ${c.plan} · ${money(importe)} en compra${c.devices ? ` · ${c.devices} dispositivos` : ''}${c.soporte ? ` · ${money(c.soporte)}/año de mantenimiento` : ' · sin mantenimiento'}`
+              : `Plan ${c.plan} · ${money(importe)}/mes · alta ${money(c.alta || 0)}`,
+            meta: `${compra ? 'Entregado' : 'Desde'} ${formatDate(c.inicio)}${c.fin ? ` · soporte hasta ${formatDate(c.fin)}` : compra ? ' · licencia perpetua' : ' · sin fecha de fin'}${c.notas ? ' · ' + c.notas : ''}`,
             badge: stateBadge(c.estado),
             actions: [
               { icon: '🖨️', label: 'Imprimir el contrato', action: 'contratosSynkra:print', id: c.id },
-              c.estado === 'activo' && { icon: '🧾', label: 'Facturar la cuota', action: 'contratosSynkra:invoice', id: c.id, tone: 'ok' },
+              c.estado === 'activo' && {
+                icon: '🧾',
+                label: compra ? 'Facturar el mantenimiento' : 'Facturar la cuota',
+                action: 'contratosSynkra:invoice', id: c.id, tone: 'ok',
+              },
               c.estado === 'activo' && { icon: '⏹️', label: 'Dar de baja', action: 'contratosSynkra:end', id: c.id },
               { icon: '🗑️', label: 'Eliminar', action: 'contratosSynkra:delete', id: c.id, tone: 'danger' },
             ],
-          }),
-        { icon: '📄', title: 'Sin contratos', text: 'Registra el acuerdo con cada cliente para controlar la cuota.', action: { label: 'Nuevo contrato', action: 'contratosSynkra:new' } }
+          });
+        },
+        { icon: '📄', title: 'Sin ventas registradas', text: 'Anota cada licencia vendida para llevar el control y facturar.', action: { label: 'Registrar venta', action: 'contratosSynkra:new' } }
       )}`;
   }
 

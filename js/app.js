@@ -2562,12 +2562,29 @@
           { name: 'icon', label: 'Icono', width: 'half', placeholder: '🧪', hint: 'Un solo emoji' },
           { name: 'tone', label: 'Color', type: 'select', width: 'half', options: TONOS },
           {
-            name: 'days', label: 'Duración por defecto (días)', type: 'number', min: 0, max: 3650, width: 'half',
-            hint: '0 = perpetua. Al emitir se puede cambiar.',
+            name: 'modalidad', label: 'Cómo se paga', type: 'select', width: 'half',
+            options: [
+              { value: 'compra', label: 'Compra · un solo pago, licencia perpetua' },
+              { value: 'cuota', label: 'Suscripción · cuota mensual' },
+            ],
+          },
+          {
+            name: 'days', label: 'Duración de la licencia (días)', type: 'number', min: 0, max: 3650, width: 'half',
+            hint: '0 = perpetua. Lo normal en un plan de compra.',
           },
           { name: 'devices', label: 'Dispositivos', type: 'number', min: 1, max: 100, width: 'half' },
-          { name: 'price', label: 'Cuota mensual (€)', type: 'number', min: 0, max: 9999, width: 'half' },
-          { name: 'alta', label: 'Alta e instalación (€)', type: 'number', min: 0, max: 99999, width: 'half' },
+          {
+            name: 'precio', label: 'Precio (€)', type: 'number', min: 0, max: 99999, width: 'half',
+            hint: 'Pago único en compra; importe mensual en suscripción',
+          },
+          {
+            name: 'soporte', label: 'Mantenimiento anual (€)', type: 'number', min: 0, max: 99999, width: 'half',
+            hint: 'Solo en compra. Opcional para el cliente.',
+          },
+          {
+            name: 'alta', label: 'Alta e instalación (€)', type: 'number', min: 0, max: 99999, width: 'half',
+            hint: 'Solo en suscripción',
+          },
           {
             name: 'alcance', label: 'Módulos que incluye', type: 'select', width: 'half',
             options: [
@@ -2591,9 +2608,11 @@
           label: base.label,
           icon: base.icon,
           tone: base.tone,
+          modalidad: base.modalidad,
           days: base.days,
           devices: base.devices,
-          price: base.price,
+          precio: base.precio,
+          soporte: base.soporte,
           alta: base.alta,
           orden: base.orden === 99 ? (Store.data.planes || []).length + 1 : base.orden,
           alcance: base.modules ? 'elegir' : 'todos',
@@ -2618,10 +2637,12 @@
         label: values.label,
         icon: values.icon || '🔑',
         tone: values.tone,
+        modalidad: values.modalidad,
         days: values.days,
         devices: values.devices,
-        price: values.price,
-        alta: values.alta,
+        precio: values.precio,
+        soporte: values.modalidad === 'compra' ? values.soporte : 0,
+        alta: values.modalidad === 'cuota' ? values.alta : 0,
         orden: values.orden,
         modules,
         description: values.description,
@@ -2865,34 +2886,109 @@
       Reports.planSheet(Store.data.planes);
     });
 
+    /** Importes que no dependen del plan y que suman al precio final. */
+    S.action('tarifa:edit', async () => {
+      const t = Store.data.tarifa;
+      const values = await S.formModal({
+        title: 'Extras y condiciones',
+        subtitle: 'Lo que se suma al precio del plan cuando piden más',
+        fields: [
+          { name: 'dispositivoExtra', label: 'Dispositivo adicional (€)', type: 'number', min: 0, max: 9999, width: 'half' },
+          { name: 'moduloExtra', label: 'Módulo suelto añadido (€)', type: 'number', min: 0, max: 9999, width: 'half' },
+          { name: 'instalacion', label: 'Instalación en el local (€)', type: 'number', min: 0, max: 9999, width: 'half' },
+          { name: 'formacionHora', label: 'Formación por hora (€)', type: 'number', min: 0, max: 9999, width: 'half' },
+          {
+            name: 'soporteIncluidoMeses', label: 'Soporte incluido (meses)', type: 'number', min: 0, max: 120, width: 'half',
+            hint: 'Cuánto dura el soporte que va con la compra',
+          },
+          {
+            name: 'descuentoAnualPct', label: 'Descuento por pago adelantado (%)', type: 'number', min: 0, max: 100, width: 'half',
+            hint: 'Sobre el mantenimiento anual',
+          },
+        ],
+        values: { ...t },
+        submitLabel: 'Guardar',
+      });
+      if (!values) return;
+      Object.assign(Store.data.tarifa, values);
+      commit('Extras actualizados');
+    });
+
+    S.action('tarifa:reset', async () => {
+      const confirmed = await S.confirm({
+        title: 'Restaurar los extras',
+        message: 'Vuelven los importes de fábrica para dispositivos, módulos, instalación y formación.',
+        confirmLabel: 'Restaurar',
+      });
+      if (!confirmed) return;
+      Store.data.tarifa = { ...Store.DEFAULT_TARIFA };
+      commit('Extras restaurados');
+    });
+
+    /** Etiqueta corta de un plan para los desplegables. */
+    const planLabel = (p) =>
+      `${p.icon} ${p.label} · ${
+        p.precio > 0 ? (License.esCompra(p) ? `${p.precio} €` : `${p.precio} €/mes`) : 'gratis'
+      } · ${p.devices} disp.`;
+
+    /**
+     * Campos del configurador de precio. Son los que hacen que el importe
+     * «dependa de lo que quieran»: se parte del plan y se suma lo que pidan.
+     */
+    const camposPresupuesto = (planes) => {
+      const t = Store.data.tarifa;
+      return [
+        {
+          name: 'plan', label: 'Plan', type: 'select', required: true,
+          options: planes.map((p) => ({ value: p.id, label: planLabel(p) })),
+        },
+        {
+          name: 'devices', label: 'Dispositivos en total', type: 'number', min: 1, max: 100, width: 'half',
+          hint: `Cada uno de más: ${t.dispositivoExtra} €`,
+        },
+        {
+          name: 'modulosExtra', label: 'Módulos sueltos añadidos', type: 'number', min: 0, max: 13, width: 'half',
+          hint: `Cada uno: ${t.moduloExtra} €`,
+        },
+        {
+          name: 'formacionHoras', label: 'Horas de formación extra', type: 'number', min: 0, max: 40, width: 'half',
+          hint: `Cada hora: ${t.formacionHora} €`,
+        },
+        { name: 'descuento', label: 'Descuento comercial (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
+        { name: 'instalacion', label: `Incluir instalación en el local (${t.instalacion} €)`, type: 'checkbox', value: true },
+        { name: 'soporte', label: 'Ofrecer el mantenimiento anual posterior', type: 'checkbox', value: true },
+      ];
+    };
+
+    /** Traduce los valores del formulario en un presupuesto calculado. */
+    const presupuestoDe = (plan, values) =>
+      Store.quote({
+        plan,
+        devices: values.devices || plan.devices,
+        modulosExtra: values.modulosExtra || 0,
+        instalacion: values.instalacion,
+        formacionHoras: values.formacionHoras || 0,
+        descuento: values.descuento || 0,
+        soporte: values.soporte,
+      });
+
     S.action('propuesta:new', async () => {
       if (!Store.data.businesses.length) return S.toast('Crea antes un negocio.', 'warning');
       const planes = License.ladder(Store.data.planes || []);
       if (!planes.length) return S.toast('Crea antes un plan en el catálogo.', 'warning');
 
       const values = await S.formModal({
-        title: 'Propuesta para un negocio',
-        subtitle: 'La hoja que le dejas encima de la mesa',
+        title: 'Presupuesto para un negocio',
+        subtitle: 'La hoja que le dejas encima de la mesa, con el total ya hecho',
+        size: 'lg',
         fields: [
           { name: 'businessId', label: 'Negocio', type: 'select', required: true, options: businessOptions() },
-          {
-            name: 'plan', label: 'Plan recomendado', type: 'select', required: true,
-            options: planes.map((p) => ({
-              value: p.id,
-              label: `${p.icon} ${p.label} · ${p.price > 0 ? `${p.price} €/mes` : 'gratis'}`,
-            })),
-          },
-          { name: 'alta', label: 'Alta (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
-          { name: 'cuota', label: 'Cuota mensual (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
-          {
-            name: 'descuento', label: 'Descuento en el alta (€)', type: 'number', min: 0, step: '0.01', width: 'half',
-            hint: 'El alta se negocia; la cuota no',
-          },
+          ...camposPresupuesto(planes),
           { name: 'validezDias', label: 'Validez (días)', type: 'number', min: 1, max: 180, width: 'half' },
           { name: 'notas', label: 'Notas para el cliente', type: 'textarea', rows: 2 },
         ],
-        values: { validezDias: 15 },
-        submitLabel: 'Generar propuesta',
+        values: { validezDias: 15, instalacion: true, soporte: true, modulosExtra: 0, formacionHoras: 0 },
+        submitLabel: 'Generar presupuesto',
       });
       if (!values) return;
 
@@ -2900,13 +2996,10 @@
       const plan = planById(values.plan);
       if (!business || !plan) return;
 
-      // Si no se tocan los importes, mandan los del plan.
       Reports.proposal({
         business,
         plan,
-        alta: values.alta ?? plan.alta,
-        cuota: values.cuota ?? plan.price,
-        descuento: values.descuento || 0,
+        presupuesto: presupuestoDe(plan, values),
         validezDias: values.validezDias || 15,
         notas: values.notas,
       });
@@ -2919,20 +3012,14 @@
       const values = await S.formModal({
         title: 'Contrato para firmar',
         subtitle: 'Se abre listo para rellenar los huecos e imprimir',
+        size: 'lg',
         fields: [
           { name: 'businessId', label: 'Cliente', type: 'select', required: true, options: businessOptions() },
-          {
-            name: 'plan', label: 'Plan', type: 'select', required: true,
-            options: planes.map((p) => ({ value: p.id, label: `${p.icon} ${p.label}` })),
-          },
-          { name: 'alta', label: 'Alta (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
-          { name: 'cuota', label: 'Cuota mensual (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
-          { name: 'inicio', label: 'Inicio', type: 'date', required: true, width: 'half' },
-          { name: 'meses', label: 'Duración (meses)', type: 'number', min: 1, max: 120, width: 'half' },
-          { name: 'permanencia', label: 'Permanencia (meses)', type: 'number', min: 0, max: 120, width: 'half', hint: '0 = sin permanencia' },
+          ...camposPresupuesto(planes),
+          { name: 'inicio', label: 'Fecha de entrega', type: 'date', required: true, width: 'half' },
           { name: 'notas', label: 'Condiciones particulares', type: 'textarea', rows: 2 },
         ],
-        values: { inicio: S.today(), meses: 12, permanencia: 12 },
+        values: { inicio: S.today(), instalacion: true, soporte: true, modulosExtra: 0, formacionHoras: 0 },
         submitLabel: 'Abrir contrato',
       });
       if (!values) return;
@@ -2944,11 +3031,8 @@
       Reports.contract({
         business,
         plan,
-        alta: values.alta ?? plan.alta,
-        cuota: values.cuota ?? plan.price,
+        presupuesto: presupuestoDe(plan, values),
         inicio: values.inicio,
-        meses: values.meses || 12,
-        permanencia: values.permanencia ?? 12,
         notas: values.notas,
       });
     });
@@ -3016,7 +3100,7 @@
       const values = await S.formModal({
         title: 'Nueva oportunidad',
         fields: leadFields(),
-        values: { estado: 'nuevo', sector: 'peluqueria', valor: 588 },
+        values: { estado: 'nuevo', sector: 'peluqueria', valor: 750 },
         submitLabel: 'Guardar',
       });
       if (!values) return;
@@ -3223,38 +3307,62 @@
     /* — Contratos con clientes — */
     S.action('contratosSynkra:new', async () => {
       if (!Store.data.businesses.length) return S.toast('Crea antes un negocio.', 'warning');
+      const planes = License.ladder(Store.data.planes || []);
       const values = await S.formModal({
-        title: 'Nuevo contrato',
+        title: 'Registrar una venta',
+        subtitle: 'El acuerdo con el cliente, para llevar el control y facturar',
         fields: [
           { name: 'businessId', label: 'Cliente', type: 'select', required: true, options: businessOptions() },
           {
             name: 'plan', label: 'Plan', type: 'select', width: 'half',
-            // Del catálogo real, para que el contrato y la licencia hablen del
+            // Del catálogo real, para que la venta y la licencia hablen del
             // mismo plan y los importes salgan ya puestos.
-            options: License.ladder(Store.data.planes || []).map((p) => ({
+            options: planes.map((p) => ({
               value: p.id,
-              label: `${p.icon} ${p.label} · ${p.price} €/mes`,
+              label: `${p.icon} ${p.label} · ${p.precio} €${License.esCompra(p) ? '' : '/mes'}`,
             })),
           },
-          { name: 'cuota', label: 'Cuota mensual (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
-          { name: 'alta', label: 'Alta única (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
-          { name: 'inicio', label: 'Inicio', type: 'date', required: true, width: 'half' },
-          { name: 'fin', label: 'Fin', type: 'date', width: 'half', hint: 'Vacío si es indefinido' },
+          { name: 'devices', label: 'Dispositivos', type: 'number', min: 1, max: 100, width: 'half' },
+          {
+            name: 'precio', label: 'Precio acordado (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half',
+            hint: 'Pago único en los planes de compra',
+          },
+          {
+            name: 'soporte', label: 'Mantenimiento anual (€)', type: 'number', min: 0, step: '0.01', width: 'half',
+            hint: 'Desde el segundo año. 0 si no lo contrata',
+          },
+          { name: 'inicio', label: 'Fecha de entrega', type: 'date', required: true, width: 'half' },
+          { name: 'fin', label: 'Fin del soporte', type: 'date', width: 'half', hint: 'Vacío si es indefinido' },
           { name: 'notas', label: 'Notas', type: 'textarea', rows: 2 },
-          { name: 'facturarAlta', label: 'Emitir ya la factura del alta', type: 'checkbox', value: true },
+          { name: 'facturarAlta', label: 'Emitir ya la factura de la venta', type: 'checkbox', value: true },
         ],
-        values: { plan: 'completo', cuota: 49, alta: 199, inicio: S.today() },
-        submitLabel: 'Crear contrato',
+        values: {
+          plan: planes.find((p) => p.precio > 0)?.id || planes[0]?.id,
+          devices: planes.find((p) => p.precio > 0)?.devices || 3,
+          precio: planes.find((p) => p.precio > 0)?.precio || 0,
+          soporte: planes.find((p) => p.precio > 0)?.soporte || 0,
+          inicio: S.today(),
+        },
+        submitLabel: 'Registrar',
         onValidate: (data) => (data.fin && data.fin < data.inicio ? { fin: 'La fecha de fin es anterior al inicio' } : null),
       });
       if (!values) return;
+
+      const plan = (Store.data.planes || []).find((p) => p.id === values.plan);
+      const compra = !plan || License.esCompra(plan);
 
       addSynkra('contratos', {
         id: S.uid('csk'),
         businessId: values.businessId,
         plan: values.plan,
-        cuota: values.cuota,
-        alta: values.alta || 0,
+        modalidad: compra ? 'compra' : 'cuota',
+        devices: values.devices || plan?.devices || 3,
+        precio: values.precio || 0,
+        soporte: values.soporte || 0,
+        // `cuota` solo tiene sentido en los planes de suscripción. En una venta
+        // vale 0 para que no infle los ingresos recurrentes del panel.
+        cuota: compra ? 0 : values.precio || 0,
+        alta: compra ? values.precio || 0 : 0,
         inicio: values.inicio,
         fin: values.fin || null,
         notas: values.notas,
@@ -3262,14 +3370,16 @@
         createdAt: new Date().toISOString(),
       });
 
-      if (values.facturarAlta && values.alta > 0) {
+      if (values.facturarAlta && values.precio > 0) {
         await emitirFactura({
           businessId: values.businessId,
-          concepto: `Alta e instalación · plan ${values.plan}`,
-          importe: values.alta,
+          concepto: compra
+            ? `Licencia SynkraOS · plan ${plan?.label || values.plan}`
+            : `Alta e instalación · plan ${plan?.label || values.plan}`,
+          importe: values.precio,
         });
       }
-      commit(values.facturarAlta && values.alta > 0 ? 'Contrato creado y factura de alta emitida' : 'Contrato creado');
+      commit(values.facturarAlta && values.precio > 0 ? 'Venta registrada y factura emitida' : 'Venta registrada');
     });
 
     /** Contrato en papel a partir de un acuerdo ya registrado. */
@@ -3281,21 +3391,22 @@
 
       const plan =
         (Store.data.planes || []).find((p) => p.id === contrato.plan) ||
-        License.normalizePlan({ id: contrato.plan, label: contrato.plan, devices: 5 });
+        License.normalizePlan({ id: contrato.plan, label: contrato.plan, devices: contrato.devices || 5 });
 
-      // Meses entre inicio y fin; si el contrato es indefinido, un año.
-      const meses = contrato.fin
-        ? Math.max(1, Math.round((new Date(contrato.fin) - new Date(contrato.inicio)) / (30.44 * 86400000)))
-        : 12;
+      // El contrato guardado manda sobre el catálogo: si el precio se negoció,
+      // el papel debe decir lo que se acordó, no la tarifa de hoy.
+      const presupuesto = Store.quote({
+        plan: { ...plan, precio: contrato.precio ?? plan.precio, soporte: contrato.soporte ?? plan.soporte },
+        devices: contrato.devices || plan.devices,
+        instalacion: false, // ya viene incluido en el importe acordado
+        soporte: (contrato.soporte ?? plan.soporte) > 0,
+      });
 
       Reports.contract({
         business,
         plan,
-        alta: contrato.alta || 0,
-        cuota: contrato.cuota || 0,
+        presupuesto,
         inicio: contrato.inicio,
-        meses,
-        permanencia: contrato.fin ? meses : 0,
         notas: contrato.notas || '',
       });
     });
@@ -3303,13 +3414,27 @@
     S.action('contratosSynkra:invoice', async ({ id }) => {
       const contrato = sk().contratos.find((c) => c.id === id);
       if (!contrato) return;
-      const mes = new Date().toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+
+      // En una venta lo que se factura después no es una cuota, sino el
+      // mantenimiento anual, y solo si lo tiene contratado.
+      const compra = contrato.modalidad !== 'cuota';
+      if (compra && !contrato.soporte) {
+        return S.toast('Esta venta no tiene mantenimiento anual contratado.', 'warning', 5000);
+      }
+
+      const periodo = compra
+        ? String(new Date().getFullYear())
+        : new Date().toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+      const importe = compra ? contrato.soporte : contrato.cuota;
+
       const factura = await emitirFactura({
         businessId: contrato.businessId,
-        concepto: `Cuota SynkraOS · plan ${contrato.plan} · ${mes}`,
-        importe: contrato.cuota,
+        concepto: compra
+          ? `Mantenimiento anual SynkraOS · ${periodo}`
+          : `Cuota SynkraOS · plan ${contrato.plan} · ${periodo}`,
+        importe,
       });
-      commit(`Factura ${factura.numero} emitida por ${money(contrato.cuota)}`);
+      commit(`Factura ${factura.numero} emitida por ${money(importe)}`);
     });
 
     S.action('contratosSynkra:end', async ({ id }) => {
@@ -3386,7 +3511,7 @@
           { name: 'referidoPor', label: 'Quién recomienda', type: 'select', required: true, options: businessOptions() },
           { name: 'nombre', label: 'Negocio recomendado', type: 'text', required: true },
           { name: 'contacto', label: 'Contacto', type: 'text', width: 'half' },
-          { name: 'recompensa', label: 'Recompensa (€)', type: 'number', min: 0, step: '0.01', width: 'half', value: 49 },
+          { name: 'recompensa', label: 'Recompensa (€)', type: 'number', min: 0, step: '0.01', width: 'half', value: 100 },
           { name: 'notas', label: 'Notas', type: 'textarea', rows: 2 },
         ],
         values: { recompensa: 49 },
@@ -3417,7 +3542,7 @@
         contacto: referido.contacto || '',
         sector: 'peluqueria',
         telefono: '', email: '',
-        valor: 588,
+        valor: 750,
         estado: 'contactado',
         notas: `Referido por ${Views.businessName(referido.referidoPor)}`,
         timeline: [{ at: new Date().toISOString(), texto: `Llega recomendado por ${Views.businessName(referido.referidoPor)}`, by: Store.user.name }],

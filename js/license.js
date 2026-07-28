@@ -45,36 +45,44 @@ const License = (() => {
    * `modules: null` significa «todos los que tenga contratados el negocio»,
    * incluidos los que se añadan en el futuro.
    */
+  /**
+   * El modelo de negocio es **venta**, no suscripción: el cliente compra la
+   * licencia una vez y es suya. Por eso los planes de pago nacen perpetuos
+   * (`days: 0`) y su precio es un importe único.
+   *
+   * `modalidad: 'cuota'` sigue existiendo por si algún cliente prefiere pagar
+   * al mes, pero no es lo normal ni lo que se ofrece de entrada.
+   */
   const PLAN_PRESETS = [
     {
       id: 'prueba', label: 'Prueba', icon: '⏳', tone: 'warn',
-      days: 15, devices: 1, price: 0, alta: 0, orden: 1,
+      modalidad: 'compra', days: 15, devices: 1, precio: 0, soporte: 0, orden: 1,
       modules: ['appointments', 'sales', 'employees', 'chat'],
       description: 'Quince días en un solo dispositivo para que lo toquen ellos.',
       pitch: 'Para el que dice «déjame verlo con calma antes de decidir».',
     },
     {
       id: 'beta', label: 'Beta', icon: '🧪', tone: 'info',
-      days: 90, devices: 5, modules: null, price: 0, alta: 0, orden: 2,
+      modalidad: 'compra', days: 90, devices: 5, modules: null, precio: 0, soporte: 0, orden: 2,
       description: 'Todo abierto tres meses a cambio de que nos cuenten qué falla.',
       pitch: 'Para los primeros clientes: gratis a cambio de opinión y de poder usarlos como referencia.',
     },
     {
-      id: 'esencial', label: 'Esencial', icon: '▫️', tone: 'info',
-      days: 365, devices: 2, price: 29, alta: 149, orden: 3,
+      id: 'basico', label: 'Básico', icon: '▫️', tone: 'info',
+      modalidad: 'compra', days: 0, devices: 3, precio: 500, soporte: 120, orden: 3,
       modules: ['appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'chat'],
       description: 'Agenda, caja, inventario y control horario. El día a día.',
-      pitch: 'Negocio de una sola persona o pareja, con mostrador y poco más.',
+      pitch: 'Negocio pequeño, de una o dos personas, con mostrador y poco más.',
     },
     {
       id: 'completo', label: 'Completo', icon: '★', tone: 'ok',
-      days: 365, devices: 5, modules: null, price: 49, alta: 199, orden: 4,
+      modalidad: 'compra', days: 0, devices: 6, modules: null, precio: 750, soporte: 150, orden: 4,
       description: 'Todos los módulos de su sector, sin recortes.',
       pitch: 'El plan normal: negocio con equipo, que necesita contratos, fidelización y lo propio de su sector.',
     },
     {
       id: 'multi', label: 'Multi-local', icon: '🏢', tone: 'ok',
-      days: 365, devices: 15, modules: null, price: 99, alta: 299, orden: 5,
+      modalidad: 'compra', days: 0, devices: 15, modules: null, precio: 1000, soporte: 200, orden: 5,
       description: 'Lo mismo que Completo con dispositivos para varios locales.',
       pitch: 'Cadenas y negocios grandes: dos salas, varios turnos, quince dispositivos.',
     },
@@ -82,15 +90,27 @@ const License = (() => {
 
   /** Rellena los huecos de un plan venido del almacén. */
   function normalizePlan(plan) {
+    // Catálogos anteriores guardaban `price` como cuota mensual y `alta` como
+    // pago inicial. Se conservan como plan de cuota para no cambiarle a nadie
+    // el precio por sorpresa; el catálogo de venta se recupera con
+    // «Restaurar los de fábrica».
+    const legacy = plan.precio === undefined && plan.price !== undefined;
+    const modalidad = plan.modalidad || (legacy && Number(plan.price) > 0 ? 'cuota' : 'compra');
+
     return {
       id: String(plan.id || '').trim(),
       label: plan.label || plan.id,
       icon: plan.icon || '🔑',
       tone: plan.tone || 'info',
-      days: Number.isFinite(Number(plan.days)) ? Number(plan.days) : 365,
+      modalidad,
+      days: Number.isFinite(Number(plan.days)) ? Number(plan.days) : 0,
       devices: Math.max(1, Number(plan.devices) || 1),
       modules: Array.isArray(plan.modules) ? [...plan.modules] : null,
-      price: Number(plan.price) || 0,
+      // En modalidad `compra` es el importe único; en `cuota`, el importe mensual.
+      precio: Number(plan.precio ?? plan.price) || 0,
+      // Solo en compra: mantenimiento anual opcional (primer año incluido).
+      soporte: Number(plan.soporte) || 0,
+      // Solo en cuota: pago inicial de alta e instalación.
       alta: Number(plan.alta) || 0,
       // Posición en la escalera comercial. Ordena la tarifa y permite calcular
       // qué añade cada plan respecto al anterior.
@@ -100,9 +120,11 @@ const License = (() => {
     };
   }
 
+  const esCompra = (plan) => plan.modalidad !== 'cuota';
+
   /** Planes ordenados como se enseñan al cliente: de menor a mayor. */
   const ladder = (planes) =>
-    [...planes].sort((a, b) => a.orden - b.orden || a.price - b.price || a.label.localeCompare(b.label));
+    [...planes].sort((a, b) => a.orden - b.orden || a.precio - b.precio || a.label.localeCompare(b.label));
 
   const subtle = window.crypto && window.crypto.subtle;
   const encoder = new TextEncoder();
@@ -354,7 +376,7 @@ const License = (() => {
   };
 
   return {
-    FORMAT, PLAN_PRESETS, normalizePlan, ladder, expiryFrom,
+    FORMAT, PLAN_PRESETS, normalizePlan, ladder, esCompra, expiryFrom,
     generateKeyPair, hasSigningKey, getSigningKey, installSigningKey, getPublicKey,
     issue, verify, status, grantOf,
     getInstalled, install, uninstall,
