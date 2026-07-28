@@ -2375,6 +2375,7 @@ const Views = (() => {
         <button class="btn btn--primary btn--sm" data-action="tarifa:print">📋 Tarifa y comparativa</button>
         <button class="btn btn--ghost btn--sm" data-action="propuesta:new">💼 Propuesta para un negocio</button>
         <button class="btn btn--ghost btn--sm" data-action="contrato:print">✍️ Contrato para firmar</button>
+        <button class="btn btn--ghost btn--sm" data-action="autorizacion:print">🔓 Autorización de acceso</button>
       </div>
       <p class="note">El contrato se rellena en la propia ventana antes de imprimir: los huecos
       amarillos (NIF, domicilio, IBAN, localidad) se escriben haciendo clic encima.</p>

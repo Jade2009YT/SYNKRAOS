@@ -109,80 +109,125 @@ corte de luz a mitad de una escritura no deja el archivo a medias.
 guardando copias fuera del local. Si al colegio le entran a robar o se le quema
 el equipo, los datos siguen vivos.
 
-### La idea: la clave va partida en dos
+### Una sola clave, y el permiso en papel
 
-Tú querías «un usuario que solo pueda entrar si el jefe me da permiso». Eso, en
-un NAS, es un permiso que puedes quitarte tú mismo cuando quieras. No sirve.
+Los jefes **no tocan el NAS**. Su único acceso a sus datos es la aplicación, y
+así debe seguir: dar cuentas del NAS a cada cliente es abrir una puerta por
+cliente, y cualquiera de ellas puede acabar mal.
 
-Lo que sí sirve es partir la clave:
+Y una clave distinta por dueño tampoco funciona: con cuarenta clientes, cuarenta
+llamadas para cuarenta claves que la mitad habrá perdido.
 
-| Mitad | Quién la tiene |
-|---|---|
-| **Clave de Synkra** | Tú, y el servidor de cada local |
-| **Clave del cliente** | El dueño del negocio, en papel |
+Entonces, ¿qué impide que abras los datos de alguien cuando te apetezca?
 
-El NAS **solo tiene la de Synkra**, así que guarda las copias sin poder
-abrirlas. Y tú, solo con la tuya, tampoco puedes.
+**Una autorización firmada.** El dueño te firma un papel que dice qué sección
+autoriza, para qué y hasta cuándo. La herramienta de restauración **te obliga a
+escribir su referencia** antes de abrir nada, y la deja anotada junto a la
+apertura. Papel y hecho quedan enlazados.
 
-Para leer los datos de un cliente tienes que llamarle y pedirle su mitad. No
-porque lo diga una norma: porque **matemáticamente no hay otra forma**. Puedes
-decírselo tal cual y es verdad, y eso vende una confianza que un competidor con
-la nube no puede ofrecer.
+Eso no lo comprueba un ordenador, lo comprueba un juez. Y es exactamente lo que
+te cubre legalmente: si alguna vez hay que demostrar que tenías permiso, está el
+papel firmado y está el registro que lo cita.
 
-### Preparar un cliente nuevo
+> La clave doble (`CLAVE_CLIENTE`) sigue existiendo para un cliente que la pida
+> expresamente, pero **no es lo normal**. Déjala vacía salvo que un cliente
+> grande quiera esa garantía extra y acepte custodiar su mitad.
 
-```bash
-node restaurar.mjs --nueva-clave
+### Los respaldos van troceados por secciones
+
+No se guarda un bloque con todo, sino una carpeta por negocio y un archivo por
+sección, igual que está organizada la aplicación:
+
+```
+datos/respaldos/
+  taller-sevilla/
+    TALL-001/
+      taller.json      ← vehículos y órdenes
+      ventas.json
+      equipo.json      ← fichajes, turnos, nóminas
+      clientes.json
+  colegio-malabo/
+    COLE-001/
+      colegio.json     ← alumnos, asistencia, notas, recibos
+      equipo.json
 ```
 
-Genera algo como `HKMQ2-PR7TZ-49XVB-NDS5W`, sin caracteres que se confundan al
-copiarlos a mano. Después:
+| Sección | Qué guarda |
+|---|---|
+| `agenda` | Citas, reservas y servicios |
+| `ventas` | Ventas |
+| `inventario` | Productos |
+| `cocina` | Mesas, comandas y delivery |
+| `taller` | Vehículos y órdenes |
+| `colegio` | Alumnos, clases, asistencia, notas y recibos |
+| `equipo` | Fichajes, turnos, ausencias, nóminas, tareas y contratos |
+| `clientes` | Fichas de cliente |
+| `mensajes` | Conversaciones |
 
-1. Ponla en el servidor del local, en `CLAVE_CLIENTE`.
-2. **Imprímela y dásela al dueño.** Que la guarde con los papeles importantes.
-3. **No te la quedes tú.** Si la tienes, todo esto no sirve de nada.
+**Por qué importa:** si a un taller se le pierden las órdenes, abres su archivo
+`taller.json` y punto. No tocas sus ventas, ni sus nóminas, ni los datos de su
+personal. Cuanto menos abres, menos riesgo corres y menos tiene que autorizarte
+el cliente.
 
-### En el NAS (recibe)
+### Preparar el NAS (recibe)
 
 ```bash
 RESPALDO_CLAVE="la-clave-de-synkra" node synkra-server.mjs
 ```
-
-Con `RESPALDO_CLAVE` y sin `RESPALDO_URL` entra en **modo receptor**: acepta
-copias y las guarda en `datos/respaldos/<origen>/`.
 
 ### En cada local (envía)
 
 ```bash
 RESPALDO_URL="https://nas.synkra.es:8787" \
 RESPALDO_CLAVE="la-clave-de-synkra" \
-CLAVE_CLIENTE="HKMQ2-PR7TZ-49XVB-NDS5W" \
 RESPALDO_CADA=360 \
-ORIGEN="colegio-malabo" \
+ORIGEN="taller-sevilla" \
 node synkra-server.mjs
 ```
 
-### Abrir una copia (cuando el dueño te lo pida)
+### Ver qué hay respaldado
 
 ```bash
-node restaurar.mjs datos/respaldos/colegio-malabo/COLE-001.json --salida rescate.json
+node restaurar.mjs --listar datos/respaldos
 ```
 
-Pide las dos claves. Cada apertura queda anotada en `aperturas.log`, al lado del
-respaldo: si algún día un cliente pregunta quién ha mirado sus datos, la
-respuesta está escrita.
+Sale el árbol completo con la fecha y cuántos registros tiene cada sección. No
+descifra nada: solo enseña el inventario.
 
-Borra el archivo de salida en cuanto termines: es el único sitio donde los datos
-quedan sin cifrar.
+### Abrir una sección (cuando el dueño lo pida)
+
+1. Desde la app: **Licencias → Documentos → Autorización de acceso**. Eliges
+   cliente y sección, sale el papel con su referencia (`AUT-2026-004521`).
+2. El dueño lo firma. Te quedas una copia y él otra.
+3. Entonces:
+
+```bash
+node restaurar.mjs datos/respaldos/taller-sevilla/TALL-001/taller.json \
+  --salida rescate.json
+```
+
+Te pedirá la referencia de la autorización, el motivo y tu clave. **Sin
+referencia no abre.** Todo queda en `aperturas.log`, al lado del respaldo:
+
+```
+2026-07-28T21:03:09Z  TALL-001  taller  autorizacion:AUT-2026-004521
+  Se borraron las ordenes de marzo  alvaro@portatil  2 registros
+```
+
+Borra el archivo de salida en cuanto entregues la recuperación: es el único
+sitio donde los datos quedan sin cifrar.
 
 ### Lo que está comprobado
 
 - Una copia sin clave o con clave equivocada se rechaza (401).
 - Un servidor normal, sin modo receptor, no acepta copias de nadie (403).
 - Una copia con la firma rota **no se guarda** (400).
-- **Con la clave de Synkra sola, el archivo no se abre.**
-- **Con la del cliente sola, tampoco.**
+- **Sin referencia de autorización, la herramienta no abre nada.**
+- Al abrir una sección **solo sale esa sección**: se comprobó que el rescate
+  del taller no traía ni clientes ni fichajes.
+- El registro de aperturas guarda la referencia del papel y el motivo.
 - Un archivo manipulado se detecta antes de intentar descifrarlo.
+- Con la clave doble activada, ninguna de las dos mitades abre por separado.
 - Con el NAS caído, el local **sigue funcionando** y reintenta luego.
 
 ---
@@ -249,7 +294,10 @@ los respaldos de los demás clientes.
 
 ### 6. Lo que NO debes hacer
 
-- Guardar la clave del cliente «por si acaso». Rompe todo el diseño.
+- **Dar cuentas del NAS a los clientes.** Su acceso a sus datos es la
+  aplicación, y solo la aplicación. Cada cuenta que crees es una puerta más.
+- **Abrir una copia sin la autorización firmada.** Aunque sea urgente, aunque
+  te lo pidan por teléfono. Que te manden el papel; tarda dos minutos.
 - Usar la misma clave de Synkra para todos los clientes **y** dejarla en un
   chat. Si se filtra, con las copias en el NAS solo falta la mitad del dueño.
 - Meter en el NAS la clave privada de firma de licencias. Esa no sale de tu

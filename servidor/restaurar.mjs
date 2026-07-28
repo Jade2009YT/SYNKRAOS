@@ -1,25 +1,29 @@
 /* ==========================================================================
    SynkraOS · abrir una copia de seguridad
 
-   Esta es la ÚNICA forma de leer un respaldo, y hace falta:
+   La única forma de leer un respaldo, y exige dos cosas:
 
-     1. La clave de Synkra   → la tienes tú.
-     2. La clave del cliente → la tiene el dueño del negocio, en papel.
+     1. La clave de Synkra. Es UNA para todos los clientes: pedir una clave
+        distinta a cada dueño no se sostiene cuando tienes cuarenta.
 
-   Sin las dos, el archivo no se abre. No es una norma interna ni un permiso
-   que se pueda saltar: es que matemáticamente no se puede. Por eso puedes
-   decirle a un cliente «yo solo no puedo entrar en tus datos» y es verdad.
+     2. La referencia de la autorización firmada por el dueño. No la
+        comprueba ningún ordenador, la comprueba un juez: lo que hace la
+        herramienta es obligarte a escribirla y dejarla registrada, para que
+        exista una lista de quién abrió qué, cuándo y con qué papel firmado.
 
-   Cada apertura deja rastro en `aperturas.log`, al lado del respaldo.
+   Los respaldos están troceados por secciones, así que se abre solo lo que
+   hace falta. Si a un taller se le pierden las órdenes, se abre su carpeta de
+   taller y no se toca nada más.
 
    Uso:
-     node restaurar.mjs copia.json                 → pide las claves y descifra
+     node restaurar.mjs copia.json                 → abre una sección
      node restaurar.mjs copia.json --salida x.json → guarda el resultado
-     node restaurar.mjs --nueva-clave              → genera una clave de cliente
+     node restaurar.mjs --listar carpeta/          → qué hay respaldado
+     node restaurar.mjs --nueva-clave              → clave de cliente (opcional)
    ========================================================================== */
 
-import { readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
-import { dirname, join, basename } from 'node:path';
+import { readFileSync, writeFileSync, appendFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join, basename, resolve } from 'node:path';
 import { createDecipheriv, scryptSync, randomBytes, createHmac, timingSafeEqual } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { hostname, userInfo } from 'node:os';
@@ -66,6 +70,41 @@ if (process.argv.includes('--nueva-clave')) {
   ni por nadie que entre en el NAS. Explícaselo al dueño con esas palabras:
   vende mucha confianza y es literalmente cierto.
 `);
+  process.exit(0);
+}
+
+/* ------------------------------------------------------------ LISTADO --- */
+
+const iListar = process.argv.indexOf('--listar');
+if (iListar > -1) {
+  const raiz = resolve(process.argv[iListar + 1] || './datos/respaldos');
+  if (!existsSync(raiz)) {
+    console.error(`No encuentro ${raiz}`);
+    process.exit(1);
+  }
+
+  console.log(`\n  Respaldos en ${raiz}\n`);
+  const carpetas = (ruta) => readdirSync(ruta).filter((f) => statSync(join(ruta, f)).isDirectory());
+
+  for (const origen of carpetas(raiz)) {
+    console.log(`  ${origen}`);
+    for (const negocio of carpetas(join(raiz, origen))) {
+      console.log(`    ${negocio}`);
+      const secciones = readdirSync(join(raiz, origen, negocio)).filter((f) => f.endsWith('.json'));
+      for (const archivo of secciones) {
+        try {
+          const copia = JSON.parse(readFileSync(join(raiz, origen, negocio, archivo), 'utf8'));
+          const cuando = copia.at ? copia.at.slice(0, 16).replace('T', ' ') : '(sin fecha)';
+          console.log(
+            `      ${archivo.replace(/\.json$/, '').padEnd(12)} ${String(copia.registros ?? '?').padStart(6)} registros   ${cuando}`
+          );
+        } catch (_) {
+          console.log(`      ${archivo.padEnd(12)} (ilegible)`);
+        }
+      }
+    }
+  }
+  console.log('');
   process.exit(0);
 }
 
@@ -123,15 +162,33 @@ console.log(`
   Copia de seguridad
   ------------------
   Negocio:  ${copia.businessId || '(sin identificar)'}
+  Sección:  ${copia.seccion || '(completa)'}
   Origen:   ${copia.origen || '(sin identificar)'}
   Fecha:    ${copia.at || '(sin fecha)'}
-  Cifrado:  ${sobre.dosMitades ? 'DOS claves · hace falta la del dueño' : 'solo clave de Synkra'}
+  Tamaño:   ${copia.registros ?? '?'} registros
 `);
 
-if (sobre.dosMitades) {
-  console.log('  Llama al dueño del negocio y pídele su clave antes de seguir.\n');
+console.log(`  Vas a abrir datos de un cliente. Antes necesitas su autorización
+  firmada: se genera desde la aplicación, en Licencias → Documentos.
+
+  Escribe abajo su referencia. Queda registrada junto a esta apertura, así
+  que si algún día hay que demostrar que tenías permiso, está escrito.
+`);
+
+const autorizacion = await preguntar('  Referencia de la autorización: ');
+if (!autorizacion || autorizacion.length < 4) {
+  cerrarEntrada();
+  console.error(`
+  ✕ Sin autorización no se abre.
+
+  No es una traba burocrática: abrir los datos de un cliente sin un papel
+  suyo que lo respalde te deja expuesto y a él sin garantías. Pídesela,
+  tarda dos minutos y os cubre a los dos.
+`);
+  process.exit(1);
 }
 
+const motivo = await preguntar('  Motivo (una línea): ');
 const claveSynkra = await preguntar('  Clave de Synkra: ');
 const claveCliente = sobre.dosMitades ? await preguntar('  Clave del cliente: ') : '';
 cerrarEntrada();
@@ -184,7 +241,15 @@ const porColeccion = registros.reduce((cuenta, r) => {
 try {
   appendFileSync(
     join(dirname(archivo), 'aperturas.log'),
-    `${new Date().toISOString()}\t${basename(archivo)}\t${userInfo().username}@${hostname()}\t${registros.length} registros\n`,
+    [
+      new Date().toISOString(),
+      copia.businessId || '?',
+      copia.seccion || 'todo',
+      `autorizacion:${autorizacion}`,
+      motivo || '(sin motivo)',
+      `${userInfo().username}@${hostname()}`,
+      `${registros.length} registros`,
+    ].join('\t') + '\n',
     'utf8'
   );
 } catch (_) {
@@ -194,7 +259,8 @@ try {
 console.log(`
   ✓ Abierta correctamente
 
-  ${registros.length} registros · última secuencia ${datos.seq}
+  ${registros.length} registros · sección ${copia.seccion || 'completa'}
+  Apertura registrada con la autorización ${autorizacion}
 `);
 for (const [coleccion, n] of Object.entries(porColeccion).sort((a, b) => b[1] - a[1])) {
   console.log(`    ${String(n).padStart(5)}  ${coleccion}`);

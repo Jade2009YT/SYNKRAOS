@@ -50,6 +50,46 @@ const RESPALDO_CADA_MIN = Number(process.env.RESPALDO_CADA) || 360;
 const ORIGEN = process.env.ORIGEN || 'sin-nombre';
 
 /**
+ * El respaldo no se guarda como un bloque único, sino troceado por secciones,
+ * igual que está organizada la aplicación.
+ *
+ * Para qué sirve: si a un taller se le pierden las órdenes, se restaura la
+ * carpeta de taller y nada más. No hace falta abrir sus ventas, ni sus
+ * nóminas, ni los datos de su personal. Cuanto menos se abre, menos riesgo
+ * hay y menos tiene que autorizar el cliente.
+ */
+const SECCIONES = {
+  agenda: ['citas', 'reservas', 'servicios'],
+  ventas: ['ventas'],
+  inventario: ['productos'],
+  cocina: ['mesas', 'pedidos', 'deliveryOrders'],
+  taller: ['vehiculos', 'ordenes'],
+  colegio: ['alumnos', 'clases', 'asistencias', 'calificaciones', 'recibos'],
+  equipo: ['fichajes', 'descansos', 'vacaciones', 'turnos', 'nominas', 'tareas', 'contratos'],
+  clientes: ['clientes'],
+  mensajes: ['chatMessages', 'mensajes'],
+};
+
+/** A qué sección pertenece una colección. Lo no listado va a «otros». */
+const seccionDe = (coleccion) => {
+  for (const [seccion, colecciones] of Object.entries(SECCIONES)) {
+    if (colecciones.includes(coleccion)) return seccion;
+  }
+  return 'otros';
+};
+
+/** Parte el estado de un negocio en un paquete por sección. */
+function porSecciones(estado) {
+  const paquetes = {};
+  for (const registro of Object.values(estado.registros)) {
+    const seccion = seccionDe(registro.collection);
+    if (!paquetes[seccion]) paquetes[seccion] = { seq: estado.seq, registros: {} };
+    paquetes[seccion].registros[`${registro.collection}:${registro.id}`] = registro;
+  }
+  return paquetes;
+}
+
+/**
  * La clave de cifrado se compone de DOS mitades:
  *
  *   RESPALDO_CLAVE  · la de Synkra. Está en el NAS y en el local.
@@ -109,33 +149,46 @@ async function enviarRespaldo() {
 
   const archivos = readdirSync(DATOS).filter((f) => f.endsWith('.json'));
   let enviados = 0;
+  let fallos = 0;
 
   for (const archivo of archivos) {
     const businessId = archivo.replace(/\.json$/, '');
+    let paquetes;
     try {
-      const contenido = readFileSync(join(DATOS, archivo), 'utf8');
-      const respuesta = await fetch(`${RESPALDO_URL}/respaldo`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-synkra-clave': RESPALDO_CLAVE },
-        body: JSON.stringify({
-          origen: ORIGEN,
-          businessId,
-          at: new Date().toISOString(),
-          sobre: cifrar(contenido, RESPALDO_CLAVE, CLAVE_CLIENTE),
-        }),
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (!respuesta.ok) throw new Error(`respondió ${respuesta.status}`);
-      enviados += 1;
+      paquetes = porSecciones(JSON.parse(readFileSync(join(DATOS, archivo), 'utf8')));
     } catch (error) {
-      // Un respaldo que falla no puede parar el servicio del local: se avisa
-      // y se reintenta en la siguiente vuelta.
-      console.error(`[respaldo] ${businessId}: ${error.message}`);
+      console.error(`[respaldo] ${businessId}: no se pudo leer (${error.message})`);
+      continue;
+    }
+
+    for (const [seccion, contenido] of Object.entries(paquetes)) {
+      try {
+        const respuesta = await fetch(`${RESPALDO_URL}/respaldo`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-synkra-clave': RESPALDO_CLAVE },
+          body: JSON.stringify({
+            origen: ORIGEN,
+            businessId,
+            seccion,
+            at: new Date().toISOString(),
+            registros: Object.keys(contenido.registros).length,
+            sobre: cifrar(JSON.stringify(contenido), RESPALDO_CLAVE, CLAVE_CLIENTE),
+          }),
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!respuesta.ok) throw new Error(`respondió ${respuesta.status}`);
+        enviados += 1;
+      } catch (error) {
+        fallos += 1;
+        // Un respaldo que falla no puede parar el servicio del local: se avisa
+        // y se reintenta en la siguiente vuelta.
+        console.error(`[respaldo] ${businessId}/${seccion}: ${error.message}`);
+      }
     }
   }
 
-  if (enviados) {
-    console.log(`[respaldo] ${enviados} negocio(s) copiados a ${RESPALDO_URL}`);
+  if (enviados || fallos) {
+    console.log(`[respaldo] ${enviados} secciones copiadas a ${RESPALDO_URL}${fallos ? ` · ${fallos} con error` : ''}`);
   }
 }
 
@@ -298,7 +351,7 @@ const servidor = createServer(async (req, res) => {
       return json(res, 400, { error: error.message });
     }
 
-    const { origen, businessId, sobre, at } = cuerpo;
+    const { origen, businessId, seccion = 'todo', sobre, at, registros } = cuerpo;
     if (!origen || !businessId || !sobre) {
       return json(res, 400, { error: 'Faltan datos del respaldo' });
     }
@@ -312,16 +365,22 @@ const servidor = createServer(async (req, res) => {
     }
 
     try {
-      const carpeta = join(DATOS, 'respaldos', String(origen).replace(/[^\w.-]/g, '_'));
+      // Una carpeta por negocio y un archivo por sección: restaurar «los
+      // vehículos del taller» no obliga a abrir el resto de sus datos.
+      const limpio = (texto) => String(texto).replace(/[^\w.-]/g, '_');
+      const carpeta = join(DATOS, 'respaldos', limpio(origen), limpio(businessId));
       mkdirSync(carpeta, { recursive: true });
-      const destino = join(carpeta, `${String(businessId).replace(/[^\w.-]/g, '_')}.json`);
-      writeFileSync(`${destino}.tmp`, JSON.stringify({ at, businessId, origen, sobre }, null, 2), 'utf8');
+      const destino = join(carpeta, `${limpio(seccion)}.json`);
+      writeFileSync(
+        `${destino}.tmp`,
+        JSON.stringify({ at, businessId, origen, seccion, registros, sobre }, null, 2),
+        'utf8'
+      );
       renameSync(`${destino}.tmp`, destino);
 
       const tam = Math.round(Buffer.from(sobre.datos, 'base64').length / 1024);
       console.log(
-        `[respaldo] recibido de ${origen} · ${businessId} · ${tam} KB · ` +
-          `${sobre.dosMitades ? 'necesita las dos claves' : 'solo clave de Synkra'}`
+        `[respaldo] ${origen}/${businessId}/${seccion} · ${registros || '?'} registros · ${tam} KB`
       );
       return json(res, 200, { ok: true });
     } catch (error) {

@@ -830,5 +830,91 @@ const Reports = (() => {
     return open(`Boletines · ${clase.nombre}`, hojas);
   }
 
-  return { daily, monthly, invoice, planSheet, proposal, contract, boletines, open };
+
+  /* ------------------------------------------------ AUTORIZACIÓN DE ACCESO -- */
+
+  /**
+   * Permiso firmado por el dueño para que Synkra abra una copia de sus datos.
+   *
+   * Por qué existe: los respaldos están cifrados y Synkra tiene la clave, así
+   * que técnicamente puede abrirlos. Lo que impide hacerlo a la ligera es este
+   * papel: acota qué se abre, para qué y hasta cuándo, y deja constancia de
+   * que el cliente lo pidió. Su referencia se anota en el registro de
+   * aperturas del servidor, así que papel y hecho quedan enlazados.
+   */
+  function accessAuth({ business, seccion = '', motivo = '', dias = 7 }) {
+    const referencia = `AUT-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+    const hasta = new Date(Date.now() + Number(dias || 7) * 86400000);
+    const largo = (iso) => formatDate(iso, { day: 'numeric', month: 'long', year: 'numeric' });
+
+    const body = `
+      <div class="edit-hint">
+        <strong>Rellena lo que falte antes de imprimir.</strong> Se firma por duplicado: una copia
+        para el cliente y otra para Synkra. Apunta la referencia: es la que se escribe al abrir la
+        copia de seguridad.
+      </div>
+
+      <h2>Referencia ${esc(referencia)}</h2>
+      <table>
+        <tbody>
+          <tr><td><strong>Cliente</strong></td><td>${esc(business?.name || '—')}</td></tr>
+          <tr><td><strong>Código</strong></td><td>${esc(business?.code || '—')}</td></tr>
+          <tr><td><strong>Solicitado por</strong></td><td>${gap('', 'nombre de quien lo pide en el cliente')}</td></tr>
+          <tr><td><strong>Cargo</strong></td><td>${gap('', 'cargo')}</td></tr>
+          <tr><td><strong>Fecha de la petición</strong></td><td>${esc(largo(S.today()))}</td></tr>
+          <tr><td><strong>Válida hasta</strong></td><td>${esc(largo(hasta.toISOString().slice(0, 10)))}</td></tr>
+        </tbody>
+      </table>
+
+      <h2>Qué se autoriza a abrir</h2>
+      <table>
+        <tbody>
+          <tr><td><strong>Sección</strong></td><td>${seccion ? esc(seccion) : gap('', 'agenda / taller / colegio / equipo…')}</td></tr>
+          <tr><td><strong>Periodo de los datos</strong></td><td>${gap('', 'desde – hasta, o «todo el histórico»')}</td></tr>
+          <tr><td><strong>Motivo</strong></td><td>${motivo ? esc(motivo) : gap('', 'qué se ha perdido y por qué hay que recuperarlo')}</td></tr>
+        </tbody>
+      </table>
+
+      <h2>Condiciones</h2>
+      <ol class="clauses">
+        <li><strong>Alcance limitado.</strong> Synkra abrirá <em>únicamente</em> la sección
+          indicada arriba. El resto de los datos del Cliente permanece cifrado y sin abrir.</li>
+
+        <li><strong>Solo para lo pedido.</strong> Los datos se usarán exclusivamente para
+          recuperar lo que el Cliente ha solicitado. No se copian, no se analizan y no se ceden
+          a nadie.</li>
+
+        <li><strong>Se borra al terminar.</strong> La copia descifrada se elimina en cuanto se
+          entrega la recuperación, y como muy tarde en la fecha de validez de esta autorización.</li>
+
+        <li><strong>Queda registrado.</strong> Cada apertura se anota automáticamente con la
+          fecha, la persona que la hizo y la referencia de esta autorización. El Cliente puede
+          pedir ese registro cuando quiera.</li>
+
+        <li><strong>Vigencia.</strong> Esta autorización sirve para una única intervención y
+          caduca en la fecha indicada. Pasada esa fecha hace falta una nueva.</li>
+
+        <li><strong>Sin este papel no se abre nada.</strong> Synkra no accede a los datos de un
+          cliente por iniciativa propia, ni siquiera para comprobar si algo funciona.</li>
+      </ol>
+
+      <p class="clause">En ${gap('', 'localidad')}, a ${gap('', 'fecha')}.</p>
+
+      <div class="sig">
+        <div class="sig__box"><div class="sig__line">Por el Cliente (quien autoriza)</div></div>
+        <div class="sig__box"><div class="sig__line">Por Synkra (quien accede)</div></div>
+      </div>
+
+      <p class="fine">Documento interno de control de accesos. La referencia
+      <strong>${esc(referencia)}</strong> es la que hay que escribir en la herramienta de
+      restauración; sin ella la apertura no queda enlazada con este permiso.</p>`;
+
+    return open(`Autorización de acceso · ${business?.name || 'cliente'}`, body, {
+      emisor: SYNKRA,
+      subtitulo: referencia,
+      autoPrint: false,
+    });
+  }
+
+  return { daily, monthly, invoice, planSheet, proposal, contract, boletines, accessAuth, open };
 })();

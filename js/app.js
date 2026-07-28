@@ -3509,6 +3509,39 @@
       });
     });
 
+    S.action('autorizacion:print', async () => {
+      if (!Store.data.businesses.length) return S.toast('Crea antes un negocio.', 'warning');
+      const values = await S.formModal({
+        title: 'Autorización de acceso a datos',
+        subtitle: 'El papel que el dueño firma antes de que abras su copia de seguridad',
+        fields: [
+          { name: 'businessId', label: 'Cliente', type: 'select', required: true, options: businessOptions() },
+          {
+            name: 'seccion', label: 'Sección a abrir', type: 'select',
+            hint: 'Se abre solo esa parte; el resto sigue cifrado',
+            options: [
+              { value: '', label: 'La rellenamos a mano' },
+              { value: 'agenda', label: 'Agenda y servicios' },
+              { value: 'ventas', label: 'Ventas' },
+              { value: 'inventario', label: 'Inventario' },
+              { value: 'cocina', label: 'Cocina, sala y delivery' },
+              { value: 'taller', label: 'Vehículos y órdenes' },
+              { value: 'colegio', label: 'Alumnos, asistencia, notas y recibos' },
+              { value: 'equipo', label: 'Equipo, fichajes y nóminas' },
+              { value: 'clientes', label: 'Clientes' },
+            ],
+          },
+          { name: 'motivo', label: 'Qué se ha perdido', placeholder: 'Se borraron las órdenes de marzo al cambiar la tablet' },
+          { name: 'dias', label: 'Días de validez', type: 'number', min: 1, max: 90, width: 'half' },
+        ],
+        values: { dias: 7 },
+        submitLabel: 'Generar autorización',
+      });
+      if (!values) return;
+      const business = Store.data.businesses.find((b) => b.id === values.businessId);
+      Reports.accessAuth({ business, seccion: values.seccion, motivo: values.motivo, dias: values.dias });
+    });
+
     S.action('contrato:print', async () => {
       if (!Store.data.businesses.length) return S.toast('Crea antes un negocio.', 'warning');
       const planes = License.ladder(Store.data.planes || []);
