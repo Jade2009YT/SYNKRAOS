@@ -47,31 +47,36 @@ const License = (() => {
    */
   const PLAN_PRESETS = [
     {
-      id: 'beta', label: 'Beta', icon: '🧪', tone: 'info',
-      days: 90, devices: 5, modules: null, price: 0,
-      description: 'Acceso completo mientras dura la prueba con el negocio. Gratis.',
+      id: 'prueba', label: 'Prueba', icon: '⏳', tone: 'warn',
+      days: 15, devices: 1, price: 0, alta: 0, orden: 1,
+      modules: ['appointments', 'sales', 'employees', 'chat'],
+      description: 'Quince días en un solo dispositivo para que lo toquen ellos.',
+      pitch: 'Para el que dice «déjame verlo con calma antes de decidir».',
     },
     {
-      id: 'prueba', label: 'Prueba', icon: '⏳', tone: 'warn',
-      days: 15, devices: 1, price: 0,
-      modules: ['appointments', 'sales', 'employees', 'chat'],
-      description: 'Quince días en un solo dispositivo para enseñar la app.',
+      id: 'beta', label: 'Beta', icon: '🧪', tone: 'info',
+      days: 90, devices: 5, modules: null, price: 0, alta: 0, orden: 2,
+      description: 'Todo abierto tres meses a cambio de que nos cuenten qué falla.',
+      pitch: 'Para los primeros clientes: gratis a cambio de opinión y de poder usarlos como referencia.',
     },
     {
       id: 'esencial', label: 'Esencial', icon: '▫️', tone: 'info',
-      days: 365, devices: 2, price: 29,
+      days: 365, devices: 2, price: 29, alta: 149, orden: 3,
       modules: ['appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'chat'],
-      description: 'Lo básico para un negocio pequeño: agenda, caja y equipo.',
+      description: 'Agenda, caja, inventario y control horario. El día a día.',
+      pitch: 'Negocio de una sola persona o pareja, con mostrador y poco más.',
     },
     {
       id: 'completo', label: 'Completo', icon: '★', tone: 'ok',
-      days: 365, devices: 5, modules: null, price: 49,
-      description: 'Todos los módulos del sector del negocio.',
+      days: 365, devices: 5, modules: null, price: 49, alta: 199, orden: 4,
+      description: 'Todos los módulos de su sector, sin recortes.',
+      pitch: 'El plan normal: negocio con equipo, que necesita contratos, fidelización y lo propio de su sector.',
     },
     {
       id: 'multi', label: 'Multi-local', icon: '🏢', tone: 'ok',
-      days: 365, devices: 15, modules: null, price: 99,
-      description: 'Para cadenas: mismo plan completo con más dispositivos.',
+      days: 365, devices: 15, modules: null, price: 99, alta: 299, orden: 5,
+      description: 'Lo mismo que Completo con dispositivos para varios locales.',
+      pitch: 'Cadenas y negocios grandes: dos salas, varios turnos, quince dispositivos.',
     },
   ];
 
@@ -86,9 +91,18 @@ const License = (() => {
       devices: Math.max(1, Number(plan.devices) || 1),
       modules: Array.isArray(plan.modules) ? [...plan.modules] : null,
       price: Number(plan.price) || 0,
+      alta: Number(plan.alta) || 0,
+      // Posición en la escalera comercial. Ordena la tarifa y permite calcular
+      // qué añade cada plan respecto al anterior.
+      orden: Number.isFinite(Number(plan.orden)) ? Number(plan.orden) : 99,
       description: plan.description || '',
+      pitch: plan.pitch || '',
     };
   }
+
+  /** Planes ordenados como se enseñan al cliente: de menor a mayor. */
+  const ladder = (planes) =>
+    [...planes].sort((a, b) => a.orden - b.orden || a.price - b.price || a.label.localeCompare(b.label));
 
   const subtle = window.crypto && window.crypto.subtle;
   const encoder = new TextEncoder();
@@ -340,7 +354,7 @@ const License = (() => {
   };
 
   return {
-    FORMAT, PLAN_PRESETS, normalizePlan, expiryFrom,
+    FORMAT, PLAN_PRESETS, normalizePlan, ladder, expiryFrom,
     generateKeyPair, hasSigningKey, getSigningKey, installSigningKey, getPublicKey,
     issue, verify, status, grantOf,
     getInstalled, install, uninstall,

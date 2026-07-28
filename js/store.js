@@ -68,6 +68,258 @@ const Store = (() => {
     taller: ['vehicles', 'workorders', 'appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'documents', 'loyalty', 'chat'],
   };
 
+  /**
+   * Chuletas de venta e instalación. Viven en el código, no solo en los datos
+   * de demostración, para poder reinstalarlas en cualquier momento desde
+   * Wiki → Chuletas de Synkra sin perder las notas propias.
+   *
+   * Se identifican por `clave`: al reinstalar se sobrescribe la que ya existe
+   * con esa clave en lugar de duplicarla.
+   */
+  const SALES_KIT = [
+    {
+      clave: 'planes',
+      titulo: 'Qué diferencia a cada plan (y cómo contarlo)',
+      categoria: 'Ventas',
+      contenido: [
+        'La escalera va de menos a más. Nunca empieces por el precio: empieza por el problema que tiene delante.',
+        '',
+        'PRUEBA · 15 días · 1 dispositivo · gratis',
+        '  Agenda, ventas, equipo y soporte. Es para que lo toquen, no para trabajar.',
+        '  Frase: «Te lo dejo 15 días en tu tablet. Si a los 15 días no te ha ahorrado tiempo, no me llames.»',
+        '',
+        'BETA · 90 días · 5 dispositivos · gratis',
+        '  Todo abierto. Se da a los primeros clientes a cambio de opinión y de poder nombrarlos.',
+        '  Frase: «Te lo doy tres meses completo. Lo único que te pido es que me digas qué te falta.»',
+        '',
+        'ESENCIAL · 29 €/mes · 149 € alta · 2 dispositivos',
+        '  Agenda, ventas, TPV, inventario, equipo y fichajes, turnos y soporte.',
+        '  NO lleva: contratos y documentos, fidelización, ni lo específico del sector',
+        '  (cocina y mesas, delivery, vehículos, órdenes de taller).',
+        '  Frase: «Si sois tú y una persona más, con esto vas sobrado.»',
+        '',
+        'COMPLETO · 49 €/mes · 199 € alta · 5 dispositivos',
+        '  Todos los módulos de su sector. Es el plan normal y el que deberías cerrar.',
+        '  Lo que añade sobre Esencial es lo que más se nota: contratos del personal,',
+        '  fidelización de clientes y el módulo propio de su negocio.',
+        '  Frase: «Por 20 € más al mes tienes lo tuyo: las mesas / los coches / el reparto.»',
+        '',
+        'MULTI-LOCAL · 99 €/mes · 299 € alta · 15 dispositivos',
+        '  Lo mismo que Completo pero con dispositivos para varios locales o turnos.',
+        '  Frase: «Si tienes dos sitios, esto sale más barato que dos licencias sueltas.»',
+        '',
+        'REGLA: la diferencia entre Esencial y Completo son 20 €/mes. Si dudan,',
+        'que empiecen en Completo con el alta rebajada, no en Esencial: bajar de plan',
+        'después es fácil, subir cuesta otra conversación.',
+      ].join('\n'),
+    },
+    {
+      clave: 'objeciones',
+      titulo: 'Objeciones: qué te van a decir y qué responder',
+      categoria: 'Ventas',
+      contenido: [
+        '«Es caro.»',
+        '  → ¿Comparado con qué? Suma lo que ya pagas: TPV, agenda online, gestor de fichajes.',
+        '    Casi siempre pasan de 60 €. Aquí es una sola cosa y una sola cuota.',
+        '',
+        '«Ya tengo un programa.»',
+        '  → Perfecto, ¿y los fichajes? ¿Y las citas? Casi nadie lo tiene todo en uno.',
+        '    No vengo a cambiarte el TPV, vengo a que dejes de tener cuatro cosas.',
+        '',
+        '«Mi gente no sabe de ordenadores.»',
+        '  → Por eso hay una tablet fija en barra y un móvil por persona. Fichar son dos toques.',
+        '    Lo instalo yo, lo dejo funcionando y el primer día fichamos juntos.',
+        '',
+        '«¿Y si se cae internet?»',
+        '  → Sigue funcionando. Los datos están en el propio dispositivo, no en una web.',
+        '    Esto es de lo que más convence: enséñalo quitando el wifi delante de ellos.',
+        '',
+        '«¿Y si me quedo sin el programa?»',
+        '  → Los datos son tuyos y se exportan a un archivo cuando quieras.',
+        '    Ajustes → Copia de seguridad → Exportar. Enséñaselo.',
+        '',
+        '«Déjame pensarlo.»',
+        '  → No insistas. Ofrece la Prueba de 15 días y ponle fecha de vuelta en el calendario',
+        '    delante de él. Sin fecha, «me lo pienso» es un no.',
+        '',
+        '«¿Me lo dejas más barato?»',
+        '  → El alta se negocia, la cuota NO. Puedes bajar el alta hasta la mitad para cerrar.',
+        '    Por debajo de 29 €/mes se pierde dinero solo con el soporte.',
+      ].join('\n'),
+    },
+    {
+      clave: 'demo',
+      titulo: 'La demo de 20 minutos, paso a paso',
+      categoria: 'Ventas',
+      contenido: [
+        'Vas con la tablet ya cargada y con datos de un negocio parecido al suyo.',
+        'No abras Ajustes. No enseñes el panel de Synkra. Enseña SU día.',
+        '',
+        'MIN 0-2 · «Enséñame cómo llevas hoy los horarios.»',
+        '  Que hable él. Toma nota de la palabra exacta que use para su problema.',
+        '',
+        'MIN 2-6 · Fichaje',
+        '  Fichas tú de entrada, firmas con el dedo, sale la hora. Dos toques.',
+        '  Di: «esto es lo que te pediría Inspección».',
+        '',
+        'MIN 6-11 · Su módulo',
+        '  Restaurante → mesas y comandas a cocina.',
+        '  Taller → ficha del coche, presupuesto, orden.',
+        '  Peluquería o clínica → agenda del día y la ficha del cliente.',
+        '',
+        'MIN 11-14 · Cobro',
+        '  Una venta en el TPV, de principio a fin.',
+        '',
+        'MIN 14-16 · El truco',
+        '  Quita el wifi y sigue usándola. Silencio. Que lo vea.',
+        '',
+        'MIN 16-20 · Cierre',
+        '  Imprime el cierre del día delante de él y déjaselo en la mano.',
+        '  «Esto lo tendrías cada noche sin hacer nada.»',
+        '  Y entonces, solo entonces, el precio.',
+      ].join('\n'),
+    },
+    {
+      clave: 'precios',
+      titulo: 'Precios, descuentos y hasta dónde puedes bajar',
+      categoria: 'Ventas',
+      contenido: [
+        'TARIFA',
+        '  Esencial      149 € alta + 29 €/mes',
+        '  Completo      199 € alta + 49 €/mes   ← el objetivo',
+        '  Multi-local   299 € alta + 99 €/mes',
+        '  Anual: 10 meses por 12 (dos meses de regalo si paga el año por delante).',
+        '',
+        'QUÉ PUEDES TOCAR',
+        '  El alta: hasta la mitad para cerrar en el momento.',
+        '  Un mes gratis al principio: sí, si firma el año.',
+        '  La cuota: NO. Nunca por debajo de 29 €.',
+        '',
+        'POR QUÉ NO SE BAJA LA CUOTA',
+        '  El soporte de un cliente cuesta más o menos una hora al mes entre dudas,',
+        '  cambios y renovaciones. Por debajo de 29 € estás pagando tú por trabajar.',
+        '',
+        'REFERIDOS',
+        '  Cliente que trae cliente: 49 € de descuento en su siguiente cuota,',
+        '  cuando el nuevo haya pagado su primera factura. No antes.',
+        '',
+        'LO QUE NO ESTÁ INCLUIDO',
+        '  Los dispositivos. La tablet, los móviles y la tele los pone el cliente,',
+        '  o se los compras tú y se los facturas aparte. No los metas en la cuota.',
+      ].join('\n'),
+    },
+    {
+      clave: 'legal',
+      titulo: 'Registro de jornada: lo que puedes y no puedes decir',
+      categoria: 'Legal',
+      contenido: [
+        'LO QUE ES CIERTO Y PUEDES DECIR',
+        '  El registro diario de jornada es obligatorio en España para todas las',
+        '  empresas con personal por cuenta ajena (RD-ley 8/2019).',
+        '  Hay que anotar hora de inicio y de fin de cada trabajador, cada día.',
+        '  El registro se conserva cuatro años y debe estar a disposición de la',
+        '  Inspección de Trabajo, del trabajador y de sus representantes.',
+        '',
+        'CÓMO AYUDA SYNKRAOS',
+        '  Registra entrada y salida con hora, y guarda una firma del trabajador',
+        '  como prueba de que ese fichaje lo hizo él.',
+        '  El cierre diario y el balance mensual se imprimen o se guardan en PDF.',
+        '',
+        'LO QUE NO DEBES DECIR NUNCA',
+        '  No prometas que la app «cumple la ley» ni que «te libra de una sanción».',
+        '  Quien cumple es la empresa; la app es la herramienta. Si te preguntan por',
+        '  su caso concreto, que lo consulten con su gestoría.',
+        '  No inventes importes de multas.',
+        '',
+        'PROTECCIÓN DE DATOS',
+        '  Los datos del personal son datos personales. Vive todo en el dispositivo',
+        '  del cliente, y él es el responsable del tratamiento. Que lo hable con su',
+        '  gestoría igual que hace con las nóminas.',
+      ].join('\n'),
+    },
+    {
+      clave: 'instalacion',
+      titulo: 'Instalación en el cliente, paso a paso',
+      categoria: 'Instalación',
+      contenido: [
+        'ANTES DE SALIR DE CASA',
+        '  Negocio creado en el panel, con su sector y sus módulos.',
+        '  Licencia emitida y el JSON descargado.',
+        '  Tablet cargada, cable, regleta y el contrato impreso.',
+        '',
+        'EN EL LOCAL (1 hora larga)',
+        '  1. Abrir la URL en Chrome (Android) o Safari (iPad).',
+        '  2. Añadir a pantalla de inicio, en todos los dispositivos.',
+        '  3. Instalar la licencia en cada uno: un archivo, una vez por aparato.',
+        '  4. Tablet de barra: fijado de pantalla con PIN, pantalla que no se apague,',
+        '     rotación bloqueada y optimización de batería desactivada para Chrome.',
+        '  5. Dar de alta al equipo. Cada uno crea su contraseña delante de ti.',
+        '  6. Hacer el primer fichaje con ellos, uno por uno.',
+        '  7. Enseñar al dueño dónde está la copia de seguridad y hacer una juntos.',
+        '',
+        'ANTES DE IRTE',
+        '  Deja el móvil de soporte apuntado en la tablet.',
+        '  Avisa de que la licencia caduca y de que le llegará un aviso 15 días antes.',
+        '  Queda para llamar a la semana. Esa llamada evita la mitad de las bajas.',
+      ].join('\n'),
+    },
+    {
+      clave: 'soporte',
+      titulo: 'Las preguntas técnicas que te van a hacer',
+      categoria: 'Soporte',
+      contenido: [
+        '«¿Dónde están mis datos?»',
+        '  En el propio dispositivo, no en internet. Por eso funciona sin conexión.',
+        '  Contrapartida honesta: si se borran los datos del navegador o se',
+        '  restablece la tablet, se pierden. Por eso las copias son importantes.',
+        '',
+        '«¿Se ve lo mismo en la tablet y en el móvil?»',
+        '  Cada dispositivo guarda lo suyo. Hoy no se sincronizan entre ellos.',
+        '  Dilo claro. Es lo siguiente que estamos montando; no lo vendas como hecho.',
+        '',
+        '«Se me ha quedado la versión antigua.»',
+        '  Se sube VERSION en sw.js al publicar. Si no, la tablet sigue con la vieja.',
+        '',
+        '«No me deja entrar, dice que la licencia caducó.»',
+        '  Emitir una nueva desde Licencias → Renovar, pasarle el archivo e instalarla.',
+        '  Los datos del negocio NO se tocan: al instalarla vuelve todo como estaba.',
+        '',
+        '«Me he quedado sin la contraseña.»',
+        '  Desde Equipo, el administrador del negocio la puede resetear.',
+        '  Si es el propio administrador, se hace desde el panel de Synkra.',
+        '',
+        '«¿Puedo usarlo en casa también?»',
+        '  Cada licencia lleva un número de dispositivos. Si necesita más, se sube',
+        '  de plan o se le emite una licencia con más dispositivos.',
+      ].join('\n'),
+    },
+    {
+      clave: 'renovaciones',
+      titulo: 'Renovaciones: cuándo llamar y qué decir',
+      categoria: 'Soporte',
+      contenido: [
+        'CUÁNDO',
+        '  A los 30 días de caducar aparece el aviso en Alertas.',
+        '  A los 15 días el cliente ve el aviso al entrar.',
+        '  Llama tú a los 30. Si esperas a los 15, la llamada ya es de urgencia.',
+        '',
+        'QUÉ DECIR',
+        '  «Te caduca el día X. Te preparo la renovación de otro año, ¿seguimos igual',
+        '   o has crecido y necesitas más dispositivos?»',
+        '  Es el momento natural de subir de Esencial a Completo. Aprovéchalo.',
+        '',
+        'CÓMO',
+        '  Licencias → Renovar → eliges vigencia → se descarga el archivo nuevo.',
+        '  Se lo instalas igual que la primera vez, en cada dispositivo.',
+        '',
+        'SI NO RENUEVA',
+        '  La app deja de dar acceso, pero los datos siguen en el dispositivo intactos.',
+        '  Díselo: no es un castigo, es que la licencia venció. Si vuelve, entra',
+        '  con todo su histórico donde lo dejó.',
+      ].join('\n'),
+    },
+  ];
+
   const DEFAULT_HOURS = {
     mon: { open: '09:00', close: '20:00' },
     tue: { open: '09:00', close: '20:00' },
@@ -474,6 +726,31 @@ const Store = (() => {
 
   /* ------------------------------------------------------------ CONSULTAS */
 
+  /**
+   * Instala o refresca las chuletas en la wiki.
+   *
+   * Se busca por `clave`, no por título: así se puede renombrar una chuleta en
+   * el código sin que aparezca duplicada, y las notas escritas a mano por el
+   * equipo (que no tienen clave) nunca se tocan.
+   */
+  function installSalesKit() {
+    const ahora = new Date().toISOString();
+    let nuevas = 0;
+    let actualizadas = 0;
+
+    for (const chuleta of SALES_KIT) {
+      const existente = data.synkra.wiki.find((nota) => nota.clave === chuleta.clave);
+      if (existente) {
+        Object.assign(existente, chuleta, { updatedAt: ahora });
+        actualizadas += 1;
+      } else {
+        data.synkra.wiki.push({ id: S.uid('wik'), ...chuleta, createdAt: ahora, updatedAt: ahora });
+        nuevas += 1;
+      }
+    }
+    return { nuevas, actualizadas };
+  }
+
   /** Colecciones del negocio activo, siempre con forma válida. */
   function bucket() {
     return currentBusiness ? ensureBusinessData(currentBusiness.id) : ensureBusinessData('__none__');
@@ -843,17 +1120,8 @@ const Store = (() => {
         contenido: 'Objetivo: conseguir una demo de 20 minutos en su local, no vender por teléfono.\n\n1. ¿Cómo lleváis hoy el control horario? (casi todos dicen papel o Excel)\n2. Recordar que el registro de jornada es obligatorio y que Inspección lo puede pedir.\n3. Ofrecer pasar 20 minutos a enseñarlo en su propia tablet.\n\nSi objetan el precio: comparar con lo que ya pagan en herramientas sueltas.',
         createdAt: iso(40), updatedAt: iso(10),
       },
-      {
-        id: S.uid('wik'), titulo: 'Pasos de instalación en el cliente', categoria: 'Instalación',
-        contenido: '1. Crear el negocio desde el panel y ajustar los módulos de su sector.\n2. Emitir la licencia y descargar el JSON.\n3. En cada dispositivo: abrir la URL, Añadir a pantalla de inicio, instalar la licencia.\n4. Activar el fijado de pantalla en la tablet de barra.\n5. Dar de alta al equipo y explicar que cada uno crea su contraseña al entrar.\n6. Dejar hecho el primer fichaje con ellos delante.',
-        createdAt: iso(30), updatedAt: iso(30),
-      },
-      {
-        id: S.uid('wik'), titulo: 'Precios y descuentos', categoria: 'Ventas',
-        contenido: 'Alta: 199 €. Cuota: 49 €/mes o 490 €/año.\nMulti-local: 99 €/mes.\n\nMargen de negociación: se puede dejar el alta a mitad para cerrar, pero NUNCA bajar la cuota por debajo de 29 €: por debajo se pierde dinero con el soporte.',
-        createdAt: iso(25), updatedAt: iso(5),
-      },
     ];
+    installSalesKit();
 
     logAction('seed', 'Datos de demostración generados');
     save();
@@ -864,7 +1132,7 @@ const Store = (() => {
 
   return {
     // Constantes
-    MODULE_CATALOG, BUSINESS_TYPES, BUSINESS_PRESETS, DEFAULT_HOURS,
+    MODULE_CATALOG, BUSINESS_TYPES, BUSINESS_PRESETS, DEFAULT_HOURS, SALES_KIT,
     MAX_USERS_PER_BUSINESS, MAX_LOGIN_ATTEMPTS, MAX_ATTACHMENT_MB,
 
     // Acceso al estado
@@ -880,6 +1148,7 @@ const Store = (() => {
 
     // Ciclo de vida
     load, save, seedDemoData, normalizeData, normalizeBusiness, ensureBusinessData,
+    installSalesKit,
 
     // Sesión y seguridad
     saveSession, restoreSession, clearSession,

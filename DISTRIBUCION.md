@@ -183,13 +183,18 @@ Un plan es la **plantilla** con la que emites: qué módulos concede, cuántos
 dispositivos y cuánto dura por defecto. Vienen cinco de fábrica y puedes crear
 los tuyos en **Licencias → Planes → Nuevo plan**.
 
-| Plan | Duración | Dispositivos | Módulos | Precio |
-|---|---|---|---|---|
-| 🧪 Beta | 90 días | 5 | Todos | Gratis |
-| ⏳ Prueba | 15 días | 1 | Agenda, ventas, equipo y soporte | Gratis |
-| ▫️ Esencial | 365 días | 2 | Agenda, ventas, TPV, inventario, equipo, turnos, soporte | 29 €/mes |
-| ★ Completo | 365 días | 5 | Todos | 49 €/mes |
-| 🏢 Multi-local | 365 días | 15 | Todos | 99 €/mes |
+| Plan | Duración | Disp. | Módulos | Alta | Cuota |
+|---|---|---|---|---|---|
+| ⏳ Prueba | 15 días | 1 | Agenda, ventas, equipo y soporte | — | Gratis |
+| 🧪 Beta | 90 días | 5 | Todos | — | Gratis |
+| ▫️ Esencial | 365 días | 2 | Agenda, ventas, TPV, inventario, equipo, turnos, soporte | 149 € | 29 €/mes |
+| ★ Completo | 365 días | 5 | Todos | 199 € | 49 €/mes |
+| 🏢 Multi-local | 365 días | 15 | Todos | 299 € | 99 €/mes |
+
+Lo que separa **Esencial** de **Completo** son seis módulos: contratos y
+documentos, fidelización, cocina y mesas, delivery, vehículos, y presupuestos y
+órdenes. Es decir: Esencial lleva el día a día genérico y Completo añade lo
+propio del sector. **Multi-local** es Completo con más dispositivos.
 
 Al crear un plan eliges:
 
@@ -198,7 +203,10 @@ Al crear un plan eliges:
 - **Nombre visible, icono y color** — lo que ves tú en el panel.
 - **Duración por defecto y dispositivos** — se pueden ajustar al emitir.
 - **Módulos** — «todos los del negocio» o solo los que marques.
-- **Precio** — informativo, para acordarte de lo que cobras por ese plan.
+- **Cuota y alta** — salen en la tarifa, en la propuesta y en el contrato.
+- **Posición en la tarifa** — ordena la comparativa impresa, de menor a mayor.
+- **Para quién es** — la frase que aparece en la tarifa y en la propuesta.
+  Escríbela pensando en el cliente, no en el producto.
 
 **Duplicar** copia un plan para partir de él, y **Restaurar los de fábrica**
 recupera el catálogo original.
@@ -260,7 +268,61 @@ la licencia funciona hasta el final de ese día y deja de validar al siguiente.
 
 ---
 
-## 5. Puesta en marcha de un negocio
+## 5. Vender: chuletas y documentos
+
+### Chuletas en la wiki
+
+**Wiki → Chuletas de Synkra** instala ocho fichas: diferencias entre planes,
+objeciones y respuestas, guion de la demo de 20 minutos, precios y hasta dónde
+bajar, registro de jornada (qué se puede decir y qué no), pasos de instalación,
+preguntas técnicas frecuentes y cómo llevar las renovaciones.
+
+Se pueden reinstalar cuando quieras: se reconocen por una clave interna, así
+que se **actualizan en lugar de duplicarse**. Ojo: si has editado una chuleta a
+mano, reinstalar la sobrescribe. Las notas que hayas creado tú no se tocan.
+
+El buscador de la wiki mira también dentro del texto, así que buscar
+«esencial» o «permanencia» te lleva a la ficha correcta.
+
+### Documentos imprimibles
+
+Desde **Licencias → Documentos para vender**. Se abren en una ventana aparte;
+el botón lanza el diálogo del sistema, donde «Guardar como PDF» está a un clic.
+Funcionan sin conexión y sin ninguna librería de PDF.
+
+| Documento | Para qué |
+|---|---|
+| **Tarifa y comparativa** | La hoja que dejas encima de la mesa: precios, matriz de módulos plan por plan y para quién es cada uno |
+| **Propuesta** | Personalizada para un negocio: plan recomendado, qué incluye, descuento aplicado y total a pagar hoy |
+| **Contrato** | El que se firma. Se rellena en la propia ventana y luego se imprime |
+
+La tarifa y la propuesta se generan **desde el catálogo de planes**. Si creas o
+editas un plan, la hoja impresa lo refleja sin tocar nada.
+
+### El contrato editable
+
+No es un PDF con formulario, es algo más práctico: el documento se abre y los
+huecos en amarillo (NIF, domicilio, representante, IBAN, localidad, plazos y
+condiciones particulares) se rellenan **haciendo clic encima y escribiendo**.
+Al imprimir, los recuadros desaparecen y sale un documento limpio.
+
+Lo que ya sabemos viene puesto: nombre del cliente, dirección, plan,
+dispositivos, alta, cuota, fechas de inicio y vencimiento, y la lista de
+módulos contratados. Lleva once cláusulas (objeto, alcance de la licencia,
+duración, pago, propiedad de los datos, protección de datos, soporte, alcance
+del servicio, terminación, fuero y condiciones particulares).
+
+Desde **Contratos**, el botón 🖨️ de cada fila genera el contrato con los datos
+de ese acuerdo ya registrado.
+
+> ⚠️ **Es una plantilla de trabajo, no un documento revisado por un abogado.**
+> Antes de firmarlo con el primer cliente, que lo repase un profesional. Las
+> cláusulas de protección de datos y de responsabilidad son las que más
+> conviene ajustar a vuestro caso.
+
+---
+
+## 6. Puesta en marcha de un negocio
 
 1. Entra como **Synkra Admin**.
 2. **Negocios → Crear negocio**: rellena los datos y elige el sector.
@@ -273,7 +335,7 @@ la licencia funciona hasta el final de ese día y deja de validar al siguiente.
 
 ---
 
-## 6. Copias de seguridad
+## 7. Copias de seguridad
 
 Los datos viven **solo en el dispositivo**. Si se borran los datos del navegador,
 se desinstala la app o se restablece la tablet, se pierden.
@@ -286,7 +348,7 @@ datos actuales del dispositivo, así que pide confirmación antes.
 
 ---
 
-## 7. Publicar una versión nueva
+## 8. Publicar una versión nueva
 
 1. Sube los archivos modificados al hosting.
 2. Sube el número de `VERSION` en `sw.js` (por ejemplo `synkraos-v2.0.1`).
@@ -300,7 +362,7 @@ automáticas cuando cambia el esquema.
 
 ---
 
-## 8. Problemas frecuentes
+## 9. Problemas frecuentes
 
 **No aparece "Añadir a pantalla principal"**
 Comprueba que estás en HTTPS y que `manifest.json` carga (mira la pestaña Red de

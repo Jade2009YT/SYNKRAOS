@@ -1876,9 +1876,11 @@ const Views = (() => {
                   <span class="badge badge--${esc(plan.tone)}">${plan.price > 0 ? `${money(plan.price)}/mes` : 'Gratis'}</span>
                 </header>
                 ${plan.description ? `<p class="plan-card__text">${esc(plan.description)}</p>` : ''}
+                ${plan.pitch ? `<p class="plan-card__pitch">${esc(plan.pitch)}</p>` : ''}
                 <dl class="plan-card__specs">
                   <div><dt>Duración</dt><dd>${plan.days > 0 ? `${plan.days} días` : 'Perpetua'}</dd></div>
                   <div><dt>Dispositivos</dt><dd>${plan.devices}</dd></div>
+                  <div><dt>Alta</dt><dd>${plan.alta > 0 ? esc(money(plan.alta)) : '—'}</dd></div>
                   <div><dt>Emitidas</dt><dd>${enUso}</dd></div>
                 </dl>
                 <p class="plan-card__modules">${esc(modulos)}</p>
@@ -1907,6 +1909,29 @@ const Views = (() => {
     );
   }
 
+  /**
+   * Los tres papeles con los que se vende. No dependen de la clave de firma,
+   * así que se pueden imprimir desde el primer día.
+   */
+  function salesDocs() {
+    return section(
+      'Documentos para vender',
+      `<p class="panel__text">
+        Se abren en una ventana aparte con el botón de imprimir. En el diálogo del sistema,
+        «Guardar como PDF» está ahí mismo: sirve tanto para papel como para mandarlo por correo.
+      </p>
+      <div class="panel__actions">
+        <button class="btn btn--primary btn--sm" data-action="tarifa:print">📋 Tarifa y comparativa</button>
+        <button class="btn btn--ghost btn--sm" data-action="propuesta:new">💼 Propuesta para un negocio</button>
+        <button class="btn btn--ghost btn--sm" data-action="contrato:print">✍️ Contrato para firmar</button>
+      </div>
+      <p class="note">El contrato se rellena en la propia ventana antes de imprimir: los huecos
+      amarillos (NIF, domicilio, IBAN, localidad) se escriben haciendo clic encima.</p>
+      <p class="note">⚠️ El contrato es una plantilla de trabajo, no un documento revisado por un
+      abogado. Antes de usarlo con el primer cliente, que le eche un ojo un profesional.</p>`
+    );
+  }
+
   function renderLicencias() {
     const tieneClave = License.hasSigningKey();
     const publica = License.getPublicKey();
@@ -1929,7 +1954,8 @@ const Views = (() => {
             <button class="btn btn--ghost" data-action="licencias:importkey">Importar clave existente</button>
           </div>`
         )}
-        ${planCatalog(planes, emitidas)}`;
+        ${planCatalog(planes, emitidas)}
+        ${salesDocs()}`;
     }
 
     return `
@@ -1983,6 +2009,7 @@ const Views = (() => {
           action: { label: 'Emitir licencia', action: 'licencias:issue' },
         }
       )}
+      ${salesDocs()}
       ${section(
         'Clave pública',
         `<p class="panel__text">Esta es la clave que llevan los dispositivos para comprobar las licencias. No sirve para emitirlas, así que puede distribuirse sin riesgo.</p>
@@ -2248,7 +2275,10 @@ const Views = (() => {
       ${pageHeader({
         title: 'Contratos',
         subtitle: 'Acuerdos con cada negocio cliente',
-        actions: [{ label: 'Nuevo contrato', action: 'contratosSynkra:new', icon: '＋' }],
+        actions: [
+          { label: 'Nuevo contrato', action: 'contratosSynkra:new', icon: '＋' },
+          { label: 'Contrato para firmar', action: 'contrato:print', icon: '✍️' },
+        ],
       })}
       ${statGrid([
         { icon: '📄', label: 'Activos', value: String(activos.length), tone: 'ok' },
@@ -2265,6 +2295,7 @@ const Views = (() => {
             meta: `Desde ${formatDate(c.inicio)}${c.fin ? ` hasta ${formatDate(c.fin)}` : ' · sin fecha de fin'}${c.notas ? ' · ' + c.notas : ''}`,
             badge: stateBadge(c.estado),
             actions: [
+              { icon: '🖨️', label: 'Imprimir el contrato', action: 'contratosSynkra:print', id: c.id },
               c.estado === 'activo' && { icon: '🧾', label: 'Facturar la cuota', action: 'contratosSynkra:invoice', id: c.id, tone: 'ok' },
               c.estado === 'activo' && { icon: '⏹️', label: 'Dar de baja', action: 'contratosSynkra:end', id: c.id },
               { icon: '🗑️', label: 'Eliminar', action: 'contratosSynkra:delete', id: c.id, tone: 'danger' },
@@ -2385,7 +2416,10 @@ const Views = (() => {
       ${pageHeader({
         title: 'Wiki interna',
         subtitle: 'Procedimientos, precios y respuestas tipo',
-        actions: [{ label: 'Nueva nota', action: 'wiki:new', icon: '＋' }],
+        actions: [
+          { label: 'Nueva nota', action: 'wiki:new', icon: '＋' },
+          { label: 'Chuletas de Synkra', action: 'wiki:chuletas', icon: '📥' },
+        ],
       })}
       <label class="search">
         <span class="search__icon" aria-hidden="true">🔍</span>

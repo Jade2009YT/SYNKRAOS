@@ -2566,7 +2566,8 @@
             hint: '0 = perpetua. Al emitir se puede cambiar.',
           },
           { name: 'devices', label: 'Dispositivos', type: 'number', min: 1, max: 100, width: 'half' },
-          { name: 'price', label: 'Precio mensual (€)', type: 'number', min: 0, max: 9999, width: 'half', hint: 'Solo informativo' },
+          { name: 'price', label: 'Cuota mensual (€)', type: 'number', min: 0, max: 9999, width: 'half' },
+          { name: 'alta', label: 'Alta e instalación (€)', type: 'number', min: 0, max: 99999, width: 'half' },
           {
             name: 'alcance', label: 'Módulos que incluye', type: 'select', width: 'half',
             options: [
@@ -2574,7 +2575,16 @@
               { value: 'elegir', label: 'Solo los que yo elija' },
             ],
           },
-          { name: 'description', label: 'Descripción', type: 'textarea', rows: 2, placeholder: 'Para qué sirve este plan' },
+          {
+            name: 'orden', label: 'Posición en la tarifa', type: 'number', min: 1, max: 99, width: 'half',
+            hint: 'De menor a mayor. Ordena la comparativa impresa.',
+          },
+          { name: 'description', label: 'Qué es, en una línea', placeholder: 'Agenda, caja y control horario' },
+          {
+            name: 'pitch', label: 'Para quién es', type: 'textarea', rows: 2,
+            placeholder: 'Negocio de una o dos personas, con mostrador y poco más',
+            hint: 'Es la frase que sale en la tarifa y en la propuesta',
+          },
         ],
         values: {
           id: base.id,
@@ -2584,8 +2594,11 @@
           days: base.days,
           devices: base.devices,
           price: base.price,
+          alta: base.alta,
+          orden: base.orden === 99 ? (Store.data.planes || []).length + 1 : base.orden,
           alcance: base.modules ? 'elegir' : 'todos',
           description: base.description,
+          pitch: base.pitch,
         },
         submitLabel: nuevo ? 'Crear plan' : 'Guardar cambios',
       });
@@ -2608,8 +2621,11 @@
         days: values.days,
         devices: values.devices,
         price: values.price,
+        alta: values.alta,
+        orden: values.orden,
         modules,
         description: values.description,
+        pitch: values.pitch,
       });
     }
 
@@ -2841,6 +2857,100 @@
       } catch (error) {
         S.toast(error.message, 'error', 7000);
       }
+    });
+
+    /* --- Documentos comerciales --------------------------------------------- */
+
+    S.action('tarifa:print', () => {
+      Reports.planSheet(Store.data.planes);
+    });
+
+    S.action('propuesta:new', async () => {
+      if (!Store.data.businesses.length) return S.toast('Crea antes un negocio.', 'warning');
+      const planes = License.ladder(Store.data.planes || []);
+      if (!planes.length) return S.toast('Crea antes un plan en el catálogo.', 'warning');
+
+      const values = await S.formModal({
+        title: 'Propuesta para un negocio',
+        subtitle: 'La hoja que le dejas encima de la mesa',
+        fields: [
+          { name: 'businessId', label: 'Negocio', type: 'select', required: true, options: businessOptions() },
+          {
+            name: 'plan', label: 'Plan recomendado', type: 'select', required: true,
+            options: planes.map((p) => ({
+              value: p.id,
+              label: `${p.icon} ${p.label} · ${p.price > 0 ? `${p.price} €/mes` : 'gratis'}`,
+            })),
+          },
+          { name: 'alta', label: 'Alta (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
+          { name: 'cuota', label: 'Cuota mensual (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
+          {
+            name: 'descuento', label: 'Descuento en el alta (€)', type: 'number', min: 0, step: '0.01', width: 'half',
+            hint: 'El alta se negocia; la cuota no',
+          },
+          { name: 'validezDias', label: 'Validez (días)', type: 'number', min: 1, max: 180, width: 'half' },
+          { name: 'notas', label: 'Notas para el cliente', type: 'textarea', rows: 2 },
+        ],
+        values: { validezDias: 15 },
+        submitLabel: 'Generar propuesta',
+      });
+      if (!values) return;
+
+      const business = Store.data.businesses.find((b) => b.id === values.businessId);
+      const plan = planById(values.plan);
+      if (!business || !plan) return;
+
+      // Si no se tocan los importes, mandan los del plan.
+      Reports.proposal({
+        business,
+        plan,
+        alta: values.alta ?? plan.alta,
+        cuota: values.cuota ?? plan.price,
+        descuento: values.descuento || 0,
+        validezDias: values.validezDias || 15,
+        notas: values.notas,
+      });
+    });
+
+    S.action('contrato:print', async () => {
+      if (!Store.data.businesses.length) return S.toast('Crea antes un negocio.', 'warning');
+      const planes = License.ladder(Store.data.planes || []);
+
+      const values = await S.formModal({
+        title: 'Contrato para firmar',
+        subtitle: 'Se abre listo para rellenar los huecos e imprimir',
+        fields: [
+          { name: 'businessId', label: 'Cliente', type: 'select', required: true, options: businessOptions() },
+          {
+            name: 'plan', label: 'Plan', type: 'select', required: true,
+            options: planes.map((p) => ({ value: p.id, label: `${p.icon} ${p.label}` })),
+          },
+          { name: 'alta', label: 'Alta (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
+          { name: 'cuota', label: 'Cuota mensual (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
+          { name: 'inicio', label: 'Inicio', type: 'date', required: true, width: 'half' },
+          { name: 'meses', label: 'Duración (meses)', type: 'number', min: 1, max: 120, width: 'half' },
+          { name: 'permanencia', label: 'Permanencia (meses)', type: 'number', min: 0, max: 120, width: 'half', hint: '0 = sin permanencia' },
+          { name: 'notas', label: 'Condiciones particulares', type: 'textarea', rows: 2 },
+        ],
+        values: { inicio: S.today(), meses: 12, permanencia: 12 },
+        submitLabel: 'Abrir contrato',
+      });
+      if (!values) return;
+
+      const business = Store.data.businesses.find((b) => b.id === values.businessId);
+      const plan = planById(values.plan);
+      if (!business || !plan) return;
+
+      Reports.contract({
+        business,
+        plan,
+        alta: values.alta ?? plan.alta,
+        cuota: values.cuota ?? plan.price,
+        inicio: values.inicio,
+        meses: values.meses || 12,
+        permanencia: values.permanencia ?? 12,
+        notas: values.notas,
+      });
     });
 
     S.action('licencias:download', ({ id }) => {
@@ -3119,11 +3229,12 @@
           { name: 'businessId', label: 'Cliente', type: 'select', required: true, options: businessOptions() },
           {
             name: 'plan', label: 'Plan', type: 'select', width: 'half',
-            options: [
-              { value: 'esencial', label: 'Esencial' },
-              { value: 'completo', label: 'Completo' },
-              { value: 'multi', label: 'Multi-local' },
-            ],
+            // Del catálogo real, para que el contrato y la licencia hablen del
+            // mismo plan y los importes salgan ya puestos.
+            options: License.ladder(Store.data.planes || []).map((p) => ({
+              value: p.id,
+              label: `${p.icon} ${p.label} · ${p.price} €/mes`,
+            })),
           },
           { name: 'cuota', label: 'Cuota mensual (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
           { name: 'alta', label: 'Alta única (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
@@ -3159,6 +3270,34 @@
         });
       }
       commit(values.facturarAlta && values.alta > 0 ? 'Contrato creado y factura de alta emitida' : 'Contrato creado');
+    });
+
+    /** Contrato en papel a partir de un acuerdo ya registrado. */
+    S.action('contratosSynkra:print', ({ id }) => {
+      const contrato = sk().contratos.find((c) => c.id === id);
+      if (!contrato) return;
+      const business = Store.data.businesses.find((b) => b.id === contrato.businessId);
+      if (!business) return S.toast('El negocio de ese contrato ya no existe.', 'error');
+
+      const plan =
+        (Store.data.planes || []).find((p) => p.id === contrato.plan) ||
+        License.normalizePlan({ id: contrato.plan, label: contrato.plan, devices: 5 });
+
+      // Meses entre inicio y fin; si el contrato es indefinido, un año.
+      const meses = contrato.fin
+        ? Math.max(1, Math.round((new Date(contrato.fin) - new Date(contrato.inicio)) / (30.44 * 86400000)))
+        : 12;
+
+      Reports.contract({
+        business,
+        plan,
+        alta: contrato.alta || 0,
+        cuota: contrato.cuota || 0,
+        inicio: contrato.inicio,
+        meses,
+        permanencia: contrato.fin ? meses : 0,
+        notas: contrato.notas || '',
+      });
     });
 
     S.action('contratosSynkra:invoice', async ({ id }) => {
@@ -3307,6 +3446,29 @@
       { name: 'categoria', label: 'Categoría', type: 'text', placeholder: 'Ventas, Instalación, Soporte…' },
       { name: 'contenido', label: 'Contenido', type: 'textarea', rows: 8, required: true },
     ];
+
+    /**
+     * Reinstala las chuletas que vienen con la aplicación. Es idempotente: las
+     * reconoce por su clave, así que actualiza en lugar de duplicar, y no toca
+     * las notas escritas por el equipo.
+     */
+    S.action('wiki:chuletas', async () => {
+      const confirmed = await S.confirm({
+        title: 'Chuletas de Synkra',
+        message: `Se instalan las ${Store.SALES_KIT.length} chuletas de venta, instalación, legal y soporte. Las que ya estén se sobrescriben con la versión de la aplicación, así que perderás los cambios que les hayas hecho. Las notas que hayas creado tú no se tocan.`,
+        confirmLabel: 'Instalar',
+      });
+      if (!confirmed) return;
+      const { nuevas, actualizadas } = Store.installSalesKit();
+      Store.logAction('wiki_kit', `${nuevas} nuevas · ${actualizadas} actualizadas`);
+      commit(
+        nuevas && actualizadas
+          ? `${nuevas} chuletas nuevas y ${actualizadas} actualizadas`
+          : nuevas
+          ? `${nuevas} chuletas instaladas`
+          : `${actualizadas} chuletas actualizadas`
+      );
+    });
 
     S.action('wiki:new', async () => {
       const values = await S.formModal({ title: 'Nueva nota', fields: wikiFields, submitLabel: 'Guardar', size: 'lg' });

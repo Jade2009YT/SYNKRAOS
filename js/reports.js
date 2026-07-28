@@ -56,6 +56,43 @@ const Reports = (() => {
     .sig__box { flex: 1; }
     .sig__line { border-top: 1px solid #111; margin-top: 42px; padding-top: 5px; font-size: 9pt; }
     tr, .card { break-inside: avoid; }
+
+    /* --- Documentos comerciales --- */
+    .lead { font-size: 11pt; line-height: 1.6; margin-bottom: 6px; }
+    .matrix th.plan { text-align: center; width: 15%; }
+    .matrix td.mark { text-align: center; font-size: 12pt; }
+    .matrix .yes { color: #12905f; font-weight: 700; }
+    .matrix .no { color: #bbb; }
+    .matrix tr.price td { font-weight: 700; background: #fafafa; }
+    .pitch { margin: 14px 0 0; padding: 10px 12px; border-left: 3px solid #111;
+      background: #fafafa; font-size: 10pt; line-height: 1.55; break-inside: avoid; }
+    .pitch strong { display: block; margin-bottom: 2px; }
+    .fine { font-size: 8.5pt; color: #777; line-height: 1.5; margin-top: 14px; }
+    ul.cols2 { columns: 2; column-gap: 26px; padding-left: 18px; font-size: 10pt; line-height: 1.7; }
+    ul.cols2 li { break-inside: avoid; }
+
+    /* --- Contrato --- */
+    .clause { margin-bottom: 12px; font-size: 10pt; line-height: 1.6; break-inside: avoid; }
+    .clause h3 { font-size: 10pt; margin-bottom: 3px; }
+    ol.clauses { padding-left: 26px; }
+    ol.clauses > li { margin-bottom: 11px; font-size: 10pt; line-height: 1.6; break-inside: avoid; }
+
+    /* Los huecos del contrato se editan en la propia ventana antes de
+       imprimir. En pantalla se ven como un campo; en papel, como texto. */
+    .fill { display: inline-block; min-width: 90px; padding: 1px 4px;
+      border-bottom: 1px solid #999; background: #fffbe6; outline: none; }
+    .fill:focus { background: #fff3bf; }
+    .fill:empty::before { content: attr(data-ph); color: #aaa; }
+    .fill--block { display: block; min-height: 3.2em; margin-top: 4px;
+      border: 1px dashed #bbb; border-bottom: 1px dashed #bbb; padding: 5px; }
+    .edit-hint { padding: 9px 12px; margin-bottom: 16px; font-size: 9.5pt;
+      background: #fffbe6; border: 1px solid #f0d97a; border-radius: 6px; }
+    @media print {
+      .fill { background: none; border-bottom: 1px solid #555; }
+      .fill--block { border: none; border-bottom: none; }
+      .fill:empty::before { content: ''; }
+      .edit-hint { display: none !important; }
+    }
     /* Barra de acciones en el flujo, no flotante: superpuesta tapaba la
        cabecera del documento. Desaparece al imprimir. */
     .noprint { display: flex; gap: 8px; justify-content: flex-end;
@@ -66,9 +103,25 @@ const Reports = (() => {
     @media print { .noprint { display: none !important; } }
   `;
 
-  /** Abre una ventana con el documento y lanza el diálogo de impresión. */
-  function open(title, bodyHtml) {
+  /**
+   * Abre una ventana con el documento y lanza el diálogo de impresión.
+   *
+   * Por defecto la cabecera son los datos del negocio activo, que es lo que
+   * quieren los informes de operativa. Los documentos que emite Synkra
+   * (tarifa, propuesta, contrato, factura) pasan su propia cabecera.
+   *
+   * `autoPrint: false` deja el documento abierto sin lanzar el diálogo: es lo
+   * que necesita el contrato, que se rellena antes de imprimir.
+   */
+  function open(title, bodyHtml, options = {}) {
     const business = Store.business;
+    const emisor = options.emisor || {
+      nombre: business ? business.name : 'SynkraOS',
+      meta: [business?.address, [business?.phone, business?.email].filter(Boolean).join(' · ')]
+        .filter(Boolean)
+        .join('<br>'),
+      pie: business ? business.code : 'SynkraOS',
+    };
     const win = window.open('', '_blank');
 
     if (!win) {
@@ -77,6 +130,7 @@ const Reports = (() => {
     }
 
     const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
       <title>${esc(title)}</title><style>${PRINT_CSS}</style></head><body>
       <div class="noprint">
         <button onclick="window.print()">Imprimir o guardar en PDF</button>
@@ -84,20 +138,17 @@ const Reports = (() => {
       </div>
       <header class="doc">
         <div>
-          <div class="doc__biz">${esc(business ? business.name : 'SynkraOS')}</div>
-          <div class="doc__meta">
-            ${esc(business?.address || '')}${business?.address ? '<br>' : ''}
-            ${esc(business?.phone || '')}${business?.phone && business?.email ? ' · ' : ''}${esc(business?.email || '')}
-          </div>
+          <div class="doc__biz">${esc(emisor.nombre)}</div>
+          <div class="doc__meta">${emisor.meta || ''}</div>
         </div>
         <div>
           <div class="doc__title">${esc(title)}</div>
-          <div class="doc__sub">Emitido el ${esc(formatDate(S.today(), { day: 'numeric', month: 'long', year: 'numeric' }))}</div>
+          <div class="doc__sub">${esc(options.subtitulo || `Emitido el ${formatDate(S.today(), { day: 'numeric', month: 'long', year: 'numeric' })}`)}</div>
         </div>
       </header>
       ${bodyHtml}
       <footer class="doc">
-        <span>${esc(business ? business.code : 'SynkraOS')} · generado por SynkraOS</span>
+        <span>${esc(emisor.pie || 'SynkraOS')} · generado por SynkraOS</span>
         <span>${esc(new Date().toLocaleString('es-ES'))}</span>
       </footer>
       </body></html>`;
@@ -105,9 +156,18 @@ const Reports = (() => {
     win.document.write(html);
     win.document.close();
     // El diálogo se lanza tras el render para que el documento salga completo.
-    win.addEventListener('load', () => setTimeout(() => win.print(), 250));
+    if (options.autoPrint !== false) {
+      win.addEventListener('load', () => setTimeout(() => win.print(), 250));
+    }
     return win;
   }
+
+  /** Cabecera de los documentos que emite Synkra, no un negocio cliente. */
+  const SYNKRA = {
+    nombre: 'Synkra',
+    meta: 'rodri@synkra.es · synkraos.es',
+    pie: 'Synkra',
+  };
 
   /* ------------------------------------------------------------ UTILIDADES */
 
@@ -319,31 +379,289 @@ const Reports = (() => {
       <p class="empty">Documento informativo generado por SynkraOS. Verifica los requisitos de facturación
       que te apliquen antes de entregarlo a un cliente.</p>`;
 
-    // La cabecera usa los datos del negocio activo; aquí emite Synkra.
-    const win = window.open('', '_blank');
-    if (!win) {
-      S.toast('El navegador ha bloqueado la ventana emergente.', 'error', 6000);
-      return null;
-    }
-    win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
-      <title>Factura ${esc(factura.numero)}</title><style>${PRINT_CSS}</style></head><body>
-      <div class="noprint">
-        <button onclick="window.print()">Imprimir o guardar en PDF</button>
-        <button class="alt" onclick="window.close()">Cerrar</button>
-      </div>
-      <header class="doc">
-        <div><div class="doc__biz">Synkra</div>
-        <div class="doc__meta">rodri@synkra.es</div></div>
-        <div><div class="doc__title">Factura ${esc(factura.numero)}</div>
-        <div class="doc__sub">${esc(formatDate(factura.fecha, { day: 'numeric', month: 'long', year: 'numeric' }))}</div></div>
-      </header>
-      ${body}
-      <footer class="doc"><span>Synkra · generado por SynkraOS</span><span>${esc(new Date().toLocaleString('es-ES'))}</span></footer>
-      </body></html>`);
-    win.document.close();
-    win.addEventListener('load', () => setTimeout(() => win.print(), 250));
-    return win;
+    // La cabecera por defecto usa los datos del negocio activo; aquí emite Synkra.
+    return open(`Factura ${factura.numero}`, body, {
+      emisor: SYNKRA,
+      subtitulo: formatDate(factura.fecha, { day: 'numeric', month: 'long', year: 'numeric' }),
+    });
   }
 
-  return { daily, monthly, invoice, open };
+  /* ================== DOCUMENTOS COMERCIALES DE SYNKRA ================== */
+
+  /** Nombre legible de un módulo, para las tablas comparativas. */
+  const moduleName = (key) => Store.MODULE_CATALOG[key]?.name || key;
+
+  /** Módulos que concede un plan. `null` significa todos. */
+  const planModules = (plan) => (plan.modules ? new Set(plan.modules) : null);
+
+  const planIncludes = (plan, key) => {
+    const set = planModules(plan);
+    return set === null || set.has(key);
+  };
+
+  /**
+   * Qué añade un plan respecto al inmediatamente inferior de la escalera.
+   * Se calcula, no se escribe a mano: si Álvaro edita un plan, la tarifa
+   * impresa sigue diciendo la verdad.
+   */
+  function planUpgrade(plan, anterior) {
+    if (!anterior) return [];
+    const previos = planModules(anterior);
+    if (previos === null) return []; // el anterior ya lo daba todo
+    const actuales = planModules(plan);
+    const claves = actuales === null ? Object.keys(Store.MODULE_CATALOG) : [...actuales];
+    return claves.filter((key) => !previos.has(key)).map(moduleName);
+  }
+
+  /* ------------------------------------------------------ TARIFA COMPLETA */
+
+  /**
+   * Comparativa de planes: la hoja que se deja encima de la mesa.
+   * Se genera desde el catálogo, así que refleja siempre los planes reales.
+   */
+  function planSheet(planes = Store.data.planes) {
+    const orden = License.ladder(planes);
+    if (!orden.length) {
+      S.toast('No hay planes en el catálogo.', 'warning');
+      return null;
+    }
+
+    const cabecera = ['', ...orden.map((p) => `${p.icon} ${p.label}`)];
+
+    const fila = (etiqueta, celda) =>
+      `<tr><td><strong>${esc(etiqueta)}</strong></td>${orden
+        .map((p) => `<td class="mark">${celda(p)}</td>`)
+        .join('')}</tr>`;
+
+    const filaModulo = (key) =>
+      `<tr><td>${esc(moduleName(key))}</td>${orden
+        .map((p) => `<td class="mark">${planIncludes(p, key) ? '<span class="yes">●</span>' : '<span class="no">—</span>'}</td>`)
+        .join('')}</tr>`;
+
+    let body = `<p class="lead">Todos los planes incluyen instalación en el local, funcionamiento
+      sin conexión, copias de seguridad y soporte directo. Los dispositivos (tablet, móviles,
+      pantalla) no están incluidos en la cuota.</p>
+
+      <h2>Comparativa</h2>
+      <table class="matrix">
+        <thead><tr>${cabecera.map((h, i) => `<th${i ? ' class="plan"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
+        <tbody>
+          <tr class="price"><td><strong>Cuota mensual</strong></td>${orden
+            .map((p) => `<td class="mark">${p.price > 0 ? esc(money(p.price)) : 'Gratis'}</td>`)
+            .join('')}</tr>
+          <tr class="price"><td><strong>Alta e instalación</strong></td>${orden
+            .map((p) => `<td class="mark">${p.alta > 0 ? esc(money(p.alta)) : '—'}</td>`)
+            .join('')}</tr>
+          ${fila('Dispositivos', (p) => String(p.devices))}
+          ${fila('Duración', (p) => (p.days > 0 ? `${p.days} días` : 'Sin caducidad'))}
+        </tbody>
+      </table>
+
+      <h2>Qué incluye cada plan</h2>
+      <table class="matrix">
+        <thead><tr>${cabecera.map((h, i) => `<th${i ? ' class="plan"' : ''}>${esc(h)}</th>`).join('')}</tr></thead>
+        <tbody>${Object.keys(Store.MODULE_CATALOG).map(filaModulo).join('')}</tbody>
+      </table>`;
+
+    body += '<h2>Para quién es cada uno</h2>';
+    orden.forEach((plan, i) => {
+      const sube = planUpgrade(plan, orden[i - 1]);
+      body += `<div class="pitch">
+        <strong>${esc(plan.icon)} ${esc(plan.label)} · ${plan.price > 0 ? esc(`${money(plan.price)}/mes`) : 'gratis'}${plan.alta > 0 ? esc(` + ${money(plan.alta)} de alta`) : ''}</strong>
+        ${esc(plan.pitch || plan.description)}
+        ${sube.length ? `<br><em>Añade sobre ${esc(orden[i - 1].label)}: ${esc(sube.join(', '))}.</em>` : ''}
+      </div>`;
+    });
+
+    body += `<p class="fine">Precios sin IVA. Esta hoja es informativa y no constituye una oferta
+      vinculante; las condiciones de cada negocio se recogen en su contrato. SynkraOS es una
+      herramienta de gestión: la responsabilidad del registro de jornada y del tratamiento de
+      datos personales corresponde a la empresa que la utiliza.</p>`;
+
+    return open('Tarifa y planes', body, { emisor: SYNKRA });
+  }
+
+  /* ---------------------------------------------------------- PROPUESTA -- */
+
+  /**
+   * Propuesta para un negocio concreto: la tarifa reducida a la opción que le
+   * has recomendado, con su nombre y un total claro.
+   */
+  function proposal({ business, plan, alta, cuota, descuento = 0, validezDias = 15, notas = '' }) {
+    const modulos = plan.modules
+      ? plan.modules.map(moduleName)
+      : (business?.modules || Object.keys(Store.MODULE_CATALOG)).map(moduleName);
+
+    const altaFinal = Math.max(0, Number(alta) - Number(descuento || 0));
+    const anual = Number(cuota) * 10; // dos meses de regalo pagando el año
+    const valida = new Date(Date.now() + validezDias * 86400000);
+
+    let body = `<p class="lead">Propuesta para <strong>${esc(business?.name || '—')}</strong>${
+      business?.address ? ` · ${esc(business.address)}` : ''
+    }.</p>
+
+      <h2>Plan recomendado</h2>
+      <div class="pitch">
+        <strong>${esc(plan.icon)} ${esc(plan.label)}</strong>
+        ${esc(plan.pitch || plan.description)}
+      </div>
+
+      <h2>Qué incluye</h2>
+      <ul class="cols2">${modulos.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>
+
+      <h2>Condiciones económicas</h2>
+      <table>
+        <tbody>
+          <tr><td>Alta e instalación (pago único)</td><td class="num">${esc(money(alta))}</td></tr>
+          ${descuento > 0 ? `<tr><td>Descuento comercial</td><td class="num">− ${esc(money(descuento))}</td></tr>` : ''}
+          <tr><td>Cuota mensual</td><td class="num">${esc(money(cuota))}</td></tr>
+          <tr><td>Dispositivos incluidos</td><td class="num">${esc(String(plan.devices))}</td></tr>
+        </tbody>
+        <tfoot>
+          <tr><td>A PAGAR HOY</td><td class="num">${esc(money(altaFinal))}</td></tr>
+        </tfoot>
+      </table>
+      <p class="fine">Después: ${esc(money(cuota))} al mes. Pagando el año por adelantado,
+      ${esc(money(anual))} (dos meses de regalo). Precios sin IVA.</p>`;
+
+    if (notas) body += `<h2>Notas</h2><p class="clause">${esc(notas)}</p>`;
+
+    body += `<p class="fine">Propuesta válida hasta el
+      ${esc(formatDate(valida.toISOString().slice(0, 10), { day: 'numeric', month: 'long', year: 'numeric' }))}.
+      Los dispositivos (tablet, móviles y pantalla) no están incluidos.</p>`;
+
+    return open(`Propuesta · ${business?.name || 'negocio'}`, body, { emisor: SYNKRA });
+  }
+
+  /* ----------------------------------------------------------- CONTRATO -- */
+
+  /** Hueco editable en la ventana de impresión. */
+  const gap = (valor, placeholder, extra = '') =>
+    `<span class="fill${extra}" contenteditable="true" data-ph="${esc(placeholder)}">${esc(valor || '')}</span>`;
+
+  /**
+   * Contrato de prestación de servicio, listo para rellenar e imprimir.
+   *
+   * Los datos que ya conocemos vienen puestos; el resto (NIF, representante,
+   * cuenta bancaria…) queda como hueco editable en la propia ventana. Así el
+   * mismo documento sirve para cualquier empresa sin tocar código y sin
+   * depender de ninguna librería de PDF.
+   *
+   * No se abre el diálogo de impresión automáticamente: primero se rellena.
+   */
+  function contract({ business, plan, cuota, alta, inicio, meses = 12, permanencia = 12, notas = '' }) {
+    const fin = (() => {
+      const d = new Date(`${inicio}T00:00:00`);
+      d.setMonth(d.getMonth() + Number(meses || 12));
+      return d.toISOString().slice(0, 10);
+    })();
+    const largo = (iso) => formatDate(iso, { day: 'numeric', month: 'long', year: 'numeric' });
+    const modulos = plan.modules
+      ? plan.modules.map(moduleName)
+      : (business?.modules || Object.keys(Store.MODULE_CATALOG)).map(moduleName);
+
+    const body = `
+      <div class="edit-hint">
+        <strong>Se puede escribir encima.</strong> Los huecos amarillos se rellenan haciendo clic
+        sobre ellos. Cuando esté completo, pulsa «Imprimir o guardar en PDF»: los recuadros no salen
+        en el documento final.
+      </div>
+
+      <h2>Reunidos</h2>
+      <p class="clause">
+        <strong>De una parte,</strong> ${gap('Synkra', 'nombre o razón social')}, con NIF
+        ${gap('', 'NIF')} y domicilio en ${gap('', 'domicilio')}, representada en este acto por
+        ${gap('', 'nombre del representante')}, en adelante <strong>el Proveedor</strong>.
+      </p>
+      <p class="clause">
+        <strong>De otra parte,</strong> ${gap(business?.name, 'razón social del cliente')}, con NIF
+        ${gap('', 'NIF')} y domicilio en ${gap(business?.address, 'domicilio')}, representada en
+        este acto por ${gap('', 'nombre del representante')}, en adelante <strong>el Cliente</strong>.
+      </p>
+      <p class="clause">Ambas partes se reconocen capacidad suficiente para contratar y acuerdan lo siguiente.</p>
+
+      <h2>Objeto y condiciones</h2>
+      <table>
+        <tbody>
+          <tr><td><strong>Servicio</strong></td><td>Licencia de uso de SynkraOS e instalación en los dispositivos del Cliente</td></tr>
+          <tr><td><strong>Plan contratado</strong></td><td>${esc(plan.label)}</td></tr>
+          <tr><td><strong>Dispositivos</strong></td><td>${esc(String(plan.devices))}</td></tr>
+          <tr><td><strong>Alta e instalación</strong></td><td>${esc(money(alta))} (pago único)</td></tr>
+          <tr><td><strong>Cuota</strong></td><td>${esc(money(cuota))} al mes</td></tr>
+          <tr><td><strong>Inicio</strong></td><td>${esc(largo(inicio))}</td></tr>
+          <tr><td><strong>Vencimiento</strong></td><td>${esc(largo(fin))}</td></tr>
+          <tr><td><strong>Forma de pago</strong></td><td>${gap('', 'domiciliación / transferencia')} · IBAN ${gap('', 'IBAN')}</td></tr>
+        </tbody>
+      </table>
+
+      <h2>Módulos incluidos</h2>
+      <p class="clause">${esc(modulos.join(' · '))}</p>
+
+      <h2>Cláusulas</h2>
+      <ol class="clauses">
+        <li><strong>Objeto.</strong> El Proveedor cede al Cliente el derecho de uso no exclusivo e
+          intransferible de SynkraOS en el plan indicado, e instala la aplicación en los
+          dispositivos del Cliente. La propiedad intelectual del software sigue siendo del Proveedor.</li>
+
+        <li><strong>Alcance de la licencia.</strong> La licencia habilita el número de dispositivos
+          indicado. Para usarla en más dispositivos hay que ampliar el plan. El Cliente no puede
+          ceder, revender ni sublicenciar la aplicación a terceros.</li>
+
+        <li><strong>Duración y renovación.</strong> El contrato entra en vigor en la fecha de inicio
+          y vence en la de vencimiento. Se renueva por periodos iguales salvo que cualquiera de las
+          partes avise por escrito con ${gap(String(30), 'días')} días de antelación.
+          ${permanencia > 0 ? `Se acuerda una permanencia inicial de ${esc(String(permanencia))} meses.` : 'No se acuerda permanencia.'}</li>
+
+        <li><strong>Precio y pago.</strong> El alta se abona a la firma. La cuota se factura por
+          meses anticipados. Los precios no incluyen IVA. El impago de una cuota faculta al
+          Proveedor a suspender el servicio previo aviso de ${gap(String(15), 'días')} días.</li>
+
+        <li><strong>Datos del Cliente.</strong> La información introducida en la aplicación es
+          propiedad del Cliente. Se almacena en sus propios dispositivos y es exportable en
+          cualquier momento desde la propia aplicación. A la terminación del contrato, el Cliente
+          conserva sus datos y sus copias de seguridad.</li>
+
+        <li><strong>Protección de datos.</strong> El Cliente es responsable del tratamiento de los
+          datos personales de su personal y de su clientela. El Proveedor actúa como encargado del
+          tratamiento únicamente en las tareas de soporte e instalación, conforme al Reglamento
+          (UE) 2016/679, y no accede a los datos salvo petición expresa del Cliente.</li>
+
+        <li><strong>Soporte y actualizaciones.</strong> La cuota incluye soporte por teléfono y
+          correo en horario laboral, y las actualizaciones de la aplicación. No incluye el
+          suministro, la reparación ni la sustitución de los dispositivos.</li>
+
+        <li><strong>Alcance del servicio.</strong> SynkraOS es una herramienta de gestión. El
+          cumplimiento de las obligaciones legales del Cliente, incluido el registro de jornada,
+          corresponde al propio Cliente. El Proveedor no responde de sanciones derivadas de un uso
+          incorrecto o incompleto de la aplicación.</li>
+
+        <li><strong>Terminación.</strong> Cualquiera de las partes puede resolver el contrato por
+          incumplimiento grave de la otra, previo requerimiento por escrito y un plazo de quince
+          días para subsanarlo.</li>
+
+        <li><strong>Fuero.</strong> Para cualquier controversia las partes se someten a los
+          juzgados y tribunales de ${gap('', 'localidad')}, con renuncia a cualquier otro fuero.</li>
+
+        ${notas ? `<li><strong>Condiciones particulares.</strong> ${esc(notas)}</li>` : ''}
+
+        <li><strong>Otras condiciones acordadas.</strong>
+          ${gap('', 'escribe aquí lo que hayáis acordado aparte', ' fill--block')}</li>
+      </ol>
+
+      <p class="clause">Y en prueba de conformidad, ambas partes firman el presente contrato por
+        duplicado en ${gap('', 'localidad')}, a ${gap('', 'fecha')}.</p>
+
+      <div class="sig">
+        <div class="sig__box"><div class="sig__line">Por el Proveedor</div></div>
+        <div class="sig__box"><div class="sig__line">Por el Cliente</div></div>
+      </div>`;
+
+    return open(`Contrato · ${business?.name || 'cliente'}`, body, {
+      emisor: SYNKRA,
+      subtitulo: `Plan ${plan.label} · ${largo(inicio)}`,
+      autoPrint: false, // primero se rellena, luego se imprime
+    });
+  }
+
+  return { daily, monthly, invoice, planSheet, proposal, contract, open };
 })();

@@ -205,7 +205,7 @@ con su propio producto**.
 | **Referidos** | Quién recomienda a quién y qué recompensa queda por pagar |
 | **Nóminas** | Retribución del equipo de Synkra |
 | **Alertas** | Licencias por vencer, facturas impagadas, clientes inactivos |
-| **Wiki** | Guion de venta, pasos de instalación, política de precios |
+| **Wiki** | Guion de venta, objeciones, demo, precios, legal, instalación y soporte. Las chuletas se reinstalan con un botón y se actualizan sin duplicarse |
 
 Las alertas **se calculan al vuelo**, no se almacenan: un aviso guardado se queda
 obsoleto en cuanto cambia el dato que lo provocó.
@@ -215,6 +215,16 @@ obsoleto en cuanto cambia el dato que lo provocó.
 `js/reports.js` genera **cierre diario**, **balance mensual** y **facturas** como
 documento imprimible, y abre el diálogo del sistema — donde "Guardar como PDF"
 está a un clic, tanto en Android como en escritorio.
+
+Para vender hay tres documentos más: **tarifa y comparativa** (matriz de módulos
+plan por plan), **propuesta** para un negocio concreto y **contrato**. Los dos
+primeros se generan desde el catálogo de planes, así que editar un plan cambia
+la hoja impresa sin tocar código.
+
+El contrato es **editable antes de imprimir**: los huecos que no podemos saber
+(NIF, domicilio, representante, IBAN, localidad) son regiones `contenteditable`
+que se rellenan haciendo clic. Al imprimir, los recuadros desaparecen. Es un
+sustituto práctico de un PDF con formulario, sin depender de ninguna librería.
 
 No se usa ninguna librería de PDF. El código antiguo llamaba a jsPDF sin cargarla
 nunca, así que fallaba siempre; incrustarla habrían sido 350 KB. Con HTML y
