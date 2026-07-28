@@ -1,0 +1,1203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SynkraOS · El programa de tu negocio. Lo compras una vez y es tuyo.</title>
+<meta name="description" content="Agenda, caja, inventario y control horario en una sola app. Se compra una vez, desde 500 €, sin cuotas. Funciona sin internet. Te lo instalamos en tu local.">
+<meta name="theme-color" content="#0B1210">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2316B981'/%3E%3Ctext x='16' y='23' font-family='Verdana,sans-serif' font-size='20' font-weight='bold' text-anchor='middle' fill='%2304120D'%3ES%3C/text%3E%3C/svg%3E">
+
+<meta property="og:type" content="website">
+<meta property="og:title" content="SynkraOS · Lo compras una vez y es tuyo">
+<meta property="og:description" content="Agenda, caja, inventario y fichajes en una sola app. Desde 500 €, sin cuotas mensuales. Funciona sin internet.">
+<meta property="og:locale" content="es_ES">
+
+<style>
+/* ==========================================================================
+   synkraos.es
+   Una página, un argumento: esto se compra, no se alquila.
+
+   El diseño defiende esa idea. Nada de estética de suscripción: la referencia
+   es una lista de precios clavada en la pared de un taller. Tipografía de
+   marca, números tabulares, reglas finas y un solo acento de color.
+   ========================================================================== */
+
+/* ---------------------------------------------------------- TIPOGRAFÍA -- */
+
+@font-face {
+  font-family: 'Syne';
+  src: url('fonts/syne-latin.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Syne';
+  src: url('fonts/syne-latin-ext.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0,
+    U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'DM Sans';
+  src: url('fonts/dmsans-latin.woff2') format('woff2');
+  font-weight: 100 1000;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193,
+    U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'DM Sans';
+  src: url('fonts/dmsans-latin-ext.woff2') format('woff2');
+  font-weight: 100 1000;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0,
+    U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* -------------------------------------------------------------- TOKENS -- */
+
+/* Los neutros llevan una desviación hacia el verde de marca: un gris puro
+   habría quedado como si nadie hubiera elegido nada. */
+:root {
+  color-scheme: light;
+
+  --ground: #F1F3EF;
+  --ground-2: #E7EAE4;
+  --surface: #FBFCFA;
+  --ink: #0B1210;
+  --ink-soft: #3D4A44;
+  --muted: #5C6A63;
+  --line: #D2D8D1;
+  --line-strong: #B7C0B6;
+
+  --accent: #0A6B4C;
+  --accent-bright: #16B981;
+  --accent-wash: rgba(22, 185, 129, 0.12);
+  --on-accent: #F1F3EF;
+
+  /* Bloques invertidos (la columna de nuestro precio y el cierre). Van por
+     token propio porque codificar aquí un texto claro los dejaba ilegibles
+     en cuanto el fondo se invertía con el tema oscuro. */
+  --flip-bg: #0B1210;
+  --flip-fg: #F1F3EF;
+  --flip-muted: rgba(241, 243, 239, 0.72);
+  --flip-line: rgba(241, 243, 239, 0.18);
+  --flip-accent: #35D89C;
+
+  --shell: min(1120px, 100% - 2.5rem);
+  --step: clamp(3.5rem, 8vw, 6.5rem);
+  --radius: 4px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ground: #0B1210;
+    --ground-2: #101917;
+    --surface: #131D1A;
+    --ink: #EDF1EE;
+    --ink-soft: #B4C1BA;
+    --muted: #7E8D85;
+    --line: #22302B;
+    --line-strong: #35473F;
+    --accent: #35D89C;
+    --accent-bright: #35D89C;
+    --accent-wash: rgba(53, 216, 156, 0.14);
+    --on-accent: #04120D;
+
+    --flip-bg: #EDF1EE;
+    --flip-fg: #0B1210;
+    --flip-muted: #4A5852;
+    --flip-line: rgba(11, 18, 16, 0.16);
+    --flip-accent: #0A6B4C;
+  }
+}
+
+/* El interruptor de tema del visor gana sobre la preferencia del sistema,
+   en los dos sentidos. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #0B1210;
+  --ground-2: #101917;
+  --surface: #131D1A;
+  --ink: #EDF1EE;
+  --ink-soft: #B4C1BA;
+  --muted: #7E8D85;
+  --line: #22302B;
+  --line-strong: #35473F;
+  --accent: #35D89C;
+  --accent-bright: #35D89C;
+  --accent-wash: rgba(53, 216, 156, 0.14);
+  --on-accent: #04120D;
+  --flip-bg: #EDF1EE;
+  --flip-fg: #0B1210;
+  --flip-muted: #4A5852;
+  --flip-line: rgba(11, 18, 16, 0.16);
+  --flip-accent: #0A6B4C;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ground: #F1F3EF;
+  --ground-2: #E7EAE4;
+  --surface: #FBFCFA;
+  --ink: #0B1210;
+  --ink-soft: #3D4A44;
+  --muted: #5C6A63;
+  --line: #D2D8D1;
+  --line-strong: #B7C0B6;
+  --accent: #0A6B4C;
+  --accent-bright: #16B981;
+  --accent-wash: rgba(22, 185, 129, 0.12);
+  --on-accent: #F1F3EF;
+  --flip-bg: #0B1210;
+  --flip-fg: #F1F3EF;
+  --flip-muted: rgba(241, 243, 239, 0.72);
+  --flip-line: rgba(241, 243, 239, 0.18);
+  --flip-accent: #35D89C;
+}
+
+/* --------------------------------------------------------------- BASE -- */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: clamp(1rem, 0.96rem + 0.2vw, 1.0625rem);
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+h1, h2, h3 {
+  font-family: 'Syne', 'DM Sans', sans-serif;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  margin: 0;
+}
+
+p { margin: 0; max-width: 62ch; }
+a { color: inherit; }
+
+:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.shell {
+  width: var(--shell);
+  margin-inline: auto;
+}
+
+/* Etiqueta de sección. Va en versalita ancha porque es señalización, no texto. */
+.eyebrow {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0;
+}
+
+.rule {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0;
+}
+
+.num { font-variant-numeric: tabular-nums; }
+
+/* -------------------------------------------------------------- BOTÓN -- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding: 0 1.5rem;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+.btn:active { transform: translateY(1px); }
+
+.btn--solid { background: var(--ink); color: var(--ground); }
+.btn--solid:hover { background: var(--accent); color: var(--on-accent); }
+
+.btn--line { border-color: var(--line-strong); color: var(--ink); }
+.btn--line:hover { border-color: var(--ink); background: var(--surface); }
+
+/* ---------------------------------------------------------- CABECERA -- */
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: color-mix(in srgb, var(--ground) 88%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.top__in {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  min-height: 4rem;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: 'Syne', sans-serif;
+  font-weight: 800;
+  font-size: 1.15rem;
+  letter-spacing: -0.03em;
+  text-decoration: none;
+  margin-right: auto;
+}
+.brand__mark {
+  display: grid;
+  place-items: center;
+  width: 1.85rem;
+  height: 1.85rem;
+  background: var(--accent-bright);
+  color: #04120D;
+  border-radius: var(--radius);
+  font-size: 0.95rem;
+}
+.top__links {
+  display: none;
+  gap: 1.75rem;
+  font-size: 0.9375rem;
+}
+.top__links a {
+  text-decoration: none;
+  color: var(--ink-soft);
+  padding-block: 0.25rem;
+  border-bottom: 1px solid transparent;
+}
+.top__links a:hover { color: var(--ink); border-bottom-color: var(--accent-bright); }
+@media (min-width: 62rem) { .top__links { display: flex; } }
+
+/* --------------------------------------------------------------- HERO -- */
+
+.hero {
+  padding-block: clamp(3.5rem, 9vw, 7rem) var(--step);
+  border-bottom: 1px solid var(--line);
+}
+.hero__grid {
+  display: grid;
+  gap: clamp(2.5rem, 5vw, 4rem);
+}
+@media (min-width: 62rem) {
+  .hero__grid { grid-template-columns: 1.15fr 0.85fr; align-items: start; }
+}
+
+.hero h1 {
+  font-size: clamp(2.75rem, 1.6rem + 5.2vw, 5.25rem);
+  margin-block: 1.25rem 1.5rem;
+}
+.hero h1 em {
+  font-style: normal;
+  color: var(--accent);
+  /* Subrayado grueso a media altura: el énfasis de un rotulador sobre una
+     lista de precios, no un degradado. */
+  background: linear-gradient(transparent 62%, var(--accent-wash) 62%);
+}
+.hero__lead {
+  font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.25rem);
+  color: var(--ink-soft);
+}
+.hero__cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+.hero__note {
+  margin-top: 1.25rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+/* La etiqueta de precio: el momento en que la página dice lo que cuesta,
+   sin rodeos y antes que nadie lo pregunte. */
+.tag {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 1.5rem;
+  position: relative;
+}
+.tag::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: var(--accent-bright);
+}
+.tag__from {
+  font-size: 0.6875rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.tag__price {
+  font-family: 'Syne', sans-serif;
+  font-weight: 800;
+  font-size: clamp(3.25rem, 2rem + 5vw, 4.75rem);
+  line-height: 0.95;
+  letter-spacing: -0.045em;
+  margin-block: 0.35rem 0.25rem;
+}
+.tag__once {
+  font-weight: 600;
+  color: var(--accent);
+}
+.tag__list {
+  list-style: none;
+  margin: 1.25rem 0 0;
+  padding: 1.25rem 0 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 0.6rem;
+  font-size: 0.9375rem;
+}
+.tag__list li {
+  display: grid;
+  grid-template-columns: 1.1rem 1fr;
+  gap: 0.6rem;
+  align-items: start;
+  color: var(--ink-soft);
+}
+.tag__list svg { width: 1.1rem; height: 1.1rem; margin-top: 0.3rem; color: var(--accent-bright); }
+
+/* --------------------------------------------------- SECCIÓN GENÉRICA -- */
+
+.band { padding-block: var(--step); border-bottom: 1px solid var(--line); }
+.band--sunk { background: var(--ground-2); }
+
+.band__head { max-width: 44rem; margin-bottom: clamp(2rem, 4vw, 3rem); }
+.band__head h2 {
+  font-size: clamp(1.875rem, 1.3rem + 2.4vw, 3rem);
+  margin-block: 0.75rem 1rem;
+}
+.band__head p { color: var(--ink-soft); }
+
+/* ------------------------------------------------------------ LA CUENTA -- */
+
+/* El único golpe de efecto de la página, y va donde más pesa: el dinero. */
+.sums {
+  display: grid;
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+@media (min-width: 48rem) { .sums { grid-template-columns: 1fr 1fr; } }
+
+.sum { background: var(--surface); padding: clamp(1.5rem, 3vw, 2.25rem); }
+.sum--ours { background: var(--flip-bg); color: var(--flip-fg); }
+
+.sum__label {
+  font-size: 0.6875rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sum--ours .sum__label { color: var(--flip-accent); }
+
+.sum__rows { margin: 1.25rem 0 0; display: grid; gap: 0.5rem; font-size: 0.9375rem; }
+.sum__row { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
+.sum__row span:last-child { font-variant-numeric: tabular-nums; }
+.sum__row--total {
+  margin-top: 0.75rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+  font-family: 'Syne', sans-serif;
+  font-weight: 700;
+  font-size: 1.5rem;
+  letter-spacing: -0.02em;
+}
+.sum--ours .sum__row--total { border-top-color: var(--flip-line); }
+.sum__after { margin-top: 0.85rem; font-size: 0.875rem; color: var(--muted); }
+.sum--ours .sum__after { color: var(--flip-muted); }
+
+.verdict {
+  margin-top: 1.5rem;
+  padding: 1.15rem 1.35rem;
+  border-left: 3px solid var(--accent-bright);
+  background: var(--accent-wash);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  font-size: 1.0625rem;
+}
+.verdict strong { font-weight: 700; }
+
+/* ------------------------------------------------------------ SECTORES -- */
+
+.sectors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 2rem;
+}
+.sector {
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  padding: 0.6rem 1.1rem;
+  min-height: 2.75rem;
+  background: var(--surface);
+  color: var(--ink-soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.sector:hover { border-color: var(--line-strong); color: var(--ink); }
+.sector[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--ground);
+}
+
+.feats {
+  display: grid;
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+@media (min-width: 40rem) { .feats { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 64rem) { .feats { grid-template-columns: repeat(3, 1fr); } }
+
+.feat { background: var(--surface); padding: 1.5rem; }
+.feat h3 { font-size: 1.0625rem; margin-bottom: 0.4rem; }
+.feat p { font-size: 0.9375rem; color: var(--ink-soft); }
+.feat__ico {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-bottom: 0.85rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--accent);
+}
+.feat__ico svg { width: 1.15rem; height: 1.15rem; }
+
+/* -------------------------------------------------------- SIN CONEXIÓN -- */
+
+.offline {
+  display: grid;
+  gap: clamp(2rem, 4vw, 3.5rem);
+  align-items: center;
+}
+@media (min-width: 56rem) { .offline { grid-template-columns: 1fr 1fr; } }
+
+/* Simulación de la tablet en barra: el argumento que más convence hay que
+   verlo, no leerlo. */
+.device {
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--ink);
+  padding: 0.65rem;
+  box-shadow: 0 24px 48px -32px rgba(0, 0, 0, 0.55);
+}
+.device__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.35rem 0.6rem;
+  font-size: 0.75rem;
+  color: rgba(237, 241, 238, 0.6);
+}
+.device__wifi {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: #F0605C;
+  font-weight: 600;
+}
+.device__screen {
+  background: #131D1A;
+  border-radius: 8px;
+  padding: 1.1rem;
+  display: grid;
+  gap: 0.7rem;
+}
+.device__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.7rem 0.85rem;
+  background: #1A2724;
+  border-radius: 6px;
+  font-size: 0.875rem;
+  color: #EDF1EE;
+}
+.device__row b { font-weight: 600; }
+.device__chip {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(53, 216, 156, 0.16);
+  color: #35D89C;
+}
+.device__ok {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px dashed rgba(53, 216, 156, 0.45);
+  border-radius: 6px;
+  font-size: 0.8125rem;
+  color: #35D89C;
+}
+
+/* ------------------------------------------------------------- PRECIOS -- */
+
+.plans {
+  display: grid;
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+@media (min-width: 56rem) { .plans { grid-template-columns: repeat(3, 1fr); } }
+
+.plan { background: var(--surface); padding: clamp(1.5rem, 3vw, 2rem); display: flex; flex-direction: column; gap: 1rem; }
+.plan--pick { background: var(--ground-2); position: relative; }
+.plan--pick::before {
+  content: 'El que se lleva casi todo el mundo';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  padding: 0.4rem;
+  text-align: center;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  background: var(--accent-bright);
+  color: #04120D;
+}
+.plan--pick { padding-top: calc(clamp(1.5rem, 3vw, 2rem) + 1.75rem); }
+
+.plan__name { font-size: 1.25rem; }
+.plan__price {
+  font-family: 'Syne', sans-serif;
+  font-weight: 800;
+  font-size: 2.75rem;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.plan__once { font-size: 0.875rem; color: var(--muted); }
+.plan__for { font-size: 0.9375rem; color: var(--ink-soft); }
+.plan__list {
+  list-style: none;
+  margin: 0;
+  padding: 1rem 0 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.9375rem;
+  color: var(--ink-soft);
+}
+.plan__list li { display: grid; grid-template-columns: 1rem 1fr; gap: 0.55rem; align-items: start; }
+.plan__list svg { width: 1rem; height: 1rem; margin-top: 0.32rem; color: var(--accent-bright); }
+.plan__list li[data-no] { color: var(--muted); }
+.plan__list li[data-no] svg { color: var(--line-strong); }
+.plan .btn { margin-top: auto; }
+
+.extras {
+  margin-top: 2rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow-x: auto;
+}
+.extras table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
+.extras caption {
+  text-align: left;
+  padding: 1rem 1.25rem;
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.extras td { padding: 0.8rem 1.25rem; border-bottom: 1px solid var(--line); }
+.extras tr:last-child td { border-bottom: 0; }
+.extras td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+
+/* --------------------------------------------------------------- PASOS -- */
+
+/* Numerados porque aquí el orden sí es información: es lo que pasa el día
+   de la instalación, en ese orden. */
+.steps { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+@media (min-width: 48rem) { .steps { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 68rem) { .steps { grid-template-columns: repeat(4, 1fr); } }
+
+.step { background: var(--surface); padding: 1.5rem; }
+.step__n {
+  font-family: 'Syne', sans-serif;
+  font-weight: 800;
+  font-size: 0.875rem;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+}
+.step h3 { font-size: 1.0625rem; margin-block: 0.6rem 0.4rem; }
+.step p { font-size: 0.9375rem; color: var(--ink-soft); }
+
+/* -------------------------------------------------------------- DUDAS -- */
+
+.faq { display: grid; gap: 0; max-width: 52rem; border-top: 1px solid var(--line); }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.15rem 0;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after {
+  content: '+';
+  font-family: 'Syne', sans-serif;
+  font-size: 1.35rem;
+  color: var(--accent);
+  transition: transform 0.2s ease;
+}
+.faq details[open] summary::after { transform: rotate(45deg); }
+.faq p { padding-bottom: 1.25rem; color: var(--ink-soft); }
+
+/* --------------------------------------------------------------- CTA -- */
+
+.close { padding-block: var(--step); background: var(--flip-bg); color: var(--flip-fg); }
+.close h2 { font-size: clamp(2rem, 1.4rem + 2.8vw, 3.25rem); }
+.close p { color: var(--flip-muted); margin-top: 1rem; }
+.close__cta { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 2rem; }
+.close .btn--solid { background: var(--flip-accent); color: var(--flip-bg); }
+.close .btn--solid:hover { background: var(--flip-fg); color: var(--flip-bg); }
+.close .btn--line { border-color: var(--flip-line); color: var(--flip-fg); }
+.close .btn--line:hover { border-color: var(--flip-fg); background: color-mix(in srgb, var(--flip-fg) 8%, transparent); }
+
+/* --------------------------------------------------------------- PIE -- */
+
+.foot { padding-block: 2.5rem; font-size: 0.875rem; color: var(--muted); }
+.foot__in { display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: center; }
+.foot a { color: var(--ink-soft); text-decoration: none; }
+.foot a:hover { color: var(--ink); text-decoration: underline; }
+.foot__sep { margin-left: auto; }
+
+/* -------------------------------------------------------- APARICIONES -- */
+
+/* La aparición solo se activa si hay JavaScript. Sin esta condición, un fallo
+   al cargar el script dejaría media página invisible para siempre: en una
+   página que tiene que vender, eso es peor que no animar nada. */
+.js .rise { opacity: 0; transform: translateY(14px); transition: opacity 0.5s ease, transform 0.5s ease; }
+.js .rise.seen { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  .rise { opacity: 1; transform: none; }
+}
+</style>
+
+<script>
+  // Marca que hay JavaScript antes del primer pintado, para que las
+  // apariciones no provoquen un parpadeo del contenido ya visible.
+  document.documentElement.classList.add('js');
+</script>
+</head>
+<body>
+
+<header class="top">
+  <div class="shell top__in">
+    <a class="brand" href="#inicio"><span class="brand__mark" aria-hidden="true">S</span> SynkraOS</a>
+    <nav class="top__links" aria-label="Secciones">
+      <a href="#cuenta">La cuenta</a>
+      <a href="#hace">Qué hace</a>
+      <a href="#offline">Sin internet</a>
+      <a href="#precios">Precios</a>
+      <a href="#dudas">Dudas</a>
+    </nav>
+    <a class="btn btn--solid" href="#hablamos">Pedir una demo</a>
+  </div>
+</header>
+
+<main id="inicio">
+
+  <!-- ============================================================ HERO -->
+  <section class="hero">
+    <div class="shell hero__grid">
+      <div>
+        <p class="eyebrow">Software de gestión para negocios pequeños</p>
+        <h1>Lo compras una vez y <em>es tuyo</em>.</h1>
+        <p class="hero__lead">
+          Agenda, caja, inventario y control horario en una sola aplicación.
+          Sin cuotas mensuales, sin caducidad y sin depender de internet.
+          Vamos a tu local, lo instalamos y te enseñamos a usarlo.
+        </p>
+        <div class="hero__cta">
+          <a class="btn btn--solid" href="#hablamos">Pedir una demo gratis</a>
+          <a class="btn btn--line" href="#precios">Ver precios</a>
+        </div>
+        <p class="hero__note">Demo de 20 minutos en tu propio mostrador. Sin compromiso.</p>
+      </div>
+
+      <aside class="tag" aria-label="Precio">
+        <p class="tag__from">Desde</p>
+        <p class="tag__price num">500&nbsp;€</p>
+        <p class="tag__once">Un solo pago. Para siempre.</p>
+        <ul class="tag__list">
+          <li>
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>
+            <span>Instalación en tu local incluida</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>
+            <span>Primer año de soporte y actualizaciones</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>
+            <span>Formación a tu equipo, con ellos delante</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>
+            <span>Tus datos son tuyos y se exportan cuando quieras</span>
+          </li>
+        </ul>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ========================================================= LA CUENTA -->
+  <section class="band" id="cuenta">
+    <div class="shell">
+      <div class="band__head rise">
+        <p class="eyebrow">Por qué comprar sale mejor</p>
+        <h2>Haz la cuenta con nosotros.</h2>
+        <p>
+          Casi todos los programas de gestión se pagan al mes. Parece poco hasta que
+          sumas doce meses, y luego otros doce. Esto es lo que cambia.
+        </p>
+      </div>
+
+      <div class="sums rise">
+        <div class="sum">
+          <p class="sum__label">Lo de siempre · por suscripción</p>
+          <div class="sum__rows">
+            <div class="sum__row"><span>TPV en la nube</span><span class="num">29 €/mes</span></div>
+            <div class="sum__row"><span>Agenda online</span><span class="num">19 €/mes</span></div>
+            <div class="sum__row"><span>Control de fichajes</span><span class="num">12 €/mes</span></div>
+            <div class="sum__row sum__row--total"><span>Al año</span><span class="num">720 €</span></div>
+          </div>
+          <p class="sum__after">Y al año siguiente, otros 720 €. Y al otro. Si dejas de pagar, se apaga.</p>
+        </div>
+
+        <div class="sum sum--ours">
+          <p class="sum__label">SynkraOS · compra</p>
+          <div class="sum__rows">
+            <div class="sum__row"><span>Licencia Completo</span><span class="num">750 €</span></div>
+            <div class="sum__row"><span>Instalación en tu local</span><span class="num">incluida</span></div>
+            <div class="sum__row"><span>Primer año de soporte</span><span class="num">incluido</span></div>
+            <div class="sum__row sum__row--total"><span>Pago único</span><span class="num">750 €</span></div>
+          </div>
+          <p class="sum__after">Y ya está. El programa sigue funcionando aunque no vuelvas a pagar nada nunca más.</p>
+        </div>
+      </div>
+
+      <p class="verdict rise">
+        <strong>En el mes 13 ya has ahorrado dinero.</strong> A partir de ahí, cada año que
+        pasa son 720 € que se quedan en tu caja en lugar de irse en recibos.
+      </p>
+    </div>
+  </section>
+
+  <!-- ========================================================== QUÉ HACE -->
+  <section class="band band--sunk" id="hace">
+    <div class="shell">
+      <div class="band__head rise">
+        <p class="eyebrow">Un programa, tu sector</p>
+        <h2>Se configura para tu negocio, no al revés.</h2>
+        <p>
+          No es un programa genérico con cosas que no usarás. Elegimos contigo los
+          módulos que necesitas y el resto no aparece por ningún lado.
+        </p>
+      </div>
+
+      <div class="sectors rise" role="group" aria-label="Elige tu sector">
+        <button class="sector" type="button" data-sector="peluqueria" aria-pressed="true">Peluquería</button>
+        <button class="sector" type="button" data-sector="restaurante" aria-pressed="false">Restaurante</button>
+        <button class="sector" type="button" data-sector="taller" aria-pressed="false">Taller</button>
+        <button class="sector" type="button" data-sector="tienda" aria-pressed="false">Tienda</button>
+        <button class="sector" type="button" data-sector="clinica" aria-pressed="false">Clínica</button>
+      </div>
+
+      <div class="feats rise" id="feats" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- ====================================================== SIN CONEXIÓN -->
+  <section class="band" id="offline">
+    <div class="shell offline">
+      <div class="rise">
+        <p class="eyebrow">Lo que más sorprende en la demo</p>
+        <h2 style="font-size:clamp(1.875rem,1.3rem + 2.4vw,3rem);margin-block:0.75rem 1rem;">
+          Se va el internet y no pasa nada.
+        </h2>
+        <p style="color:var(--ink-soft);">
+          El programa vive en tu tablet, no en una web. Si se cae la línea, si el router
+          se reinicia o si el local no tiene buena cobertura, tú sigues cobrando,
+          tomando comandas y fichando como si nada.
+        </p>
+        <p style="color:var(--ink-soft);margin-top:1rem;">
+          En la demo lo enseñamos quitando el wifi delante de ti. Es el momento en el que
+          la mayoría de la gente entiende de qué va esto.
+        </p>
+      </div>
+
+      <div class="device rise" role="img" aria-label="Tablet de barra funcionando sin conexión a internet">
+        <div class="device__bar">
+          <span>SynkraOS</span>
+          <span class="device__wifi">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l14 14M6.5 12.5a5 5 0 016 0M10 16h.01"/></svg>
+            Sin conexión
+          </span>
+        </div>
+        <div class="device__screen">
+          <div class="device__row"><span><b>Mesa 4</b> · 2 cafés, 1 tostada</span><span class="device__chip">Cobrado</span></div>
+          <div class="device__row"><span><b>Juan L.</b> · entrada 08:57</span><span class="device__chip">Fichado</span></div>
+          <div class="device__row"><span><b>Cita 11:30</b> · Corte y barba</span><span class="device__chip">Confirmada</span></div>
+          <div class="device__ok">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>
+            Todo guardado en la tablet. Nada se ha perdido.
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================================== PRECIOS -->
+  <section class="band band--sunk" id="precios">
+    <div class="shell">
+      <div class="band__head rise">
+        <p class="eyebrow">Precios</p>
+        <h2>Un pago. Sin letra pequeña.</h2>
+        <p>
+          Elige según el tamaño de tu negocio. Todos incluyen la instalación en tu local
+          y el primer año de soporte y actualizaciones.
+        </p>
+      </div>
+
+      <div class="plans rise">
+        <article class="plan">
+          <h3 class="plan__name">Básico</h3>
+          <div>
+            <p class="plan__price">500 €</p>
+            <p class="plan__once">Pago único · 3 dispositivos</p>
+          </div>
+          <p class="plan__for">Para negocios de una o dos personas, con mostrador y poco más.</p>
+          <ul class="plan__list">
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span>Agenda y citas</span></li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span>Caja y ventas</span></li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span>Inventario</span></li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span>Equipo, fichajes y turnos</span></li>
+            <li data-no><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg><span>Módulos propios de tu sector</span></li>
+          </ul>
+          <a class="btn btn--line" href="#hablamos">Lo quiero</a>
+        </article>
+
+        <article class="plan plan--pick">
+          <h3 class="plan__name">Completo</h3>
+          <div>
+            <p class="plan__price">750 €</p>
+            <p class="plan__once">Pago único · 6 dispositivos</p>
+          </div>
+          <p class="plan__for">Negocio con equipo que necesita lo suyo: las mesas, los coches, el reparto.</p>
+          <ul class="plan__list">
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span>Todo lo del plan Básico</span></li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span>Sala, cocina y delivery</span></li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span>Vehículos y órdenes de taller</span></li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span>Contratos y documentos</span></li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span>Fidelización de clientes</span></li>
+          </ul>
+          <a class="btn btn--solid" href="#hablamos">Lo quiero</a>
+        </article>
+
+        <article class="plan">
+          <h3 class="plan__name">Multi-local</h3>
+          <div>
+            <p class="plan__price">1.000 €</p>
+            <p class="plan__once">Pago único · 15 dispositivos</p>
+          </div>
+          <p class="plan__for">Dos locales, varios turnos o mucha gente a la vez en el mismo sitio.</p>
+          <ul class="plan__list">
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span>Todo lo del plan Completo</span></li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span>15 dispositivos incluidos</span></li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span>Instalación en cada local</span></li>
+            <li><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg><span>Formación por turnos</span></li>
+          </ul>
+          <a class="btn btn--line" href="#hablamos">Lo quiero</a>
+        </article>
+      </div>
+
+      <div class="extras rise">
+        <table>
+          <caption>Si necesitas algo más</caption>
+          <tbody>
+            <tr><td>Dispositivo adicional</td><td>40 €</td></tr>
+            <tr><td>Añadir un módulo suelto a tu plan</td><td>90 €</td></tr>
+            <tr><td>Formación extra a tu equipo (por hora)</td><td>35 €</td></tr>
+            <tr><td>Soporte y actualizaciones a partir del segundo año <em style="color:var(--muted);font-style:normal;">· opcional</em></td><td>desde 120 €/año</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="hero__note rise" style="margin-top:1.25rem;">
+        Precios sin IVA. Los dispositivos (tablet, móviles, pantalla) no están incluidos:
+        puedes usar los que ya tengas o te asesoramos para comprarlos.
+      </p>
+    </div>
+  </section>
+
+  <!-- ============================================================ PASOS -->
+  <section class="band" id="pasos">
+    <div class="shell">
+      <div class="band__head rise">
+        <p class="eyebrow">Cómo lo ponemos en marcha</p>
+        <h2>De la llamada al primer cobro, en una tarde.</h2>
+      </div>
+      <div class="steps rise">
+        <article class="step">
+          <p class="step__n">01</p>
+          <h3>Demo en tu local</h3>
+          <p>Vamos con la tablet, te lo enseñamos con datos de un negocio como el tuyo y contestamos lo que quieras. 20 minutos.</p>
+        </article>
+        <article class="step">
+          <p class="step__n">02</p>
+          <h3>Lo dejamos a tu medida</h3>
+          <p>Configuramos tu sector, tus servicios, tus precios y tu equipo antes de llegar. Tú no tocas nada.</p>
+        </article>
+        <article class="step">
+          <p class="step__n">03</p>
+          <h3>Instalación y formación</h3>
+          <p>Montamos la tablet en barra y los móviles del equipo, y hacemos el primer fichaje con ellos delante.</p>
+        </article>
+        <article class="step">
+          <p class="step__n">04</p>
+          <h3>Te llamamos a la semana</h3>
+          <p>Para resolver las dudas que salen cuando ya lo estás usando de verdad. Esa llamada es la que hace que funcione.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================ DUDAS -->
+  <section class="band band--sunk" id="dudas">
+    <div class="shell">
+      <div class="band__head rise">
+        <p class="eyebrow">Lo que nos preguntan siempre</p>
+        <h2>Dudas razonables.</h2>
+      </div>
+
+      <div class="faq rise">
+        <details>
+          <summary>¿De verdad no hay cuota mensual?</summary>
+          <p>No. Pagas una vez y la licencia es tuya para siempre. Lo único opcional es el mantenimiento anual a partir del segundo año, y si no lo contratas el programa sigue funcionando exactamente igual: lo que dejas de tener es el soporte y las versiones nuevas.</p>
+        </details>
+        <details>
+          <summary>¿Y si mañana desaparecéis?</summary>
+          <p>El programa está en tus dispositivos y sigue funcionando sin nosotros, porque no depende de ningún servidor nuestro. Tus datos se exportan a un archivo cuando quieras desde la propia aplicación. Es una pregunta muy justa y por eso está montado así.</p>
+        </details>
+        <details>
+          <summary>Mi equipo no es de ordenadores.</summary>
+          <p>Por eso hay una tablet fija en barra y un móvil por persona. Fichar son dos toques y una firma con el dedo. Lo instalamos nosotros, lo dejamos funcionando y el primer día fichamos juntos con todo el equipo delante.</p>
+        </details>
+        <details>
+          <summary>¿Sirve para el registro de jornada?</summary>
+          <p>Registra la entrada y la salida de cada persona con su hora, y guarda una firma como prueba de que ese fichaje lo hizo ella. El cierre diario y el resumen mensual se imprimen o se guardan en PDF. Quien cumple con la ley es la empresa; nosotros ponemos la herramienta, así que consulta tu caso con tu gestoría.</p>
+        </details>
+        <details>
+          <summary>¿Puedo probarlo antes?</summary>
+          <p>Sí. Te dejamos una licencia de prueba de 15 días en tu propia tablet para que lo uses en tu día a día. Si no te ahorra tiempo, no nos llames.</p>
+        </details>
+        <details>
+          <summary>¿Y si crezco y necesito más dispositivos?</summary>
+          <p>Son 40 € por dispositivo. Te emitimos una licencia nueva con el número ampliado y la instalamos. Si el negocio crece de verdad, se puede subir de plan pagando solo la diferencia.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================================================== CTA -->
+  <section class="close" id="hablamos">
+    <div class="shell">
+      <h2>Enséñanos tu mostrador.</h2>
+      <p>
+        Vamos a tu local, te lo enseñamos funcionando con datos de un negocio como el tuyo
+        y te dejamos el cierre del día impreso en la mano. Sin compromiso y sin insistir.
+      </p>
+      <div class="close__cta">
+        <a class="btn btn--solid" href="mailto:hola@synkraos.es?subject=Quiero%20una%20demo%20de%20SynkraOS&amp;body=Hola%2C%20me%20gustar%C3%ADa%20ver%20SynkraOS.%0A%0ANegocio%3A%20%0ASector%3A%20%0ALocalidad%3A%20%0ATel%C3%A9fono%3A%20%0A">Escríbenos</a>
+        <a class="btn btn--line" href="tel:+34600000000">Llámanos</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="shell foot__in">
+    <span>© <span id="year">2026</span> Synkra</span>
+    <a href="mailto:hola@synkraos.es">hola@synkraos.es</a>
+    <span class="foot__sep"></span>
+    <a href="#precios">Precios</a>
+    <a href="#dudas">Dudas</a>
+  </div>
+</footer>
+
+<script>
+/* ==========================================================================
+   Dos comportamientos, sin librerías: el selector de sector y la aparición
+   al hacer scroll. Nada más: una página que tarda en cargar pierde clientes.
+   ========================================================================== */
+(() => {
+  'use strict';
+
+  document.getElementById('year').textContent = new Date().getFullYear();
+
+  /* ------------------------------------------------------------ SECTOR -- */
+
+  const ico = {
+    agenda: '<path d="M3 7a2 2 0 012-2h10a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M3 9h14M7 3v4M13 3v4"/>',
+    caja: '<path d="M3 6h14v10H3z"/><path d="M3 10h14M7 14h3"/>',
+    equipo: '<circle cx="7" cy="7" r="2.6"/><path d="M2.5 16a4.5 4.5 0 019 0"/><path d="M13 5.2a2.6 2.6 0 010 5M14.5 16a4.6 4.6 0 00-1.6-3.4"/>',
+    stock: '<path d="M3 6l7-3 7 3-7 3z"/><path d="M3 6v8l7 3 7-3V6"/><path d="M10 9v8"/>',
+    mesas: '<circle cx="10" cy="10" r="6.5"/><path d="M10 3.5v13M3.5 10h13"/>',
+    moto: '<circle cx="5" cy="14" r="2.5"/><circle cx="15" cy="14" r="2.5"/><path d="M7.5 14h5l-2-6H8M12 8h3l1.5 4"/>',
+    coche: '<path d="M3 13h14v3H3z"/><path d="M4.5 13l1.5-4.5h8L15.5 13"/><circle cx="6.5" cy="16" r="1"/><circle cx="13.5" cy="16" r="1"/>',
+    orden: '<path d="M5 3h7l3 3v11H5z"/><path d="M12 3v3h3M8 11h4M8 14h4"/>',
+    estrella: '<path d="M10 3l2.2 4.5 5 .7-3.6 3.5.9 4.9L10 14.3 5.5 16.6l.9-4.9L2.8 8.2l5-.7z"/>',
+    ficha: '<path d="M4 3h12v14H4z"/><path d="M7 7h6M7 10h6M7 13h3"/>',
+    reloj: '<circle cx="10" cy="10" r="7"/><path d="M10 6v4.3l2.8 1.7"/>',
+  };
+
+  const F = {
+    peluqueria: [
+      ['agenda', 'Agenda del día', 'Citas con hora, servicio y profesional. Se ve de un vistazo quién viene y a qué.'],
+      ['caja', 'Caja y cobros', 'Efectivo, tarjeta y Bizum. Al cerrar, el cuadre del día impreso o en PDF.'],
+      ['ficha', 'Ficha del cliente', 'Qué se hizo la última vez, qué color, cada cuánto viene. Deja de tirar de memoria.'],
+      ['estrella', 'Puntos y fidelización', 'Los clientes acumulan puntos con cada visita y vuelven más.'],
+      ['equipo', 'Equipo y fichajes', 'Entrada, salida y firma con el dedo. El registro de jornada, resuelto.'],
+      ['stock', 'Inventario', 'Tintes y producto con aviso cuando bajas de mínimos.'],
+    ],
+    restaurante: [
+      ['mesas', 'Mapa de sala', 'Qué mesa está ocupada, cuánto lleva y qué ha pedido. Se libera sola al servir.'],
+      ['ficha', 'Comandas a cocina', 'De la mesa a la pantalla de cocina. Sin papelitos ni gritos.'],
+      ['caja', 'Caja y cobros', 'Cuentas separadas, cobro por mesa y cuadre al cierre.'],
+      ['moto', 'Pedidos a domicilio', 'Reparto con estado y dirección, separado de la sala.'],
+      ['equipo', 'Turnos y fichajes', 'Quién entra a qué hora, horas extra contadas solas.'],
+      ['stock', 'Escandallo y stock', 'Producto y bebida con aviso antes de quedarte sin nada.'],
+    ],
+    taller: [
+      ['coche', 'Ficha del vehículo', 'Por matrícula. El historial se queda aunque el coche cambie de dueño.'],
+      ['orden', 'Presupuestos y órdenes', 'El presupuesto se aprueba y pasa a taller descontando recambios del stock.'],
+      ['reloj', 'Avisos de ITV y revisión', 'El programa te dice a quién tienes que llamar este mes. Ahí está el dinero.'],
+      ['stock', 'Recambios', 'Stock que se descuenta solo al montar la pieza en una orden.'],
+      ['equipo', 'Equipo y fichajes', 'Horas por mecánico y control de jornada con firma.'],
+      ['caja', 'Facturación', 'De la orden terminada a la factura, sin volver a escribir nada.'],
+    ],
+    tienda: [
+      ['caja', 'TPV rápido', 'Cobro en dos toques, con efectivo, tarjeta y Bizum.'],
+      ['stock', 'Inventario real', 'Se descuenta al vender y avisa antes de quedarte sin producto.'],
+      ['ficha', 'Clientes', 'Quién compra qué y cada cuánto. Para saber a quién avisar.'],
+      ['estrella', 'Puntos', 'Programa de fidelización sin tarjetas de cartón.'],
+      ['moto', 'Envíos', 'Pedidos a domicilio con su estado y su dirección.'],
+      ['equipo', 'Equipo y turnos', 'Cuadrante de la semana y fichajes con firma.'],
+    ],
+    clinica: [
+      ['agenda', 'Agenda de consultas', 'Citas por profesional y sala, con duración real de cada tipo de visita.'],
+      ['ficha', 'Historial del paciente', 'Qué se hizo, cuándo y qué toca la próxima vez.'],
+      ['caja', 'Cobros y facturación', 'Cobro en consulta y factura al momento.'],
+      ['stock', 'Material', 'Consumibles con aviso de mínimos.'],
+      ['equipo', 'Equipo y fichajes', 'Control de jornada del personal con firma.'],
+      ['reloj', 'Recordatorios', 'A quién toca revisión y desde cuándo no viene.'],
+    ],
+  };
+
+  const zona = document.getElementById('feats');
+  const botones = [...document.querySelectorAll('.sector')];
+
+  function pinta(sector) {
+    zona.innerHTML = F[sector]
+      .map(([icono, titulo, texto]) => `
+        <article class="feat">
+          <span class="feat__ico" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"
+                 stroke-linecap="round" stroke-linejoin="round">${ico[icono]}</svg>
+          </span>
+          <h3>${titulo}</h3>
+          <p>${texto}</p>
+        </article>`)
+      .join('');
+  }
+
+  for (const boton of botones) {
+    boton.addEventListener('click', () => {
+      for (const otro of botones) otro.setAttribute('aria-pressed', String(otro === boton));
+      pinta(boton.dataset.sector);
+    });
+  }
+  pinta('peluqueria');
+
+  /* -------------------------------------------------------- APARICIÓN -- */
+
+  const quieto = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const bloques = document.querySelectorAll('.rise');
+
+  if (quieto || !('IntersectionObserver' in window)) {
+    for (const bloque of bloques) bloque.classList.add('seen');
+  } else {
+    const observador = new IntersectionObserver(
+      (entradas) => {
+        for (const entrada of entradas) {
+          if (!entrada.isIntersecting) continue;
+          entrada.target.classList.add('seen');
+          observador.unobserve(entrada.target);
+        }
+      },
+      { rootMargin: '0px 0px -8% 0px' }
+    );
+    for (const bloque of bloques) observador.observe(bloque);
+  }
+})();
+</script>
+</body>
+</html>
