@@ -133,10 +133,10 @@ En cada push, GitHub genera los instaladores solo (`.github/workflows/app.yml`):
 |---|---|---|
 | **Android** | `SynkraOS.apk` | Se copia a la tablet y se abre. Sin Play Store |
 | **Windows 11** | `SynkraOS.msi` | Doble clic. Queda en el menú Inicio |
-| **iPad** | — | Safari → Añadir a pantalla de inicio |
+| **iPad / iPhone** | `SynkraOS.ipa` | Sin firmar por ahora: hace falta cuenta de Apple |
 
-Dentro del `.apk` y del `.msi` va **la misma aplicación**: Capacitor la envuelve
-para Android y Tauri para Windows, así que hay un solo código que mantener.
+Dentro de los tres va **la misma aplicación**: Capacitor la envuelve para
+Android y iOS, Tauri para Windows, así que hay un solo código que mantener.
 
 El paso a paso está en [INSTALAR-APP.md](INSTALAR-APP.md).
 
@@ -186,6 +186,7 @@ js/reports.js       Informes imprimibles (cierre diario, balance, facturas)
 js/sync.js          Sincronización entre los dispositivos del negocio
 servidor/           Servidor de sincronización, para el local del cliente
 android/            Proyecto de la app de Android (Capacitor)
+ios/                Proyecto de la app de iOS (Capacitor)
 src-tauri/          Proyecto de la app de Windows (Tauri)
 www/                Copia de la app que se empaqueta (la genera build.mjs)
 js/app.js           Arranque, navegación y manejadores de acciones

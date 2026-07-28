@@ -17,6 +17,7 @@ Para recogerlos:
 3. Abajo, en **Artifacts**, están:
    - `SynkraOS-Android` → el archivo `.apk`
    - `SynkraOS-Windows` → el instalador `.msi`
+   - `SynkraOS-iOS-sin-firmar` → el `.ipa` (hace falta firmarlo, ver abajo)
 
 Si publicas una etiqueta (`git tag v2.4.0 && git push --tags`), además se
 adjuntan a la **Release**, que es un enlace público y estable: se lo mandas al
@@ -55,21 +56,53 @@ el certificado quita ese aviso.
 
 ---
 
-## iPad
+## iPad y iPhone
 
-Aquí Apple no deja lo mismo: **no se puede instalar un archivo sin pasar por la
-App Store** salvo con una cuenta de empresa (99 €/año) o de desarrollador.
+**Sí se puede instalar sin App Store**, aunque con más condiciones que en
+Android. El archivo se llama `.ipa`, y el proyecto de iOS ya está montado: en
+cada push, GitHub genera un `.ipa` **sin firmar**.
 
-Lo que sí funciona hoy, y funciona bien:
+Sin firmar no se puede instalar. Para firmarlo hace falta una **cuenta de
+desarrollador de Apple (99 €/año)**. Cuando la tengas, se añaden los
+certificados como secretos del repositorio y el mismo flujo lo firma solo.
+
+### Las vías que existen
+
+| Vía | Qué hace falta | Para quién |
+|---|---|---|
+| **Distribución web** | Cuenta de desarrollador + entidad en la UE + cumplir los requisitos de Apple | Descargar el `.ipa` desde tu web |
+| **Tiendas alternativas** (AltStore PAL, Epic…) | Publicar en una de ellas | Instalación como en una tienda normal |
+| **Apple Developer Enterprise** | 299 €/año + ser una empresa aprobada | Reparto interno, no para clientes |
+| **App Store** | Cuenta de 99 €/año + revisión de Apple | Lo estándar |
+
+Las dos primeras salieron de la normativa europea (DMA) y **solo funcionan
+dentro de la Unión Europea**.
+
+### El problema con Guinea Ecuatorial
+
+Guinea Ecuatorial **no está en la Unión Europea**, así que ahí no aplican ni la
+distribución web ni las tiendas alternativas. Para un iPad en Malabo las
+opciones reales son la App Store o nada.
+
+Como el colegio y la clínica van a trabajar con **tablets Android**, esto no
+bloquea nada. Pero conviene saberlo antes de prometerle un iPad a alguien allí.
+
+### Mientras tanto
+
+En cualquier iPad, hoy y sin pagar nada:
 
 1. Abre la dirección de la app en **Safari**.
-2. Botón compartir → **Añadir a pantalla de inicio**.
-3. Queda con su icono, sin barra de navegador y funcionando sin conexión.
+2. Compartir → **Añadir a pantalla de inicio**.
 
-Para el usuario es indistinguible de una aplicación instalada. Si más adelante
-hay muchos clientes con iPad, se valora la cuenta de desarrollador.
+Queda con su icono, a pantalla completa y funcionando sin conexión. Para el
+usuario es indistinguible de una app instalada.
 
----
+### Qué recomiendo
+
+Deja el iPad para cuando haya clientes que lo pidan. Los 99 €/año se pagan
+solos con una venta, pero pagarlos antes de tener a quién vendérselo es dinero
+parado. El proyecto ya está montado: el día que quieras, es sacar la cuenta y
+añadir los certificados.
 
 ## Compilarlo en tu ordenador (si alguna vez lo necesitas)
 
@@ -92,6 +125,15 @@ npm install
 node build.mjs
 npx tauri build
 # → src-tauri/target/release/bundle/msi/
+```
+
+**iOS** — solo desde un Mac con Xcode:
+
+```bash
+npm install
+node build.mjs
+npx cap sync ios
+npx cap open ios      # abre Xcode
 ```
 
 ---

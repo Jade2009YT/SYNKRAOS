@@ -112,3 +112,58 @@ jobs:
           files: |
             src-tauri/target/release/bundle/msi/*.msi
             src-tauri/target/release/bundle/nsis/*.exe
+
+  # ----------------------------------------------------------------- iOS --
+  #
+  # Genera un .ipa SIN FIRMAR. Para instalarlo en un iPad hace falta firmarlo
+  # con un certificado de Apple, que es de pago (99 €/año) y va ligado a una
+  # cuenta de desarrollador. Cuando la tengas, se añaden los certificados como
+  # secretos del repositorio y este mismo trabajo lo firma.
+  #
+  # Compilar sin firmar sirve igual: confirma que el proyecto está bien y que
+  # la app se construye. Lo que falta es solo la firma.
+  ios:
+    name: iOS · IPA sin firmar
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
+
+      - name: Preparar los archivos de la app
+        run: node build.mjs
+
+      - name: Sincronizar con el proyecto de iOS
+        run: npx cap sync ios
+
+      - name: Compilar
+        working-directory: ios/App
+        run: |
+          xcodebuild -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            clean build
+
+      - name: Empaquetar el .ipa
+        working-directory: ios/App
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/App.app Payload/
+          VERSION=$(node -p "require('../../package.json').version")
+          zip -qr "../../SynkraOS-${VERSION}-sin-firmar.ipa" Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SynkraOS-iOS-sin-firmar
+          path: SynkraOS-*.ipa
+          retention-days: 90
