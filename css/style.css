@@ -1896,3 +1896,152 @@ body.tv-mode .view { padding: 0; gap: 0; }
   .view { padding: 0; }
   .panel, .row, .stat { break-inside: avoid; }
 }
+
+/* ==================== COLEGIO ==================== */
+
+/* --------------------------------------------------- PASAR LISTA -- */
+
+.roll {
+  display: grid;
+  gap: 8px;
+}
+
+.roll__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.roll__who { flex: 1 1 12rem; min-width: 0; }
+.roll__name { display: block; font-weight: 600; font-size: 15px; }
+.roll__warn {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--warn);
+}
+
+.roll__marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Botón de estado. Al pasar lista se toca con el dedo y deprisa, así que el
+   área de pulsación manda sobre lo compacto. */
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--tap);
+  padding: 0 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease), background-color 0.15s var(--ease), color 0.15s var(--ease);
+}
+.mark:hover { border-color: var(--border-strong); color: var(--text); }
+
+.mark--ok.is-on { color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.mark--warn.is-on { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.mark--info.is-on { color: var(--info); background: color-mix(in srgb, var(--info) 16%, transparent); border-color: color-mix(in srgb, var(--info) 45%, transparent); }
+.mark--danger.is-on { color: var(--danger); background: color-mix(in srgb, var(--danger) 16%, transparent); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+
+@media (max-width: 30rem) {
+  .mark__label { display: none; }
+  .mark { padding: 0 14px; font-size: 15px; }
+}
+
+/* --------------------------------------------------- HOJA DE NOTAS -- */
+
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.grades {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.grades th,
+.grades td {
+  padding: 8px 10px;
+  text-align: center;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.grades thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-2);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.grades tbody th[scope='row'] {
+  text-align: left;
+  font-weight: 500;
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+}
+.grades tr:last-child th,
+.grades tr:last-child td { border-bottom: 0; }
+
+/* La nota es el propio botón: se toca la celda y se edita. */
+.grade {
+  width: 2.75rem;
+  min-height: 2.25rem;
+  font: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease), background-color 0.15s var(--ease);
+}
+.grade:hover { border-color: var(--border-strong); }
+.grade--empty { color: var(--text-subtle); }
+.grade--good { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.grade--bad { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+
+/* ------------------------------------------------ FICHA DEL ALUMNO -- */
+
+.ficha {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.ficha__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+.ficha__row:last-child { border-bottom: 0; padding-bottom: 0; }
+.ficha dt { color: var(--text-muted); }
+.ficha dd { margin: 0; text-align: right; }
+
+.note--warn {
+  color: var(--warn);
+  border-left: 2px solid var(--warn);
+  padding-left: 10px;
+}

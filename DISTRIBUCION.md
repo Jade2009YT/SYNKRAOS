@@ -191,13 +191,13 @@ precio es un importe único.
 |---|---|---|---|---|---|
 | ⏳ Prueba | 15 días | 1 | Agenda, ventas, equipo y soporte | Gratis | — |
 | 🧪 Beta | 90 días | 5 | Todos | Gratis | — |
-| ▫️ Básico | Para siempre | 3 | Agenda, ventas, TPV, inventario, equipo, turnos, soporte | 500 € | 120 € |
+| ▫️ Básico | Para siempre | 3 | Agenda, ventas, TPV, inventario, equipo, turnos, soporte, alumnos y asistencia | 500 € | 120 € |
 | ★ Completo | Para siempre | 6 | Todos | 750 € | 150 € |
 | 🏢 Multi-local | Para siempre | 15 | Todos | 1.000 € | 200 € |
 
-Lo que separa **Básico** de **Completo** son seis módulos: contratos y
-documentos, fidelización, cocina y mesas, delivery, vehículos, y presupuestos y
-órdenes. Es decir: Básico lleva el día a día genérico y Completo añade lo
+Lo que separa **Básico** de **Completo** son ocho módulos: contratos y
+documentos, fidelización, cocina y mesas, delivery, vehículos, presupuestos y
+órdenes, notas y recibos escolares. Es decir: Básico lleva el día a día genérico y Completo añade lo
 propio del sector. **Multi-local** es Completo con más dispositivos.
 
 El **mantenimiento anual es opcional** y el primer año va incluido. Si el
@@ -420,3 +420,66 @@ La app se está sirviendo por HTTP. Configura HTTPS.
 **La app se ve pequeña o descuadrada**
 Comprueba que el zoom del navegador está al 100 %. El diseño se adapta desde
 360 px hasta pantallas grandes.
+
+---
+
+## 10. Instalar fuera de España (Guinea Ecuatorial)
+
+Los dos primeros clientes están en Malabo y en Bata. Esto es lo que cambia.
+
+### Lo que juega a favor
+
+**El español es lengua oficial**, así que la aplicación ya está en su idioma sin
+traducir nada. Y sobre todo: **el modo sin conexión deja de ser un extra y pasa
+a ser la razón de compra.** Donde la línea es cara e irregular y hay cortes de
+luz, un programa que vive en la tablet y no en una web vale mucho más que aquí.
+
+Empieza la demo por ahí: quita el wifi y sigue trabajando delante de ellos.
+
+### El NAS: no lo pongas en España
+
+Un NAS en tu casa sirviendo a dispositivos en Guinea es mala idea. Cada consulta
+cruzaría un enlace intercontinental, con la latencia y los cortes que eso trae,
+y el día que se caiga la línea el cliente se queda sin nada.
+
+**No hace falta.** La aplicación está construida para funcionar sola en cada
+dispositivo: no necesita el NAS para nada del día a día. Si más adelante quieres
+sincronizar los dispositivos entre sí, la caja tiene que estar **en el local del
+cliente**, en su propia red, no a 5.000 km.
+
+### Lo que sí hay que llevar
+
+- Un **SAI** (batería) para el router y la tablet de mostrador. Las tablets y
+  los móviles ya llevan batería propia, y aquí eso es una ventaja enorme: un
+  corte de luz no para el negocio.
+- Los **dispositivos desde España** salen mejor de precio, pero pasan aduana.
+  Pregunta antes qué se paga y **déjalo escrito en el contrato**, o lo pagas tú.
+
+### Dinero
+
+La moneda es el **franco CFA de África Central (XAF)**, con cambio fijo:
+**1 € = 655,957 XAF**. Al no fluctuar, puedes dar el precio en euros y convertir;
+pon las dos cifras en el presupuesto.
+
+Las transferencias internacionales son lentas y llevan comisión: **acuerda el
+medio de pago antes de viajar**, no cuando ya estás allí.
+
+### Legal: la chuleta de España NO vale
+
+El registro de jornada del RD-ley 8/2019 y el RGPD son normativa española y
+europea. En Guinea Ecuatorial rige su propia legislación laboral.
+
+**Nunca vendas el fichaje diciendo «es obligatorio por ley».** Véndelo por lo
+que hace: saber quién entra, a qué hora y cuántas horas lleva cada uno al mes.
+Si preguntan por su obligación legal, que lo consulten con su asesor allí.
+
+### Soporte a distancia
+
+No vas a poder pasarte por el local, así que la instalación cambia:
+
+- Deja **más formación hecha** y un manual impreso en el sitio.
+- Enseña la copia de seguridad a **dos personas**, no a una.
+- Nombra **un responsable en el cliente** que sea tu contacto único.
+- Emite la licencia **con mucho margen**. Quedarte sin licencia a 5.000 km y sin
+  buena conexión es el peor escenario posible.
+- No prometas soporte presencial ni sustituir un aparato roto en 48 horas.

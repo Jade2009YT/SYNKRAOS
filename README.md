@@ -36,10 +36,15 @@ peluquería nunca ve la pantalla de mesas y un restaurante sí.
 | `loyalty` | Fichas de cliente y programa de puntos |
 | `vehicles` | Fichas de vehículo con avisos de ITV y revisión |
 | `workorders` | Presupuestos que se convierten en órdenes de reparación |
+| `students` | Alumnos, clases y familias |
+| `attendance` | Pasar lista día a día |
+| `grades` | Notas por evaluación y boletines imprimibles |
+| `tuition` | Recibos escolares por mes |
 | `chat` | Soporte con el equipo de Synkra |
 
 Al crear un negocio se preseleccionan los módulos habituales de su sector
-(peluquería, restaurante, tienda, clínica o taller), y se pueden ajustar uno a uno.
+(peluquería, restaurante, tienda, clínica, taller o colegio), y se pueden
+ajustar uno a uno.
 
 ### Circuitos que atraviesan dos perfiles
 
@@ -73,6 +78,20 @@ referencia de cómo se construyen:
 - Los avisos de **ITV y revisión** se calculan solos y son el motivo por el que
   un taller vuelve a llamar al cliente.
 - Un vehículo con órdenes en su historial **no se puede borrar**.
+
+El de colegio (`students` + `attendance` + `grades` + `tuition`) sigue el mismo
+patrón:
+
+- La ficha es del **alumno**, no de la clase: al pasar de curso cambia de clase
+  pero conserva su historial de asistencia y notas.
+- Pasar lista guarda **un registro por alumno y día**, así que volver a pulsar
+  corrige en lugar de duplicar. Es lo que pasa de verdad cuando alguien llega
+  tarde después de que le hayan puesto falta.
+- Los **profesores son `users`**, igual que cualquier empleado: fichan, tienen
+  turnos y nóminas sin colecciones nuevas.
+- El **aviso médico** del alumno sale al pasar lista, que es donde hace falta.
+- Un alumno que se va se da de **baja, no se borra**: el histórico sigue siendo
+  necesario.
 
 Para añadir otro vertical se repite el patrón: entidades propias, reutilizar lo
 genérico, y registrar las vistas con su `module`.
@@ -127,6 +146,9 @@ botones que rellenan las credenciales directamente:
 | `ana@lacocina.com` | `ana123` | Restaurante · Empleada |
 | `miguel@talleresnervion.com` | `miguel123` | Taller · Administración |
 | `ivan@talleresnervion.com` | `ivan123` | Taller · Mecánico |
+| `direccion@colegiosantaisabel.gq` | `esperanza123` | Colegio · Dirección |
+| `tomas@colegiosantaisabel.gq` | `tomas123` | Colegio · Tutor |
+| `recepcion@batasalud.gq` | `pilar123` | Clínica · Dirección |
 
 No hace falta introducir el código de negocio: se deduce del email. Solo se pide
 si ese email existe en varios negocios a la vez.

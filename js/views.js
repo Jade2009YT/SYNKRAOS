@@ -117,8 +117,12 @@ const Views = (() => {
 
   /** Estado efímero de la interfaz (filtros, búsqueda, ticket abierto). */
   const ui = {
-    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all', ausencias: 'pendiente', ordenes: 'abiertas', crm: 'abiertos', facturas: 'all' },
-    search: { productos: '', equipo: '', clientes: '', vehiculos: '', wiki: '' },
+    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all', ausencias: 'pendiente', ordenes: 'abiertas', crm: 'abiertos', facturas: 'all', alumnos: 'activos', recibos: 'pendientes' },
+    search: { productos: '', equipo: '', clientes: '', vehiculos: '', wiki: '', alumnos: '' },
+    claseId: null,
+    listaFecha: S.today(),
+    periodo: '1',
+    recibosMes: new Date().toISOString().slice(0, 7),
     posTicket: [],
     selectedMesa: null,
     selectedChat: null,
@@ -130,6 +134,12 @@ const Views = (() => {
 
   const bucket = () => Store.bucket();
   const isRestaurant = () => Store.business?.type === 'restaurante';
+  const isClinic = () => Store.business?.type === 'clinica';
+  const isSchool = () => Store.business?.type === 'colegio';
+
+  /** El mismo módulo cambia de nombre según el negocio: cliente, paciente. */
+  const personaLabel = (plural = false) =>
+    isClinic() ? (plural ? 'Pacientes' : 'Paciente') : plural ? 'Clientes' : 'Cliente';
 
   /** Citas o reservas según el tipo de negocio, en un formato común. */
   function agendaItems() {
@@ -1785,6 +1795,405 @@ const Views = (() => {
       }`;
   }
 
+
+  /* ==================== COLEGIO ==================== */
+
+  /**
+   * Vertical de colegio. Sigue el patrón del taller: entidades propias
+   * (alumnos, clases) y reutilización de lo genérico (los profesores son
+   * `users`, igual que cualquier empleado).
+   *
+   * La identidad del alumno es su ficha, no la clase: al pasar de curso
+   * cambia de clase pero conserva su historial de asistencia y notas.
+   */
+
+  const claseName = (id) => bucket().clases.find((c) => c.id === id)?.nombre || 'Sin clase';
+  const alumnoName = (id) => bucket().alumnos.find((a) => a.id === id)?.nombre || 'Alumno dado de baja';
+
+  /** Clase con la que se está trabajando ahora mismo. */
+  function claseActiva() {
+    const clases = bucket().clases;
+    if (!clases.length) return null;
+    return clases.find((c) => c.id === ui.claseId) || clases[0];
+  }
+
+  const ESTADOS_LISTA = {
+    presente: { label: 'Presente', icon: '✓', tone: 'ok' },
+    retraso: { label: 'Retraso', icon: '⏱', tone: 'warn' },
+    justificada: { label: 'Justificada', icon: '📄', tone: 'info' },
+    falta: { label: 'Falta', icon: '✕', tone: 'danger' },
+  };
+
+  /** Selector de clase compartido por asistencia y notas. */
+  function claseChips() {
+    const clases = bucket().clases;
+    if (!clases.length) return '';
+    const activa = claseActiva();
+    return `
+      <div class="filters" role="tablist" aria-label="Clases">
+        ${clases
+          .map(
+            (c) => `<button class="chip ${c.id === activa.id ? 'is-active' : ''}" role="tab"
+                      aria-selected="${c.id === activa.id}"
+                      data-action="clases:pick" data-id="${esc(c.id)}">${esc(c.nombre)}</button>`
+          )
+          .join('')}
+        <button class="chip" data-action="clases:new">＋ Nueva clase</button>
+      </div>`;
+  }
+
+  /* ------------------------------------------------------------ ALUMNOS -- */
+
+  function renderAlumnos() {
+    const todos = bucket().alumnos;
+    const filtro = ui.filters.alumnos;
+    const query = S.normalize(ui.search.alumnos);
+
+    let alumnos = filtro === 'todos' ? [...todos] : todos.filter((a) => a.estado !== 'baja');
+    if (query) {
+      alumnos = alumnos.filter(
+        (a) =>
+          S.normalize(a.nombre).includes(query) ||
+          S.normalize(a.tutor || '').includes(query) ||
+          S.normalize(claseName(a.claseId)).includes(query)
+      );
+    }
+    alumnos.sort((a, b) => a.nombre.localeCompare(b.nombre));
+
+    const activos = todos.filter((a) => a.estado !== 'baja');
+    const conAviso = activos.filter((a) => a.notasMedicas);
+    const mes = ui.recibosMes;
+    const pendientes = bucket().recibos.filter((r) => r.mes === mes && r.estado !== 'cobrado');
+
+    return `
+      ${pageHeader({
+        title: 'Alumnos',
+        subtitle: `${activos.length} matriculados en ${bucket().clases.length} clases`,
+        actions: [
+          { label: 'Matricular alumno', action: 'alumnos:new', icon: '＋' },
+          { label: 'Nueva clase', action: 'clases:new', icon: '🏫' },
+        ],
+      })}
+      ${statGrid([
+        { icon: '🎓', label: 'Matriculados', value: String(activos.length) },
+        { icon: '🏫', label: 'Clases', value: String(bucket().clases.length) },
+        {
+          icon: '⚕️', label: 'Con aviso médico', value: String(conAviso.length),
+          sub: conAviso.length ? 'Alergias o medicación' : 'Ninguno',
+          tone: conAviso.length ? 'warn' : undefined,
+        },
+        {
+          icon: '🧮', label: 'Recibos sin cobrar', value: String(pendientes.length),
+          sub: money(pendientes.reduce((s, r) => s + Number(r.importe || 0), 0)),
+          tone: pendientes.length ? 'warn' : 'ok',
+        },
+      ])}
+      <label class="search">
+        <span class="search__icon" aria-hidden="true">🔍</span>
+        <input type="search" class="search__input" placeholder="Buscar por alumno, familia o clase…"
+               value="${esc(ui.search.alumnos)}" data-input="alumnos:search" aria-label="Buscar alumnos">
+      </label>
+      ${filterBar('alumnos', [
+        { value: 'activos', label: 'Matriculados' },
+        { value: 'todos', label: 'Todos' },
+      ], filtro)}
+      ${listOf(
+        alumnos,
+        (a) => {
+          const faltas = bucket().asistencias.filter((x) => x.alumnoId === a.id && x.estado === 'falta').length;
+          return listRow({
+            title: a.nombre,
+            sub: `${claseName(a.claseId)}${a.fechaNacimiento ? ` · ${edad(a.fechaNacimiento)} años` : ''} · ${a.tutor || 'Sin tutor'}${a.tutorTelefono ? ` · ${a.tutorTelefono}` : ''}`,
+            meta: `${faltas} ${faltas === 1 ? 'falta' : 'faltas'} sin justificar${a.notasMedicas ? ` · ⚕️ ${a.notasMedicas}` : ''}${a.cuota ? ` · cuota ${money(a.cuota)}` : ''}`,
+            badge: a.estado === 'baja'
+              ? '<span class="badge badge--danger">Baja</span>'
+              : a.notasMedicas
+              ? '<span class="badge badge--warn">Aviso médico</span>'
+              : '',
+            actions: [
+              { icon: '📋', label: 'Ver ficha', action: 'alumnos:ficha', id: a.id },
+              { icon: '✏️', label: 'Editar', action: 'alumnos:edit', id: a.id },
+              { icon: '🗑️', label: 'Dar de baja', action: 'alumnos:delete', id: a.id, tone: 'danger' },
+            ],
+          });
+        },
+        {
+          icon: '🎓', title: 'Sin alumnos',
+          text: 'Crea primero las clases y después matricula a los alumnos.',
+          action: { label: 'Matricular alumno', action: 'alumnos:new' },
+        }
+      )}`;
+  }
+
+  /** Años cumplidos a día de hoy. */
+  function edad(iso) {
+    const nacimiento = new Date(iso);
+    if (Number.isNaN(nacimiento.getTime())) return '—';
+    const hoy = new Date();
+    let años = hoy.getFullYear() - nacimiento.getFullYear();
+    const mes = hoy.getMonth() - nacimiento.getMonth();
+    if (mes < 0 || (mes === 0 && hoy.getDate() < nacimiento.getDate())) años -= 1;
+    return años;
+  }
+
+  /* --------------------------------------------------------- ASISTENCIA -- */
+
+  /**
+   * Pasar lista. Se guarda un registro por alumno y día, así que volver a
+   * pulsar corrige en lugar de duplicar: es lo que pasa de verdad cuando un
+   * alumno llega tarde después de que le hayan puesto falta.
+   */
+  function renderAsistencia() {
+    const clase = claseActiva();
+    const fecha = ui.listaFecha;
+
+    if (!clase) {
+      return `
+        ${pageHeader({ title: 'Asistencia', subtitle: 'Pasar lista día a día' })}
+        ${emptyState({
+          icon: '🏫', title: 'Todavía no hay clases',
+          text: 'Crea una clase y matricula alumnos para poder pasar lista.',
+          action: { label: 'Nueva clase', action: 'clases:new' },
+        })}`;
+    }
+
+    const alumnos = bucket()
+      .alumnos.filter((a) => a.claseId === clase.id && a.estado !== 'baja')
+      .sort((a, b) => a.nombre.localeCompare(b.nombre));
+
+    const delDia = bucket().asistencias.filter((x) => x.fecha === fecha);
+    const estadoDe = (alumnoId) => delDia.find((x) => x.alumnoId === alumnoId)?.estado || null;
+    const cuenta = (estado) => alumnos.filter((a) => estadoDe(a.id) === estado).length;
+    const sinPasar = alumnos.filter((a) => !estadoDe(a.id)).length;
+
+    return `
+      ${pageHeader({
+        title: 'Asistencia',
+        subtitle: `${clase.nombre} · ${formatDate(fecha, { weekday: 'long', day: 'numeric', month: 'long' })}`,
+        actions: [{ label: 'Todos presentes', action: 'asistencia:todos', icon: '✓' }],
+      })}
+      ${claseChips()}
+      <label class="field field--half" style="margin-bottom:16px">
+        <span class="field__label">Día</span>
+        <input type="date" class="field__control" value="${esc(fecha)}" data-input="asistencia:fecha" max="${esc(S.today())}">
+      </label>
+      ${statGrid([
+        { icon: '✓', label: 'Presentes', value: String(cuenta('presente') + cuenta('retraso')), tone: 'ok' },
+        { icon: '✕', label: 'Faltas', value: String(cuenta('falta')), tone: cuenta('falta') ? 'danger' : undefined },
+        { icon: '📄', label: 'Justificadas', value: String(cuenta('justificada')) },
+        { icon: '⏳', label: 'Sin pasar', value: String(sinPasar), tone: sinPasar ? 'warn' : 'ok' },
+      ])}
+      ${
+        alumnos.length
+          ? `<div class="roll">${alumnos
+              .map((a) => {
+                const estado = estadoDe(a.id);
+                return `
+                <article class="roll__row">
+                  <div class="roll__who">
+                    <span class="roll__name">${esc(a.nombre)}</span>
+                    ${a.notasMedicas ? `<span class="roll__warn" title="${esc(a.notasMedicas)}">⚕️ ${esc(a.notasMedicas)}</span>` : ''}
+                  </div>
+                  <div class="roll__marks">
+                    ${Object.entries(ESTADOS_LISTA)
+                      .map(
+                        ([clave, meta]) => `
+                      <button class="mark mark--${esc(meta.tone)} ${estado === clave ? 'is-on' : ''}"
+                              data-action="asistencia:mark" data-id="${esc(a.id)}" data-estado="${esc(clave)}"
+                              aria-pressed="${estado === clave}" title="${esc(meta.label)}">
+                        <span aria-hidden="true">${meta.icon}</span>
+                        <span class="mark__label">${esc(meta.label)}</span>
+                      </button>`
+                      )
+                      .join('')}
+                  </div>
+                </article>`;
+              })
+              .join('')}</div>`
+          : emptyState({
+              icon: '🎓', title: `Nadie matriculado en ${clase.nombre}`,
+              text: 'Matricula alumnos en esta clase para poder pasar lista.',
+              action: { label: 'Matricular alumno', action: 'alumnos:new' },
+            })
+      }`;
+  }
+
+  /* -------------------------------------------------------------- NOTAS -- */
+
+  function renderNotas() {
+    const clase = claseActiva();
+    const periodo = ui.periodo;
+
+    if (!clase) {
+      return `
+        ${pageHeader({ title: 'Notas', subtitle: 'Calificaciones por evaluación' })}
+        ${emptyState({
+          icon: '🏫', title: 'Todavía no hay clases',
+          text: 'Crea una clase con sus asignaturas para poder poner notas.',
+          action: { label: 'Nueva clase', action: 'clases:new' },
+        })}`;
+    }
+
+    const asignaturas = clase.asignaturas || [];
+    const alumnos = bucket()
+      .alumnos.filter((a) => a.claseId === clase.id && a.estado !== 'baja')
+      .sort((a, b) => a.nombre.localeCompare(b.nombre));
+    const notas = bucket().calificaciones.filter((n) => n.claseId === clase.id && n.periodo === periodo);
+    const notaDe = (alumnoId, asignatura) =>
+      notas.find((n) => n.alumnoId === alumnoId && n.asignatura === asignatura)?.valor;
+
+    const puestas = notas.length;
+    const total = alumnos.length * asignaturas.length;
+    const media = puestas
+      ? (notas.reduce((s, n) => s + Number(n.valor || 0), 0) / puestas).toFixed(1)
+      : '—';
+
+    return `
+      ${pageHeader({
+        title: 'Notas',
+        subtitle: `${clase.nombre} · ${asignaturas.length} asignaturas`,
+        actions: [
+          { label: 'Boletines', action: 'notas:boletin', icon: '🖨️' },
+          { label: 'Editar asignaturas', action: 'clases:edit', icon: '✏️' },
+        ],
+      })}
+      ${claseChips()}
+      ${filterBar('periodo', [
+        { value: '1', label: '1.ª evaluación' },
+        { value: '2', label: '2.ª evaluación' },
+        { value: '3', label: '3.ª evaluación' },
+      ], periodo)}
+      ${statGrid([
+        { icon: '📊', label: 'Nota media', value: String(media), tone: media !== '—' && Number(media) >= 5 ? 'ok' : media === '—' ? undefined : 'warn' },
+        { icon: '✍️', label: 'Notas puestas', value: `${puestas}/${total}` },
+        { icon: '🎓', label: 'Alumnos', value: String(alumnos.length) },
+        { icon: '📉', label: 'Suspensos', value: String(notas.filter((n) => Number(n.valor) < 5).length), tone: notas.some((n) => Number(n.valor) < 5) ? 'warn' : 'ok' },
+      ])}
+      ${
+        alumnos.length && asignaturas.length
+          ? `<div class="table-wrap">
+              <table class="grades">
+                <thead>
+                  <tr>
+                    <th scope="col">Alumno</th>
+                    ${asignaturas.map((m) => `<th scope="col">${esc(m)}</th>`).join('')}
+                    <th scope="col">Media</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${alumnos
+                    .map((a) => {
+                      const suyas = asignaturas.map((m) => notaDe(a.id, m)).filter((v) => v !== undefined);
+                      const suMedia = suyas.length ? (suyas.reduce((s, v) => s + Number(v), 0) / suyas.length).toFixed(1) : '—';
+                      return `
+                      <tr>
+                        <th scope="row">${esc(a.nombre)}</th>
+                        ${asignaturas
+                          .map((m) => {
+                            const valor = notaDe(a.id, m);
+                            const suspenso = valor !== undefined && Number(valor) < 5;
+                            return `<td>
+                              <button class="grade ${valor === undefined ? 'grade--empty' : suspenso ? 'grade--bad' : 'grade--good'}"
+                                      data-action="notas:set" data-id="${esc(a.id)}" data-asignatura="${esc(m)}"
+                                      aria-label="Nota de ${esc(a.nombre)} en ${esc(m)}">${valor === undefined ? '–' : esc(String(valor))}</button>
+                            </td>`;
+                          })
+                          .join('')}
+                        <td><strong class="num">${esc(suMedia)}</strong></td>
+                      </tr>`;
+                    })
+                    .join('')}
+                </tbody>
+              </table>
+            </div>`
+          : emptyState({
+              icon: '📊',
+              title: asignaturas.length ? `Nadie matriculado en ${clase.nombre}` : 'Esta clase no tiene asignaturas',
+              text: asignaturas.length
+                ? 'Matricula alumnos en esta clase para poder calificarlos.'
+                : 'Añade las asignaturas de la clase para poder poner notas.',
+              action: asignaturas.length
+                ? { label: 'Matricular alumno', action: 'alumnos:new' }
+                : { label: 'Editar asignaturas', action: 'clases:edit' },
+            })
+      }`;
+  }
+
+  /* ------------------------------------------------------------ RECIBOS -- */
+
+  /**
+   * Cuotas del colegio. Se emiten por mes y por alumno a partir de la cuota
+   * de su ficha, así que dar de alta a un alumno a mitad de curso no obliga a
+   * tocar nada más.
+   */
+  function renderRecibos() {
+    const mes = ui.recibosMes;
+    const filtro = ui.filters.recibos;
+    const delMes = bucket().recibos.filter((r) => r.mes === mes);
+
+    const recibos = (filtro === 'todos' ? delMes : delMes.filter((r) => r.estado !== 'cobrado'))
+      .slice()
+      .sort((a, b) => alumnoName(a.alumnoId).localeCompare(alumnoName(b.alumnoId)));
+
+    const cobrado = delMes.filter((r) => r.estado === 'cobrado');
+    const pendiente = delMes.filter((r) => r.estado !== 'cobrado');
+    const suma = (lista) => lista.reduce((s, r) => s + Number(r.importe || 0), 0);
+    const matriculados = bucket().alumnos.filter((a) => a.estado !== 'baja').length;
+
+    const nombreMes = (() => {
+      const [anio, m] = mes.split('-');
+      return new Date(Number(anio), Number(m) - 1, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+    })();
+
+    return `
+      ${pageHeader({
+        title: 'Recibos',
+        subtitle: S.capitalize(nombreMes),
+        actions: [{ label: 'Emitir los del mes', action: 'recibos:emitir', icon: '＋' }],
+      })}
+      <label class="field field--half" style="margin-bottom:16px">
+        <span class="field__label">Mes</span>
+        <input type="month" class="field__control" value="${esc(mes)}" data-input="recibos:mes">
+      </label>
+      ${statGrid([
+        { icon: '💶', label: 'Cobrado', value: money(suma(cobrado)), sub: `${cobrado.length} recibos`, tone: 'ok' },
+        { icon: '⏰', label: 'Pendiente', value: money(suma(pendiente)), sub: `${pendiente.length} familias`, tone: pendiente.length ? 'warn' : undefined },
+        { icon: '🎓', label: 'Matriculados', value: String(matriculados) },
+        { icon: '🧮', label: 'Emitidos', value: `${delMes.length}/${matriculados}` },
+      ])}
+      ${filterBar('recibos', [
+        { value: 'pendientes', label: 'Pendientes' },
+        { value: 'todos', label: 'Todos' },
+      ], filtro)}
+      ${listOf(
+        recibos,
+        (r) => {
+          const alumno = bucket().alumnos.find((a) => a.id === r.alumnoId);
+          return listRow({
+            title: alumnoName(r.alumnoId),
+            sub: `${claseName(alumno?.claseId)}${alumno?.tutor ? ` · ${alumno.tutor}` : ''}${alumno?.tutorTelefono ? ` · ${alumno.tutorTelefono}` : ''}`,
+            meta: r.estado === 'cobrado'
+              ? `Cobrado el ${formatDate(r.cobradoEl)}${r.metodo ? ` · ${S.capitalize(r.metodo)}` : ''}`
+              : 'Sin cobrar',
+            trailing: `<strong class="row__amount">${esc(money(r.importe))}</strong>`,
+            badge: r.estado === 'cobrado'
+              ? '<span class="badge badge--ok">Cobrado</span>'
+              : '<span class="badge badge--warn">Pendiente</span>',
+            actions: [
+              r.estado !== 'cobrado' && { icon: '💶', label: 'Marcar cobrado', action: 'recibos:cobrar', id: r.id, tone: 'ok' },
+              { icon: '🗑️', label: 'Eliminar', action: 'recibos:delete', id: r.id, tone: 'danger' },
+            ],
+          });
+        },
+        {
+          icon: '🧮',
+          title: filtro === 'pendientes' ? 'Nada pendiente este mes' : 'Sin recibos este mes',
+          text: 'Al emitir los del mes se crea un recibo por alumno con la cuota de su ficha.',
+          action: { label: 'Emitir los del mes', action: 'recibos:emitir' },
+        }
+      )}`;
+  }
+
   /* --- Panel Synkra ------------------------------------------------------- */
 
   function renderNegocios() {
@@ -2662,9 +3071,13 @@ const Views = (() => {
     cocinaTv:    { label: 'Modo pantalla', icon: '📺', roles: ['admin', 'empleado'], module: 'kitchen', render: renderCocinaPantalla },
     delivery:    { label: 'Delivery', icon: '🚴', roles: ['admin', 'empleado'], module: 'delivery', render: renderDelivery },
     servicios:   { label: 'Servicios', icon: '💇', roles: ['admin'], module: 'appointments', render: renderServicios },
-    clientes:    { label: 'Clientes', icon: '⭐', roles: ['admin', 'empleado'], module: 'loyalty', render: renderClientes },
+    clientes:    { get label() { return personaLabel(true); }, icon: '⭐', roles: ['admin', 'empleado'], module: 'loyalty', render: renderClientes },
     vehiculos:   { label: 'Vehículos', icon: '🚗', roles: ['admin', 'empleado'], module: 'vehicles', render: renderVehiculos },
     ordenes:     { label: 'Órdenes', icon: '🧾', roles: ['admin', 'empleado'], module: 'workorders', render: renderOrdenes },
+    alumnos:     { label: 'Alumnos', icon: '🎓', roles: ['admin', 'empleado'], module: 'students', render: renderAlumnos },
+    asistencia:  { label: 'Asistencia', icon: '📋', roles: ['admin', 'empleado'], module: 'attendance', render: renderAsistencia },
+    notas:       { label: 'Notas', icon: '📊', roles: ['admin', 'empleado'], module: 'grades', render: renderNotas },
+    recibos:     { label: 'Recibos', icon: '🧮', roles: ['admin'], module: 'tuition', render: renderRecibos },
     equipo:      { label: 'Equipo', icon: '👥', roles: ['admin'], module: 'employees', render: renderEquipo },
     turnos:      { label: 'Turnos', icon: '🗓️', roles: ['admin'], module: 'shifts', render: renderTurnos },
     ausencias:   { label: 'Ausencias', icon: '🏖️', roles: ['admin'], module: 'employees', render: renderAusencias },
@@ -2702,12 +3115,14 @@ const Views = (() => {
    */
   const MENU_ORDER = {
     admin: [
-      'inicio', 'agenda', 'vehiculos', 'ordenes', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario',
+      'inicio', 'agenda', 'alumnos', 'asistencia', 'notas', 'recibos',
+      'vehiculos', 'ordenes', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario',
       'clientes', 'servicios', 'equipo', 'turnos', 'tareas', 'ausencias', 'nominasAdmin',
       'bandeja', 'contratos', 'soporte', 'ajustes',
     ],
     empleado: [
-      'espacio', 'fichaje', 'agenda', 'vehiculos', 'ordenes', 'pos', 'cocina', 'mesas', 'delivery', 'inventario',
+      'espacio', 'fichaje', 'agenda', 'asistencia', 'alumnos', 'notas',
+      'vehiculos', 'ordenes', 'pos', 'cocina', 'mesas', 'delivery', 'inventario',
       'clientes', 'tareas', 'vacaciones', 'nominas', 'documentos', 'mensajes', 'ajustes',
     ],
     synkra: [
@@ -2731,6 +3146,7 @@ const Views = (() => {
     staffName, openFichaje, openDescanso, workedMinutesToday, agendaItems, isRestaurant,
     monthMinutes, monthExtraMinutes, EXTRA_RATE,
     vehiculoLabel, clienteName, daysUntil, ORDEN_FLOW,
+    alumnoName, claseName, claseActiva, isSchool, isClinic, personaLabel, edad,
     computeAlertas, businessName, LEAD_STAGES,
   };
 })();

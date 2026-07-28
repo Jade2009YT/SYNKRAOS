@@ -56,6 +56,8 @@ const Reports = (() => {
     .sig__box { flex: 1; }
     .sig__line { border-top: 1px solid #111; margin-top: 42px; padding-top: 5px; font-size: 9pt; }
     tr, .card { break-inside: avoid; }
+    .sheet { break-inside: avoid-page; }
+    .sheet + .sheet { margin-top: 34px; padding-top: 26px; border-top: 2px dashed #bbb; }
 
     /* --- Documentos comerciales --- */
     .lead { font-size: 11pt; line-height: 1.6; margin-bottom: 6px; }
@@ -747,5 +749,86 @@ const Reports = (() => {
     });
   }
 
-  return { daily, monthly, invoice, planSheet, proposal, contract, open };
+
+  /* ---------------------------------------------------------- BOLETINES -- */
+
+  /**
+   * Boletines de notas de una clase, uno por hoja.
+   *
+   * Se imprimen todos de una vez porque es como se reparten de verdad: el
+   * tutor los saca en un taco al final de la evaluación, no de uno en uno.
+   */
+  function boletines(clase, periodo) {
+    const bucket = Store.bucket();
+    const asignaturas = clase.asignaturas || [];
+    const alumnos = bucket.alumnos
+      .filter((a) => a.claseId === clase.id && a.estado !== 'baja')
+      .sort((a, b) => a.nombre.localeCompare(b.nombre));
+
+    if (!alumnos.length) {
+      S.toast('No hay alumnos matriculados en esta clase.', 'warning');
+      return null;
+    }
+
+    const notaDe = (alumnoId, asignatura) =>
+      bucket.calificaciones.find(
+        (n) => n.alumnoId === alumnoId && n.asignatura === asignatura && n.periodo === periodo
+      );
+
+    const hojas = alumnos
+      .map((alumno, indice) => {
+        const suyas = asignaturas.map((m) => notaDe(alumno.id, m));
+        const puestas = suyas.filter(Boolean);
+        const media = puestas.length
+          ? (puestas.reduce((s, n) => s + Number(n.valor || 0), 0) / puestas.length).toFixed(1)
+          : '—';
+
+        const asistencia = bucket.asistencias.filter((x) => x.alumnoId === alumno.id);
+        const cuenta = (estado) => asistencia.filter((x) => x.estado === estado).length;
+
+        return `
+        <section class="sheet"${indice ? ' style="break-before:page"' : ''}>
+          <h2>Boletín de notas · ${esc(periodo)}.ª evaluación</h2>
+          <table>
+            <tbody>
+              <tr><td><strong>Alumno</strong></td><td>${esc(alumno.nombre)}</td></tr>
+              <tr><td><strong>Clase</strong></td><td>${esc(clase.nombre)}${clase.curso ? ` · ${esc(clase.curso)}` : ''}</td></tr>
+              <tr><td><strong>Familia</strong></td><td>${esc(alumno.tutor || '—')}</td></tr>
+            </tbody>
+          </table>
+
+          <h2>Calificaciones</h2>
+          ${table(
+            ['Asignatura', { label: 'Nota', num: true }, 'Observaciones'],
+            asignaturas.map((m) => {
+              const nota = notaDe(alumno.id, m);
+              return [
+                esc(m),
+                nota ? esc(String(nota.valor)) : '—',
+                esc(nota?.observaciones || ''),
+              ];
+            }),
+            ['MEDIA', esc(media), '']
+          )}
+
+          <h2>Asistencia del curso</h2>
+          ${cards([
+            { label: 'Faltas', value: String(cuenta('falta')) },
+            { label: 'Justificadas', value: String(cuenta('justificada')) },
+            { label: 'Retrasos', value: String(cuenta('retraso')) },
+            { label: 'Días registrados', value: String(asistencia.length) },
+          ])}
+
+          <div class="sig">
+            <div class="sig__box"><div class="sig__line">El tutor o la tutora</div></div>
+            <div class="sig__box"><div class="sig__line">La familia (enterada)</div></div>
+          </div>
+        </section>`;
+      })
+      .join('');
+
+    return open(`Boletines · ${clase.nombre}`, hojas);
+  }
+
+  return { daily, monthly, invoice, planSheet, proposal, contract, boletines, open };
 })();

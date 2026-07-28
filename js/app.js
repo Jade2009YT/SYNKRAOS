@@ -406,6 +406,7 @@
     registerHrActions();
     registerLoyaltyActions();
     registerWorkshopActions();
+    registerSchoolActions();
     registerLicenseActions();
     registerSynkraInternalActions();
     registerReportActions();
@@ -2220,6 +2221,442 @@
         field.focus();
         field.setSelectionRange(field.value.length, field.value.length);
       }
+    });
+  }
+
+
+  /* --- Colegio -------------------------------------------------------------- */
+
+  function registerSchoolActions() {
+    const clases = () => Store.bucket().clases;
+    const alumnos = () => Store.bucket().alumnos;
+
+    /** Clase sobre la que se está trabajando; la primera si no hay elegida. */
+    const claseActual = () => clases().find((c) => c.id === Views.ui.claseId) || clases()[0] || null;
+
+    /* — Clases — */
+
+    const claseFields = [
+      { name: 'nombre', label: 'Nombre de la clase', required: true, placeholder: '3.º A', width: 'half' },
+      { name: 'curso', label: 'Curso', placeholder: 'Primaria', width: 'half' },
+      {
+        name: 'tutorId', label: 'Profesor tutor', type: 'select',
+        options: [{ value: '', label: 'Sin asignar' }, ...Store.staff().map((u) => ({ value: u.id, label: u.name }))],
+      },
+      {
+        name: 'asignaturas', label: 'Asignaturas', type: 'textarea', rows: 3,
+        placeholder: 'Lengua, Matemáticas, Ciencias, Inglés',
+        hint: 'Separadas por comas. Son las columnas de la hoja de notas.',
+      },
+    ];
+
+    /** El texto libre de asignaturas se guarda como lista, sin huecos ni repetidas. */
+    const parseAsignaturas = (texto) => [
+      ...new Set(
+        String(texto || '')
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean)
+      ),
+    ];
+
+    S.action('clases:pick', ({ id }) => {
+      Views.ui.claseId = id;
+      refresh();
+    });
+
+    S.action('clases:new', async () => {
+      const values = await S.formModal({
+        title: 'Nueva clase',
+        subtitle: 'Las asignaturas se pueden cambiar después',
+        fields: claseFields,
+        values: { asignaturas: 'Lengua, Matemáticas, Ciencias, Inglés' },
+        submitLabel: 'Crear clase',
+        onValidate: (data) =>
+          clases().some((c) => S.normalize(c.nombre) === S.normalize(data.nombre))
+            ? { nombre: 'Ya existe una clase con ese nombre' }
+            : null,
+      });
+      if (!values) return;
+
+      const clase = addTo('clases', {
+        id: S.uid('cla'),
+        nombre: values.nombre,
+        curso: values.curso,
+        tutorId: values.tutorId || null,
+        asignaturas: parseAsignaturas(values.asignaturas),
+        createdAt: new Date().toISOString(),
+      });
+      Views.ui.claseId = clase.id;
+      commit(`Clase ${clase.nombre} creada`);
+    });
+
+    S.action('clases:edit', async () => {
+      const clase = claseActual();
+      if (!clase) return S.toast('Crea antes una clase.', 'warning');
+
+      const values = await S.formModal({
+        title: `Editar ${clase.nombre}`,
+        fields: claseFields,
+        values: { ...clase, asignaturas: (clase.asignaturas || []).join(', ') },
+        submitLabel: 'Guardar cambios',
+      });
+      if (!values) return;
+
+      editIn('clases', clase, {
+        nombre: values.nombre,
+        curso: values.curso,
+        tutorId: values.tutorId || null,
+        asignaturas: parseAsignaturas(values.asignaturas),
+      });
+      commit('Clase actualizada');
+    });
+
+    /* — Alumnos — */
+
+    const alumnoFields = () => [
+      { name: 'nombre', label: 'Nombre y apellidos', required: true },
+      {
+        name: 'claseId', label: 'Clase', type: 'select', required: true, width: 'half',
+        options: clases().map((c) => ({ value: c.id, label: c.nombre })),
+      },
+      { name: 'fechaNacimiento', label: 'Fecha de nacimiento', type: 'date', width: 'half' },
+      { name: 'tutor', label: 'Padre, madre o tutor', width: 'half' },
+      { name: 'tutorTelefono', label: 'Teléfono de contacto', type: 'tel', width: 'half' },
+      { name: 'tutorEmail', label: 'Correo de la familia', type: 'email' },
+      {
+        name: 'cuota', label: 'Cuota mensual (€)', type: 'number', min: 0, step: '0.01', width: 'half',
+        hint: 'Se usa al emitir los recibos del mes',
+      },
+      {
+        name: 'notasMedicas', label: 'Alergias o medicación', width: 'half',
+        placeholder: 'Alergia a los frutos secos',
+        hint: 'Sale marcado al pasar lista',
+      },
+    ];
+
+    S.action('alumnos:new', async () => {
+      if (!clases().length) return S.toast('Crea antes una clase.', 'warning');
+
+      const values = await S.formModal({
+        title: 'Matricular alumno',
+        fields: alumnoFields(),
+        values: { claseId: claseActual()?.id },
+        submitLabel: 'Matricular',
+        size: 'lg',
+      });
+      if (!values) return;
+
+      addTo('alumnos', {
+        id: S.uid('alu'),
+        ...values,
+        cuota: Number(values.cuota) || 0,
+        estado: 'activo',
+        createdAt: new Date().toISOString(),
+      });
+      commit(`${values.nombre} matriculado`);
+    });
+
+    S.action('alumnos:edit', async ({ id }) => {
+      const alumno = alumnos().find((a) => a.id === id);
+      if (!alumno) return;
+
+      const values = await S.formModal({
+        title: `Editar ${alumno.nombre}`,
+        fields: [
+          ...alumnoFields(),
+          {
+            name: 'estado', label: 'Situación', type: 'select', width: 'half',
+            options: [
+              { value: 'activo', label: 'Matriculado' },
+              { value: 'baja', label: 'Dado de baja' },
+            ],
+          },
+        ],
+        values: alumno,
+        submitLabel: 'Guardar cambios',
+        size: 'lg',
+      });
+      if (!values) return;
+
+      editIn('alumnos', alumno, { ...values, cuota: Number(values.cuota) || 0 });
+      commit('Ficha actualizada');
+    });
+
+    /**
+     * Ficha del alumno: lo que se mira antes de llamar a una familia.
+     * Asistencia, notas y recibos en una sola pantalla.
+     */
+    S.action('alumnos:ficha', ({ id }) => {
+      const alumno = alumnos().find((a) => a.id === id);
+      if (!alumno) return;
+      const bucket = Store.bucket();
+
+      const faltas = bucket.asistencias.filter((x) => x.alumnoId === id);
+      const cuenta = (estado) => faltas.filter((x) => x.estado === estado).length;
+      const notas = bucket.calificaciones.filter((n) => n.alumnoId === id);
+      const recibos = bucket.recibos.filter((r) => r.alumnoId === id);
+      const debe = recibos.filter((r) => r.estado !== 'cobrado');
+
+      const linea = (etiqueta, valor) =>
+        `<div class="ficha__row"><dt>${esc(etiqueta)}</dt><dd>${valor}</dd></div>`;
+
+      S.Modal.open({
+        title: alumno.nombre,
+        subtitle: `${Store.bucket().clases.find((c) => c.id === alumno.claseId)?.nombre || 'Sin clase'}${alumno.estado === 'baja' ? ' · dado de baja' : ''}`,
+        size: 'lg',
+        build: (api) => {
+          const body = S.el('div', { class: 'modal__body' });
+          body.innerHTML = `
+            ${alumno.notasMedicas ? `<p class="note note--warn">⚕️ ${esc(alumno.notasMedicas)}</p>` : ''}
+            <dl class="ficha">
+              ${linea('Familia', esc(alumno.tutor || '—'))}
+              ${linea('Teléfono', alumno.tutorTelefono ? `<a href="tel:${esc(alumno.tutorTelefono)}">${esc(alumno.tutorTelefono)}</a>` : '—')}
+              ${linea('Correo', alumno.tutorEmail ? `<a href="mailto:${esc(alumno.tutorEmail)}">${esc(alumno.tutorEmail)}</a>` : '—')}
+              ${linea('Cuota', alumno.cuota ? esc(S.money(alumno.cuota)) : '—')}
+            </dl>
+
+            <h4 class="panel__title" style="margin-top:18px">Asistencia</h4>
+            <dl class="ficha">
+              ${linea('Días registrados', String(faltas.length))}
+              ${linea('Faltas sin justificar', `<strong>${cuenta('falta')}</strong>`)}
+              ${linea('Justificadas', String(cuenta('justificada')))}
+              ${linea('Retrasos', String(cuenta('retraso')))}
+            </dl>
+
+            <h4 class="panel__title" style="margin-top:18px">Notas</h4>
+            ${
+              notas.length
+                ? `<dl class="ficha">${notas
+                    .map((n) => linea(`${esc(n.asignatura)} · ${esc(n.periodo)}.ª eval.`, `<strong>${esc(String(n.valor))}</strong>`))
+                    .join('')}</dl>`
+                : '<p class="note">Todavía no tiene notas puestas.</p>'
+            }
+
+            <h4 class="panel__title" style="margin-top:18px">Recibos</h4>
+            <p class="note">${recibos.length} emitidos · ${debe.length ? `<strong>${debe.length} sin cobrar (${esc(S.money(debe.reduce((s, r) => s + Number(r.importe || 0), 0)))})</strong>` : 'todo al día'}</p>`;
+
+          body.append(
+            S.el('div', { class: 'modal__actions' }, [
+              S.el('button', { class: 'btn btn--ghost', type: 'button', text: 'Cerrar', on: { click: () => api.close(null) } }),
+            ])
+          );
+          return body;
+        },
+      });
+    });
+
+    S.action('alumnos:delete', async ({ id }) => {
+      const alumno = alumnos().find((a) => a.id === id);
+      if (!alumno) return;
+
+      // Baja, no borrado: el histórico de asistencia y notas de un alumno que
+      // se va del colegio sigue haciendo falta.
+      const confirmed = await S.confirm({
+        title: `Dar de baja a ${alumno.nombre}`,
+        message: 'Deja de aparecer en las listas y en los recibos, pero se conserva su historial de asistencia y notas.',
+        confirmLabel: 'Dar de baja',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+
+      editIn('alumnos', alumno, { estado: 'baja' });
+      commit(`${alumno.nombre} dado de baja`);
+    });
+
+    S.action('alumnos:search', (_, input) => {
+      Views.ui.search.alumnos = input.value;
+      refresh();
+      const field = $('[data-input="alumnos:search"]');
+      if (field) {
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);
+      }
+    });
+
+    /* — Asistencia — */
+
+    /** Anota o corrige el estado de un alumno en un día. Nunca duplica. */
+    function marcar(alumnoId, estado, fecha = Views.ui.listaFecha) {
+      const existente = Store.bucket().asistencias.find((x) => x.alumnoId === alumnoId && x.fecha === fecha);
+      if (existente) {
+        editIn('asistencias', existente, { estado, at: new Date().toISOString(), by: Store.user.id });
+        return existente;
+      }
+      return addTo('asistencias', {
+        id: S.uid('asi'),
+        alumnoId,
+        fecha,
+        estado,
+        at: new Date().toISOString(),
+        by: Store.user.id,
+      });
+    }
+
+    S.action('asistencia:mark', ({ id, estado }) => {
+      marcar(id, estado);
+      Store.save();
+      refresh();
+    });
+
+    S.action('asistencia:fecha', (_, input) => {
+      Views.ui.listaFecha = input.value || S.today();
+      refresh();
+    });
+
+    S.action('asistencia:todos', async () => {
+      const clase = claseActual();
+      if (!clase) return;
+      const dela = alumnos().filter((a) => a.claseId === clase.id && a.estado !== 'baja');
+      if (!dela.length) return S.toast('No hay alumnos en esta clase.', 'warning');
+
+      const confirmed = await S.confirm({
+        title: 'Marcar a todos como presentes',
+        message: `Se pondrá "presente" a los ${dela.length} alumnos de ${clase.nombre}. Después puedes corregir los que falten.`,
+        confirmLabel: 'Marcar',
+      });
+      if (!confirmed) return;
+
+      for (const alumno of dela) marcar(alumno.id, 'presente');
+      commit(`Lista pasada: ${dela.length} presentes`);
+    });
+
+    /* — Notas — */
+
+    S.action('notas:set', async ({ id, asignatura }) => {
+      const clase = claseActual();
+      if (!clase) return;
+      const alumno = alumnos().find((a) => a.id === id);
+      if (!alumno) return;
+
+      const existente = Store.bucket().calificaciones.find(
+        (n) => n.alumnoId === id && n.asignatura === asignatura && n.periodo === Views.ui.periodo
+      );
+
+      const values = await S.formModal({
+        title: alumno.nombre,
+        subtitle: `${asignatura} · ${Views.ui.periodo}.ª evaluación`,
+        size: 'sm',
+        fields: [
+          {
+            name: 'valor', label: 'Nota (0 a 10)', type: 'number', required: true,
+            min: 0, max: 10, step: '0.1',
+          },
+          { name: 'observaciones', label: 'Observaciones', type: 'textarea', rows: 2, placeholder: 'Sale en el boletín' },
+        ],
+        values: existente || {},
+        submitLabel: 'Guardar nota',
+      });
+      if (!values) return;
+
+      if (existente) {
+        editIn('calificaciones', existente, values);
+      } else {
+        addTo('calificaciones', {
+          id: S.uid('cal'),
+          alumnoId: id,
+          claseId: clase.id,
+          asignatura,
+          periodo: Views.ui.periodo,
+          ...values,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      commit('Nota guardada');
+    });
+
+    S.action('filter:periodo', ({ value }) => {
+      Views.ui.periodo = value;
+      refresh();
+    });
+
+    S.action('notas:boletin', () => {
+      const clase = claseActual();
+      if (!clase) return S.toast('Crea antes una clase.', 'warning');
+      Reports.boletines(clase, Views.ui.periodo);
+    });
+
+    /* — Recibos — */
+
+    S.action('recibos:mes', (_, input) => {
+      Views.ui.recibosMes = input.value || new Date().toISOString().slice(0, 7);
+      refresh();
+    });
+
+    S.action('recibos:emitir', async () => {
+      const mes = Views.ui.recibosMes;
+      const matriculados = alumnos().filter((a) => a.estado !== 'baja' && Number(a.cuota) > 0);
+      if (!matriculados.length) {
+        return S.toast('Ningún alumno tiene cuota puesta en su ficha.', 'warning', 6000);
+      }
+
+      // Solo los que faltan: volver a pulsar no cobra dos veces a nadie.
+      const yaEmitidos = new Set(
+        Store.bucket().recibos.filter((r) => r.mes === mes).map((r) => r.alumnoId)
+      );
+      const pendientes = matriculados.filter((a) => !yaEmitidos.has(a.id));
+
+      if (!pendientes.length) {
+        return S.toast('Ya están emitidos todos los recibos de este mes.', 'info', 5000);
+      }
+
+      const total = pendientes.reduce((s, a) => s + Number(a.cuota), 0);
+      const confirmed = await S.confirm({
+        title: 'Emitir recibos del mes',
+        message: `Se ${pendientes.length === 1 ? 'creará 1 recibo' : `crearán ${pendientes.length} recibos`} por un total de ${S.money(total)}. Los que ya estaban emitidos no se tocan.`,
+        confirmLabel: 'Emitir',
+      });
+      if (!confirmed) return;
+
+      for (const alumno of pendientes) {
+        addTo('recibos', {
+          id: S.uid('rec'),
+          alumnoId: alumno.id,
+          mes,
+          importe: Number(alumno.cuota),
+          estado: 'pendiente',
+          createdAt: new Date().toISOString(),
+        });
+      }
+      commit(`${pendientes.length === 1 ? '1 recibo emitido' : `${pendientes.length} recibos emitidos`} · ${S.money(total)}`);
+    });
+
+    S.action('recibos:cobrar', async ({ id }) => {
+      const recibo = Store.bucket().recibos.find((r) => r.id === id);
+      if (!recibo) return;
+
+      const values = await S.formModal({
+        title: `Cobrar a ${Views.alumnoName(recibo.alumnoId)}`,
+        size: 'sm',
+        fields: [
+          { name: 'importe', label: 'Importe (€)', type: 'number', required: true, min: 0, step: '0.01' },
+          {
+            name: 'metodo', label: 'Forma de pago', type: 'select',
+            options: [
+              { value: 'efectivo', label: 'Efectivo' },
+              { value: 'transferencia', label: 'Transferencia' },
+              { value: 'tarjeta', label: 'Tarjeta' },
+            ],
+          },
+        ],
+        values: { importe: recibo.importe, metodo: 'efectivo' },
+        submitLabel: 'Marcar cobrado',
+      });
+      if (!values) return;
+
+      editIn('recibos', recibo, {
+        estado: 'cobrado',
+        importe: values.importe,
+        metodo: values.metodo,
+        cobradoEl: S.today(),
+      });
+      commit(`Cobrado ${S.money(values.importe)}`);
+    });
+
+    S.action('recibos:delete', async ({ id }) => {
+      if (!(await confirmDelete('este recibo'))) return;
+      removeFrom('recibos', id);
+      commit('Recibo eliminado');
     });
   }
 

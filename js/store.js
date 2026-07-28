@@ -27,6 +27,7 @@ const Store = (() => {
     'descansos', 'vacaciones', 'tareas', 'contratos', 'turnos', 'nominas',
     'mesas', 'pedidos', 'deliveryOrders', 'chatMessages', 'mensajes', 'clientes',
     'vehiculos', 'ordenes',
+    'alumnos', 'clases', 'asistencias', 'calificaciones', 'recibos',
   ];
 
   /**
@@ -49,6 +50,10 @@ const Store = (() => {
     loyalty: { name: 'Fidelización', icon: '⭐' },
     vehicles: { name: 'Vehículos', icon: '🚗' },
     workorders: { name: 'Presupuestos y órdenes', icon: '🧾' },
+    students: { name: 'Alumnos y familias', icon: '🎓' },
+    attendance: { name: 'Asistencia', icon: '📋' },
+    grades: { name: 'Notas y boletines', icon: '📊' },
+    tuition: { name: 'Recibos escolares', icon: '🧮' },
     chat: { name: 'Soporte Synkra', icon: '💬' },
   };
 
@@ -58,14 +63,16 @@ const Store = (() => {
     tienda: { label: 'Tienda', icon: '🛍️' },
     clinica: { label: 'Clínica', icon: '🩺' },
     taller: { label: 'Taller', icon: '🔧' },
+    colegio: { label: 'Colegio', icon: '🎓' },
   };
 
   const BUSINESS_PRESETS = {
     peluqueria: ['appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'documents', 'loyalty', 'chat'],
     restaurante: ['kitchen', 'appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'delivery', 'documents', 'chat'],
     tienda: ['sales', 'pos', 'inventory', 'employees', 'shifts', 'delivery', 'documents', 'loyalty', 'chat'],
-    clinica: ['appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'documents', 'chat'],
+    clinica: ['appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'documents', 'loyalty', 'chat'],
     taller: ['vehicles', 'workorders', 'appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'documents', 'loyalty', 'chat'],
+    colegio: ['students', 'attendance', 'grades', 'tuition', 'employees', 'shifts', 'documents', 'chat'],
   };
 
   /**
@@ -271,7 +278,7 @@ const Store = (() => {
     },
     {
       clave: 'legal',
-      titulo: 'Registro de jornada: lo que puedes y no puedes decir',
+      titulo: 'Registro de jornada en ESPAÑA: lo que puedes y no puedes decir',
       categoria: 'Legal',
       contenido: [
         'LO QUE ES CIERTO Y PUEDES DECIR',
@@ -296,6 +303,94 @@ const Store = (() => {
         '  Los datos del personal son datos personales. Vive todo en el dispositivo',
         '  del cliente, y él es el responsable del tratamiento. Que lo hable con su',
         '  gestoría igual que hace con las nóminas.',
+      ].join('\n'),
+    },
+    {
+      clave: 'guinea',
+      titulo: 'Guinea Ecuatorial: lo que cambia respecto a España',
+      categoria: 'Legal',
+      contenido: [
+        'LO PRIMERO: la chuleta del registro de jornada NO vale aquí.',
+        '  El RD-ley 8/2019 y el RGPD son normativa española y europea. En Guinea',
+        '  Ecuatorial rige su propia Ley General del Trabajo. NUNCA vendas el',
+        '  fichaje diciendo «es obligatorio por ley»: no sabes si lo es y te van a',
+        '  pillar. Véndelo por lo que hace: saber quién entra, a qué hora y cuánto',
+        '  trabaja cada mes para pagar bien las nóminas.',
+        '  Si el cliente pregunta por su obligación legal, que lo consulte con su',
+        '  asesor allí. Punto.',
+        '',
+        'LO QUE JUEGA A FAVOR',
+        '  El español es lengua oficial: la app ya está en su idioma, sin traducir.',
+        '  La conexión es peor y más cara que aquí, y hay cortes de luz. Que la app',
+        '  funcione sin internet deja de ser un extra y pasa a ser LA razón de',
+        '  compra. Empieza la demo por ahí.',
+        '',
+        'DINERO',
+        '  La moneda es el franco CFA de África Central (XAF), con cambio fijo:',
+        '  1 € = 655,957 XAF. No fluctúa, así que puedes dar precios en euros y',
+        '  convertir. Deja el importe en las dos monedas en el presupuesto.',
+        '  Cobrar por transferencia internacional es lento y con comisiones:',
+        '  acuerda el medio de pago ANTES de viajar, no cuando ya estás allí.',
+        '',
+        'DISPOSITIVOS',
+        '  Comprarlos allí sale caro y la variedad es escasa. Llevarlos desde',
+        '  España significa aduana: pregunta antes qué se paga y quién lo paga.',
+        '  Ponlo en el contrato o te lo comes tú.',
+        '  Añade SIEMPRE un SAI (batería) para el router y la tablet de mostrador.',
+        '  Las tablets y los móviles ya llevan batería, y eso aquí es una ventaja',
+        '  enorme: un corte de luz no para el negocio.',
+        '',
+        'SOPORTE A DISTANCIA',
+        '  No vas a poder pasarte por allí. Eso cambia la instalación:',
+        '  · Deja MÁS formación hecha y un manual impreso en el local.',
+        '  · Enseña la copia de seguridad a dos personas, no a una.',
+        '  · Nombra un responsable en el cliente que sea tu contacto único.',
+        '  · Emite la licencia con margen de sobra: quedarte sin licencia a 5.000 km',
+        '    y sin conexión es el peor escenario posible.',
+        '',
+        'LO QUE NO DEBES PROMETER',
+        '  Ni soporte presencial, ni tiempos de respuesta de un día, ni sustituir',
+        '  un aparato roto en 48 horas. No puedes cumplirlo y lo sabes.',
+      ].join('\n'),
+    },
+    {
+      clave: 'colegios',
+      titulo: 'Vender a un colegio: qué les duele de verdad',
+      categoria: 'Ventas',
+      contenido: [
+        'UN COLEGIO NO COMPRA UN «PROGRAMA DE GESTIÓN». Compra dejar de perder',
+        'tiempo en tres cosas concretas. Habla de esas tres.',
+        '',
+        '1 · PASAR LISTA Y QUE QUEDE REGISTRADO',
+        '  Hoy va en papel y se pierde. Con la app son dos toques por alumno y',
+        '  queda el histórico. Cuando una familia dice «mi hijo sí fue», hay dato.',
+        '  Enseña el aviso médico saltando al lado del nombre: eso lo venden solo.',
+        '',
+        '2 · LOS RECIBOS DE LAS FAMILIAS',
+        '  Es lo que más duele. Saber quién ha pagado y quién no, sin cuadernos.',
+        '  Se emiten todos los del mes de una vez y se ve la lista de morosos.',
+        '  Aquí está el dinero de la venta: un colegio de 200 alumnos que no sabe',
+        '  quién debe está perdiendo mucho más de 750 € al año.',
+        '',
+        '3 · LOS BOLETINES DE NOTAS',
+        '  Se rellenan a mano tres veces al año. Con la app se pone la nota en la',
+        '  cuadrícula y salen todos los boletines de la clase impresos de golpe.',
+        '  Haz esto en la demo, delante del director. Es el momento que cierra.',
+        '',
+        'CON QUIÉN HABLAR',
+        '  Con la dirección o la administración, NUNCA solo con un profesor.',
+        '  Quien firma es quien lleva las cuotas. Al profesorado enséñaselo después',
+        '  y con calma: si el claustro se pone en contra, la venta se cae.',
+        '',
+        'PLAN QUE LES ENCAJA',
+        '  Básico (500 €) lleva alumnos y asistencia: sirve a un colegio pequeño.',
+        '  Completo (750 €) añade notas y recibos, que es lo que de verdad quieren.',
+        '  Frase: «Con Básico dejas de pasar lista en papel. Con Completo dejas',
+        '   también de perseguir los recibos y de rellenar boletines a mano.»',
+        '',
+        'CUÁNDO LLAMAR',
+        '  Antes de que empiece el curso, no a mitad. En junio y en septiembre',
+        '  tienen la cabeza en organizarse; en febrero, en sobrevivir.',
       ].join('\n'),
     },
     {
@@ -993,7 +1088,28 @@ const Store = (() => {
       config: { hours: { ...DEFAULT_HOURS, sat: { open: '', close: '' } } },
     });
 
-    data.businesses = [peluqueria, restaurante, tienda, taller];
+    const colegio = normalizeBusiness({
+      id: 'COLE-001', code: 'COLE-001', name: 'Colegio Santa Isabel', type: 'colegio',
+      address: 'Malabo, Guinea Ecuatorial', phone: '+240 222 100 200', email: 'direccion@colegiosantaisabel.gq',
+      createdAt: new Date().toISOString(), modules: BUSINESS_PRESETS.colegio,
+      config: {
+        hours: {
+          ...DEFAULT_HOURS,
+          mon: { open: '07:30', close: '14:30' }, tue: { open: '07:30', close: '14:30' },
+          wed: { open: '07:30', close: '14:30' }, thu: { open: '07:30', close: '14:30' },
+          fri: { open: '07:30', close: '14:30' }, sat: { open: '', close: '' },
+        },
+      },
+    });
+
+    const clinica = normalizeBusiness({
+      id: 'CLIN-001', code: 'CLIN-001', name: 'Clínica Bata Salud', type: 'clinica',
+      address: 'Bata, Guinea Ecuatorial', phone: '+240 222 300 400', email: 'recepcion@batasalud.gq',
+      createdAt: new Date().toISOString(), modules: BUSINESS_PRESETS.clinica,
+      config: { hours: { ...DEFAULT_HOURS, sat: { open: '09:00', close: '13:00' } } },
+    });
+
+    data.businesses = [peluqueria, restaurante, tienda, taller, colegio, clinica];
 
     data.users = [
       await make('María García', 'maria@estilomadrid.com', 'maria123', 'admin',
@@ -1012,6 +1128,12 @@ const Store = (() => {
         { businessId: 'TALL-001', position: 'Jefe de taller', phone: '+34 600 777 888', salary: 2300, status: 'activo' }),
       await make('Iván Prieto', 'ivan@talleresnervion.com', 'ivan123', 'empleado',
         { businessId: 'TALL-001', position: 'Mecánico', phone: '+34 600 888 999', salary: 1700, status: 'activo' }),
+      await make('Esperanza Nsue', 'direccion@colegiosantaisabel.gq', 'esperanza123', 'admin',
+        { businessId: 'COLE-001', position: 'Directora', phone: '+240 222 100 200', salary: 900, status: 'activo' }),
+      await make('Tomás Obiang', 'tomas@colegiosantaisabel.gq', 'tomas123', 'empleado',
+        { businessId: 'COLE-001', position: 'Tutor de 3.º', phone: '+240 222 100 201', salary: 620, status: 'activo' }),
+      await make('Dra. Pilar Mba', 'recepcion@batasalud.gq', 'pilar123', 'admin',
+        { businessId: 'CLIN-001', position: 'Directora médica', phone: '+240 222 300 400', salary: 1400, status: 'activo' }),
     ];
 
     const hoy = S.today();
@@ -1190,6 +1312,66 @@ const Store = (() => {
       date.setDate(date.getDate() - dias);
       return date.toISOString();
     };
+
+
+    /* --- Colegio Santa Isabel (Malabo) --- */
+
+    const cole = ensureBusinessData('COLE-001');
+    const claseA = { id: S.uid('cla'), nombre: '3.º A', curso: 'Primaria', tutorId: userId('tomas@colegiosantaisabel.gq'), asignaturas: ['Lengua', 'Matemáticas', 'Ciencias', 'Inglés'], createdAt: iso(200) };
+    const claseB = { id: S.uid('cla'), nombre: '4.º A', curso: 'Primaria', tutorId: null, asignaturas: ['Lengua', 'Matemáticas', 'Ciencias', 'Inglés', 'Francés'], createdAt: iso(200) };
+    cole.clases = [claseA, claseB];
+
+    // Las cuotas van en francos CFA convertidos a euro al cambio fijo del BEAC
+    // (655,957 XAF = 1 €), que es como se factura de verdad en Guinea.
+    cole.alumnos = [
+      { id: S.uid('alu'), nombre: 'Lucía Nchama', claseId: claseA.id, fechaNacimiento: '2017-03-14', tutor: 'Rosa Nchama', tutorTelefono: '+240 555 100 111', tutorEmail: '', cuota: 38, notasMedicas: '', estado: 'activo', createdAt: iso(180) },
+      { id: S.uid('alu'), nombre: 'Daniel Ondo', claseId: claseA.id, fechaNacimiento: '2017-07-02', tutor: 'Marcos Ondo', tutorTelefono: '+240 555 100 222', tutorEmail: '', cuota: 38, notasMedicas: 'Asma · inhalador en secretaría', estado: 'activo', createdAt: iso(180) },
+      { id: S.uid('alu'), nombre: 'Sofía Abeso', claseId: claseA.id, fechaNacimiento: '2017-11-25', tutor: 'Ana Abeso', tutorTelefono: '+240 555 100 333', tutorEmail: '', cuota: 38, notasMedicas: '', estado: 'activo', createdAt: iso(180) },
+      { id: S.uid('alu'), nombre: 'Mateo Esono', claseId: claseB.id, fechaNacimiento: '2016-05-09', tutor: 'Julia Esono', tutorTelefono: '+240 555 100 444', tutorEmail: '', cuota: 42, notasMedicas: 'Alergia a los frutos secos', estado: 'activo', createdAt: iso(180) },
+      { id: S.uid('alu'), nombre: 'Carmen Mangue', claseId: claseB.id, fechaNacimiento: '2016-09-30', tutor: 'Pedro Mangue', tutorTelefono: '+240 555 100 555', tutorEmail: '', cuota: 42, notasMedicas: '', estado: 'activo', createdAt: iso(180) },
+    ];
+
+    const ayer = enDiasIso(-1);
+    cole.asistencias = [
+      { id: S.uid('asi'), alumnoId: cole.alumnos[0].id, fecha: ayer, estado: 'presente', at: iso(1), by: userId('tomas@colegiosantaisabel.gq') },
+      { id: S.uid('asi'), alumnoId: cole.alumnos[1].id, fecha: ayer, estado: 'falta', at: iso(1), by: userId('tomas@colegiosantaisabel.gq') },
+      { id: S.uid('asi'), alumnoId: cole.alumnos[2].id, fecha: ayer, estado: 'retraso', at: iso(1), by: userId('tomas@colegiosantaisabel.gq') },
+    ];
+
+    cole.calificaciones = [
+      { id: S.uid('cal'), alumnoId: cole.alumnos[0].id, claseId: claseA.id, asignatura: 'Lengua', periodo: '1', valor: 8, observaciones: 'Lee muy bien en voz alta.', createdAt: iso(30) },
+      { id: S.uid('cal'), alumnoId: cole.alumnos[0].id, claseId: claseA.id, asignatura: 'Matemáticas', periodo: '1', valor: 7, observaciones: '', createdAt: iso(30) },
+      { id: S.uid('cal'), alumnoId: cole.alumnos[1].id, claseId: claseA.id, asignatura: 'Lengua', periodo: '1', valor: 4, observaciones: 'Necesita repasar en casa.', createdAt: iso(30) },
+      { id: S.uid('cal'), alumnoId: cole.alumnos[2].id, claseId: claseA.id, asignatura: 'Lengua', periodo: '1', valor: 9, observaciones: '', createdAt: iso(30) },
+    ];
+
+    const mesActual = new Date().toISOString().slice(0, 7);
+    cole.recibos = cole.alumnos.map((alumno, i) => ({
+      id: S.uid('rec'),
+      alumnoId: alumno.id,
+      mes: mesActual,
+      importe: alumno.cuota,
+      estado: i < 3 ? 'cobrado' : 'pendiente',
+      metodo: i < 3 ? 'efectivo' : undefined,
+      cobradoEl: i < 3 ? hace(4) : undefined,
+      createdAt: iso(8),
+    }));
+
+    /* --- Clínica Bata Salud --- */
+
+    const clin = ensureBusinessData('CLIN-001');
+    clin.citas = [
+      { id: S.uid('cita'), cliente: 'Ana Nvé', fecha: hoy, hora: '09:00', servicio: 'Revisión general', estado: 'confirmada', createdAt: new Date().toISOString() },
+      { id: S.uid('cita'), cliente: 'José Nguema', fecha: hoy, hora: '11:30', servicio: 'Analítica', estado: 'pendiente', createdAt: new Date().toISOString() },
+    ];
+    clin.clientes = [
+      { id: S.uid('cli'), nombre: 'Ana Nvé', telefono: '+240 555 200 111', email: '', puntos: 0, notas: 'Hipertensión. Revisión cada 3 meses.', createdAt: iso(120) },
+      { id: S.uid('cli'), nombre: 'José Nguema', telefono: '+240 555 200 222', email: '', puntos: 0, notas: 'Alergia a la penicilina.', createdAt: iso(90) },
+    ];
+    clin.servicios = [
+      { id: S.uid('srv'), nombre: 'Revisión general', precio: 25, duracion: 30, createdAt: iso(120) },
+      { id: S.uid('srv'), nombre: 'Analítica', precio: 18, duracion: 15, createdAt: iso(120) },
+    ];
 
     data.synkra.leads = [
       {

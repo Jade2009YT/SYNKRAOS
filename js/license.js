@@ -57,7 +57,7 @@ const License = (() => {
     {
       id: 'prueba', label: 'Prueba', icon: '⏳', tone: 'warn',
       modalidad: 'compra', days: 15, devices: 1, precio: 0, soporte: 0, orden: 1,
-      modules: ['appointments', 'sales', 'employees', 'chat'],
+      modules: ['appointments', 'sales', 'employees', 'chat', 'students', 'attendance'],
       description: 'Quince días en un solo dispositivo para que lo toquen ellos.',
       pitch: 'Para el que dice «déjame verlo con calma antes de decidir».',
     },
@@ -70,7 +70,7 @@ const License = (() => {
     {
       id: 'basico', label: 'Básico', icon: '▫️', tone: 'info',
       modalidad: 'compra', days: 0, devices: 3, precio: 500, soporte: 120, orden: 3,
-      modules: ['appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'chat'],
+      modules: ['appointments', 'sales', 'pos', 'inventory', 'employees', 'shifts', 'chat', 'students', 'attendance'],
       description: 'Agenda, caja, inventario y control horario. El día a día.',
       pitch: 'Negocio pequeño, de una o dos personas, con mostrador y poco más.',
     },

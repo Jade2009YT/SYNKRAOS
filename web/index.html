@@ -859,6 +859,7 @@ a { color: inherit; }
         <button class="sector" type="button" data-sector="taller" aria-pressed="false">Taller</button>
         <button class="sector" type="button" data-sector="tienda" aria-pressed="false">Tienda</button>
         <button class="sector" type="button" data-sector="clinica" aria-pressed="false">Clínica</button>
+        <button class="sector" type="button" data-sector="colegio" aria-pressed="false">Colegio</button>
       </div>
 
       <div class="feats rise" id="feats" aria-live="polite"></div>
@@ -1107,6 +1108,9 @@ a { color: inherit; }
     estrella: '<path d="M10 3l2.2 4.5 5 .7-3.6 3.5.9 4.9L10 14.3 5.5 16.6l.9-4.9L2.8 8.2l5-.7z"/>',
     ficha: '<path d="M4 3h12v14H4z"/><path d="M7 7h6M7 10h6M7 13h3"/>',
     reloj: '<circle cx="10" cy="10" r="7"/><path d="M10 6v4.3l2.8 1.7"/>',
+    birrete: '<path d="M2 7l8-3 8 3-8 3z"/><path d="M5 8.5V13c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5V8.5"/>',
+    lista: '<path d="M4 3h12v14H4z"/><path d="M7 7.5l1.2 1.2L10.5 6M7 12.5l1.2 1.2L10.5 11M13 8h1M13 13h1"/>',
+    grafico: '<path d="M3 16V9M8 16V4M13 16v-5M18 16v-9"/>',
   };
 
   const F = {
@@ -1141,6 +1145,14 @@ a { color: inherit; }
       ['estrella', 'Puntos', 'Programa de fidelización sin tarjetas de cartón.'],
       ['moto', 'Envíos', 'Pedidos a domicilio con su estado y su dirección.'],
       ['equipo', 'Equipo y turnos', 'Cuadrante de la semana y fichajes con firma.'],
+    ],
+    colegio: [
+      ['lista', 'Pasar lista', 'Dos toques por alumno y queda el registro. Se acabó el cuaderno que se pierde.'],
+      ['birrete', 'Ficha del alumno', 'Familia, teléfono y alergias a la vista. El aviso médico salta al pasar lista.'],
+      ['grafico', 'Notas y boletines', 'Pones la nota en la cuadrícula y salen los boletines de toda la clase impresos.'],
+      ['caja', 'Recibos de las familias', 'Se emiten los del mes de una vez y ves de un vistazo quién no ha pagado.'],
+      ['equipo', 'Profesorado', 'Horarios, fichajes y ausencias del claustro.'],
+      ['ficha', 'Historial que se queda', 'El alumno cambia de clase cada curso, pero su historial de faltas y notas sigue con él.'],
     ],
     clinica: [
       ['agenda', 'Agenda de consultas', 'Citas por profesional y sala, con duración real de cada tipo de visita.'],
