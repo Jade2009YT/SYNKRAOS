@@ -102,3 +102,59 @@ quieras: no hay base de datos ni nada que exportar.
 
 Se escriben de forma atómica (a un temporal y luego se renombra), así que un
 corte de luz a mitad de una escritura no deja el archivo a medias.
+
+## Respaldo automático al NAS de Synkra
+
+**Aquí es donde el NAS sí encaja.** No sirviendo el día a día del cliente, sino
+guardando copias fuera del local. Si al colegio le entran a robar o se le quema
+el equipo, los datos siguen vivos.
+
+### En el NAS (recibe)
+
+```bash
+RESPALDO_CLAVE="una-clave-larga-y-secreta" node synkra-server.mjs
+```
+
+Con `RESPALDO_CLAVE` puesta y sin `RESPALDO_URL`, el servidor entra en **modo
+receptor**: acepta copias y las guarda en `datos/respaldos/<origen>/`.
+
+### En cada local (envía)
+
+```bash
+RESPALDO_URL="https://nas.synkra.es:8787" \
+RESPALDO_CLAVE="una-clave-larga-y-secreta" \
+RESPALDO_CADA=360 \
+ORIGEN="colegio-malabo" \
+node synkra-server.mjs
+```
+
+Manda una copia cada `RESPALDO_CADA` minutos (6 horas por defecto).
+
+### Va cifrado, y eso importa
+
+Las copias viajan y se guardan cifradas con **AES-256-GCM**, con una clave
+derivada del secreto compartido. El NAS **almacena sin poder leer**.
+
+No es paranoia: ahí dentro hay teléfonos de familias y datos de menores. Si
+alguien entrara en el NAS, se llevaría archivos que no puede abrir. Y a ti te
+quita de encima ser el custodio de los datos personales de tus clientes.
+
+> **Guarda la clave donde guardas la de firma de licencias.** Sin ella, las
+> copias no sirven para nada. Es el mismo tipo de secreto y merece el mismo
+> cuidado.
+
+### Lo que está comprobado
+
+- Una copia sin clave o con clave equivocada se rechaza (401).
+- Un servidor normal, sin modo receptor, no acepta copias de nadie (403).
+- Una copia que no se puede descifrar **no se guarda** (400): un respaldo
+  ilegible es peor que ninguno, porque te crees cubierto y no lo estás.
+- Con el NAS caído, el local **sigue funcionando** y reintenta luego.
+
+### Si expones el NAS a internet
+
+- Ponlo detrás de **HTTPS**, no HTTP pelado.
+- Mejor aún: usa una **VPN** (Tailscale, WireGuard o la del propio NAS) en
+  lugar de abrir el puerto al mundo. Un NAS expuesto es un objetivo, y el que
+  responde de los parches eres tú.
+- Abre **solo** el puerto del respaldo, nunca la administración del NAS.

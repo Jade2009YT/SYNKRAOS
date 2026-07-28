@@ -25,10 +25,93 @@ import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { networkInterfaces } from 'node:os';
+import { randomBytes, createCipheriv, createDecipheriv, scryptSync, timingSafeEqual } from 'node:crypto';
 
 const PUERTO = Number(process.env.PUERTO) || 8787;
 const DATOS = resolve(process.env.DATOS || './datos');
 const MAX_CUERPO = 8 * 1024 * 1024; // 8 MB por petición
+
+/* ---------------------------------------------------- RESPALDO REMOTO --- */
+
+/**
+ * Copia de seguridad fuera del local, típicamente al NAS de Synkra.
+ *
+ * Esto es lo que el NAS sí debe hacer: guardar copias, no servir el día a
+ * día. Si el colegio se inunda o le roban el equipo, los datos siguen vivos.
+ *
+ * Va cifrado de extremo a extremo con la clave compartida: quien reciba las
+ * copias las almacena sin poder leerlas. Importa porque aquí dentro hay datos
+ * de menores, y cuantas menos personas puedan leerlos, mejor.
+ */
+const RESPALDO_URL = (process.env.RESPALDO_URL || '').replace(/\/+$/, '');
+const RESPALDO_CLAVE = process.env.RESPALDO_CLAVE || '';
+const RESPALDO_CADA_MIN = Number(process.env.RESPALDO_CADA) || 360;
+const ORIGEN = process.env.ORIGEN || 'sin-nombre';
+
+const claveDe = (secreto) => scryptSync(secreto, 'synkraos-respaldo', 32);
+
+function cifrar(texto, secreto) {
+  const iv = randomBytes(12);
+  const cifrador = createCipheriv('aes-256-gcm', claveDe(secreto), iv);
+  const datos = Buffer.concat([cifrador.update(texto, 'utf8'), cifrador.final()]);
+  return {
+    iv: iv.toString('base64'),
+    etiqueta: cifrador.getAuthTag().toString('base64'),
+    datos: datos.toString('base64'),
+  };
+}
+
+function descifrar(paquete, secreto) {
+  const descifrador = createDecipheriv('aes-256-gcm', claveDe(secreto), Buffer.from(paquete.iv, 'base64'));
+  descifrador.setAuthTag(Buffer.from(paquete.etiqueta, 'base64'));
+  return Buffer.concat([
+    descifrador.update(Buffer.from(paquete.datos, 'base64')),
+    descifrador.final(),
+  ]).toString('utf8');
+}
+
+/** Comparación en tiempo constante: una clave no se compara con `===`. */
+function claveValida(recibida) {
+  if (!RESPALDO_CLAVE || !recibida) return false;
+  const a = Buffer.from(String(recibida));
+  const b = Buffer.from(RESPALDO_CLAVE);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+async function enviarRespaldo() {
+  if (!RESPALDO_URL || !RESPALDO_CLAVE) return;
+
+  const archivos = readdirSync(DATOS).filter((f) => f.endsWith('.json'));
+  let enviados = 0;
+
+  for (const archivo of archivos) {
+    const businessId = archivo.replace(/\.json$/, '');
+    try {
+      const contenido = readFileSync(join(DATOS, archivo), 'utf8');
+      const respuesta = await fetch(`${RESPALDO_URL}/respaldo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-synkra-clave': RESPALDO_CLAVE },
+        body: JSON.stringify({
+          origen: ORIGEN,
+          businessId,
+          at: new Date().toISOString(),
+          sobre: cifrar(contenido, RESPALDO_CLAVE),
+        }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (!respuesta.ok) throw new Error(`respondió ${respuesta.status}`);
+      enviados += 1;
+    } catch (error) {
+      // Un respaldo que falla no puede parar el servicio del local: se avisa
+      // y se reintenta en la siguiente vuelta.
+      console.error(`[respaldo] ${businessId}: ${error.message}`);
+    }
+  }
+
+  if (enviados) {
+    console.log(`[respaldo] ${enviados} negocio(s) copiados a ${RESPALDO_URL}`);
+  }
+}
 
 if (!existsSync(DATOS)) mkdirSync(DATOS, { recursive: true });
 
@@ -173,6 +256,48 @@ const servidor = createServer(async (req, res) => {
     return json(res, 200, { ok: true, servicio: 'SynkraOS', negocios, hora: new Date().toISOString() });
   }
 
+  // Modo receptor: este equipo (el NAS) guarda copias de otros locales.
+  if (req.method === 'POST' && req.url === '/respaldo') {
+    if (!RESPALDO_CLAVE) {
+      return json(res, 403, { error: 'Este servidor no acepta respaldos' });
+    }
+    if (!claveValida(req.headers['x-synkra-clave'])) {
+      return json(res, 401, { error: 'Clave incorrecta' });
+    }
+
+    let cuerpo;
+    try {
+      cuerpo = await leerCuerpo(req);
+    } catch (error) {
+      return json(res, 400, { error: error.message });
+    }
+
+    const { origen, businessId, sobre, at } = cuerpo;
+    if (!origen || !businessId || !sobre) {
+      return json(res, 400, { error: 'Faltan datos del respaldo' });
+    }
+
+    try {
+      // Se descifra para comprobar que la copia es legible y que la clave
+      // coincide de verdad. Guardar un respaldo ilegible es peor que no tener
+      // ninguno: das por hecho que estás cubierto y no lo estás.
+      const contenido = descifrar(sobre, RESPALDO_CLAVE);
+      JSON.parse(contenido);
+
+      const carpeta = join(DATOS, 'respaldos', String(origen).replace(/[^\w.-]/g, '_'));
+      mkdirSync(carpeta, { recursive: true });
+      const destino = join(carpeta, `${String(businessId).replace(/[^\w.-]/g, '_')}.json`);
+      writeFileSync(`${destino}.tmp`, JSON.stringify({ at, sobre }), 'utf8');
+      renameSync(`${destino}.tmp`, destino);
+
+      console.log(`[respaldo] recibido de ${origen} · ${businessId} · ${Math.round(contenido.length / 1024)} KB`);
+      return json(res, 200, { ok: true });
+    } catch (error) {
+      console.error('[respaldo] copia ilegible:', error.message);
+      return json(res, 400, { error: 'La copia no se puede leer con esta clave' });
+    }
+  }
+
   if (req.method === 'POST' && req.url === '/sync') {
     let cuerpo;
     try {
@@ -218,5 +343,13 @@ servidor.listen(PUERTO, '0.0.0.0', () => {
     }
   }
   console.log(`    http://localhost:${PUERTO}   (solo este equipo)\n`);
+  if (RESPALDO_URL && RESPALDO_CLAVE) {
+    console.log(`  Respaldo remoto: ${RESPALDO_URL} cada ${RESPALDO_CADA_MIN} min (cifrado)\n`);
+    setTimeout(enviarRespaldo, 20_000);
+    setInterval(enviarRespaldo, RESPALDO_CADA_MIN * 60_000);
+  } else if (RESPALDO_CLAVE) {
+    console.log('  Modo receptor de respaldos: activo\n');
+  }
+
   console.log('  Para pararlo: Ctrl+C\n');
 });
