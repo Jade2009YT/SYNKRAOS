@@ -168,6 +168,8 @@ js/store.js         Modelo de datos, persistencia y migraciones
 js/auth.js          Acceso, verificación de credenciales y primer inicio
 js/views.js         Registro de vistas: cada pantalla y su HTML
 js/reports.js       Informes imprimibles (cierre diario, balance, facturas)
+js/sync.js          Sincronización entre los dispositivos del negocio
+servidor/           Servidor de sincronización, para el local del cliente
 js/app.js           Arranque, navegación y manejadores de acciones
 assets/             Iconos y tipografías de marca
 ```
@@ -183,6 +185,32 @@ entera de fallos y reduce la superficie de XSS.
 **2. Las personas del negocio viven en una sola lista.** `data.users` contiene a
 administradores y empleados, con sus datos de acceso y de RRHH juntos. Fichajes,
 turnos, contratos y nóminas apuntan todos al mismo `userId`.
+
+### Sincronización entre dispositivos
+
+Cada dispositivo trabaja contra sus propios datos y anota los cambios
+(`Store.track`). Cada 45 segundos los envía al **servidor del local** y se trae
+los de los demás.
+
+El servidor (`servidor/synkra-server.mjs`) va **en la red del cliente**, no en
+internet: así sigue funcionando cuando se cae la línea exterior, no cuesta una
+cuota mensual —la licencia se vende una sola vez— y los datos no salen del
+negocio. Detalles en [servidor/LEEME.md](servidor/LEEME.md).
+
+Tres decisiones que conviene conocer:
+
+- **Los borrados dejan una lápida.** Sin ella, el siguiente dispositivo que
+  sincronizara devolvería a la vida lo que alguien acaba de borrar.
+- **Lo recibido no se vuelve a anotar** en el registro de cambios. Si se
+  anotara, cada dispositivo devolvería lo que acaba de recibir y la
+  sincronización no pararía nunca.
+- **Gana el cambio más reciente.** Para un negocio es lo correcto: si dos
+  profesores marcan al mismo alumno, vale la última marca. La excepción
+  conocida es el stock, que debería sumar los descuentos en lugar de
+  sustituir el valor; está documentada y pendiente.
+
+Sin servidor configurado la aplicación funciona igual, con cada dispositivo
+guardando lo suyo.
 
 ### Formularios
 

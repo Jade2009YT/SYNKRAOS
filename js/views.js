@@ -2961,6 +2961,55 @@ const Views = (() => {
 
   /* --- Ajustes ------------------------------------------------------------ */
 
+
+  /**
+   * Sincronización entre los dispositivos del negocio.
+   *
+   * El servidor está en el propio local, no en internet: si se cae la línea
+   * exterior, las tablets se siguen poniendo de acuerdo por la wifi interna.
+   */
+  function syncPanel() {
+    if (!Store.business) return '';
+    const estado = Sync.estado();
+    const ultimo = estado.ultimo;
+
+    const semaforo = !estado.activo
+      ? { tono: 'info', texto: 'Apagada' }
+      : ultimo?.ok
+      ? { tono: 'ok', texto: 'Al día' }
+      : ultimo
+      ? { tono: 'danger', texto: 'Sin conexión con el servidor' }
+      : { tono: 'warn', texto: 'Esperando la primera vuelta' };
+
+    return section(
+      'Sincronizar con las demás tablets',
+      `<p class="panel__text">
+        Los datos de cada dispositivo se ponen en común a través de un servidor que va
+        <strong>en este local</strong>. Funciona por la wifi interna, así que sigue sincronizando
+        aunque se caiga internet.
+      </p>
+      <dl class="details">
+        <div><dt>Estado</dt><dd><span class="badge badge--${esc(semaforo.tono)}">${esc(semaforo.texto)}</span></dd></div>
+        <div><dt>Servidor</dt><dd>${estado.url ? esc(estado.url) : 'sin configurar'}</dd></div>
+        <div><dt>Cambios sin subir</dt><dd>${estado.pendientes}</dd></div>
+        <div><dt>Última vez</dt><dd>${
+          ultimo
+            ? `${esc(formatDate(ultimo.at.slice(0, 10)))} ${esc(ultimo.at.slice(11, 16))}${
+                ultimo.ok ? ` · ${ultimo.subidos} enviados, ${ultimo.bajados} recibidos` : ` · ${esc(ultimo.error || 'falló')}`
+              }`
+            : 'nunca'
+        }</dd></div>
+        <div><dt>Este dispositivo</dt><dd><code>${esc(estado.deviceId)}</code></dd></div>
+      </dl>
+      <div class="panel__actions">
+        <button class="btn btn--primary" data-action="sync:config">${estado.url ? 'Cambiar servidor' : 'Configurar servidor'}</button>
+        ${estado.url ? `<button class="btn btn--ghost" data-action="sync:now">🔄 Sincronizar ahora</button>` : ''}
+        ${estado.url ? `<button class="btn btn--ghost" data-action="sync:toggle">${estado.activo ? 'Apagar' : 'Encender'}</button>` : ''}
+      </div>
+      <p class="note">Sin servidor configurado, la aplicación funciona igual pero cada dispositivo guarda solo lo suyo.</p>`
+    );
+  }
+
   function renderAjustes() {
     const business = Store.business;
     const prefs = Store.getPrefs();
@@ -3036,6 +3085,7 @@ const Views = (() => {
         </div>`
       )}
       ${businessSections}
+      ${syncPanel()}
       ${section(
         'Copia de seguridad',
         `<p class="panel__text">Los datos viven en este dispositivo. Exporta una copia con regularidad.</p>

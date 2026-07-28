@@ -22,6 +22,7 @@ const ORDEN_SCRIPTS = [
   'js/auth.js',
   'js/views.js',
   'js/reports.js',
+  'js/sync.js',
   'js/app.js',
 ];
 
@@ -132,7 +133,7 @@ const revisar = (nombre, texto, esperados) => {
 console.log('');
 const comunes = {
   'el arranque': /DOMContentLoaded/,
-  'los 7 módulos': /js\/app\.js ===/,
+  'los 8 módulos': /js\/sync\.js ===/,
   'las tipografías': /data:font\/woff2/,
   'el cierre del código': /\}\)\(\);\s*<\/script>/,
 };

@@ -118,6 +118,17 @@
 
     buildNavigation();
     updateSupportFab();
+
+    // La sincronización solo tiene sentido dentro de un negocio: el panel de
+    // Synkra no comparte datos con las tablets de nadie.
+    if (Store.business) {
+      Sync.arrancar();
+      Sync.alCambiar(() => {
+        if (currentView === 'ajustes') refresh();
+      });
+    } else {
+      Sync.parar();
+    }
     const views = Views.available();
     navigate(views.length ? views[0].id : 'ajustes');
   }
@@ -407,6 +418,7 @@
     registerLoyaltyActions();
     registerWorkshopActions();
     registerSchoolActions();
+    registerSyncActions();
     registerLicenseActions();
     registerSynkraInternalActions();
     registerReportActions();
@@ -2657,6 +2669,61 @@
       if (!(await confirmDelete('este recibo'))) return;
       removeFrom('recibos', id);
       commit('Recibo eliminado');
+    });
+  }
+
+
+  /* --- Sincronización ------------------------------------------------------- */
+
+  function registerSyncActions() {
+    S.action('sync:config', async () => {
+      const actual = Sync.config();
+      const values = await S.formModal({
+        title: 'Servidor de sincronización',
+        subtitle: 'La caja que está en este local, no en internet',
+        fields: [
+          {
+            name: 'url', label: 'Dirección del servidor', required: true,
+            placeholder: '192.168.1.50',
+            hint: 'La dirección que sale por pantalla al arrancar el servidor. Si no pones puerto, se usa el 8787.',
+          },
+          {
+            name: 'activo', label: 'Sincronizar automáticamente cada minuto', type: 'checkbox', value: true,
+          },
+        ],
+        values: { url: actual.url, activo: actual.activo || !actual.url },
+        submitLabel: 'Comprobar y guardar',
+        onValidate: async (data) => {
+          // No se guarda una dirección sin comprobar antes que hay un servidor
+          // al otro lado: si no, el fallo aparece días después y sin pistas.
+          try {
+            await Sync.probar(data.url);
+            return null;
+          } catch (error) {
+            return { url: error.message };
+          }
+        },
+      });
+      if (!values) return;
+
+      Sync.guardarConfig({ url: Sync.normalizarUrl(values.url), activo: values.activo });
+      Sync.arrancar();
+      Store.logAction('sync_config', Sync.normalizarUrl(values.url));
+      commit('Servidor configurado. Se sincronizará en unos segundos.');
+      if (values.activo) Sync.ahora({ silencioso: false });
+    });
+
+    S.action('sync:now', async () => {
+      await Sync.ahora({ silencioso: false });
+      refresh();
+    });
+
+    S.action('sync:toggle', () => {
+      const activo = !Sync.config().activo;
+      Sync.guardarConfig({ activo });
+      if (activo) Sync.arrancar();
+      else Sync.parar();
+      commit(activo ? 'Sincronización encendida' : 'Sincronización apagada');
     });
   }
 
