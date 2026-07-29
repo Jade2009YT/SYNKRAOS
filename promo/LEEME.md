@@ -1,7 +1,40 @@
 # Los vídeos
 
-Diez archivos, listos para usar. Están grabados conduciendo la aplicación de
+Trece archivos, listos para usar. Están grabados conduciendo la aplicación de
 verdad en un navegador, no montados a mano.
+
+### La presentación · el bueno
+
+| Archivo | Para qué | Duración |
+|---|---|---|
+| `synkraos-presentacion-horizontal.mp4` | 1920×1080. Web, ordenador, reuniones | 1:37 |
+| `synkraos-presentacion-vertical.mp4` | 1080×1920. Móvil | 1:37 |
+
+Hecho con el lenguaje de las presentaciones de producto, a partir de la
+referencia del concepto de Windows 12:
+
+- **La aplicación no ocupa la pantalla.** Flota reducida, opaca y con sus
+  colores de siempre, con esquinas redondeadas y sombra, sobre un degradado
+  grande de la marca.
+- **El fondo cambia de color por capítulos**, para avisar de que empieza otra
+  idea: verde al abrir, jade en la caja, verde hondo en los sectores y casi
+  negro cuando se va la luz.
+- **Tipografía fina y con aire**, en la banda de arriba, fuera de la ventana.
+  Nada de negrita.
+- **Las frases se encadenan y se parten entre planos**: «Cobrar» … (se toca en
+  el TPV) … «en dos toques».
+- **Fundidos lentos, ni un destello.** La elegancia está en que no pasa nada
+  brusco.
+
+Es el que yo mandaría a un cliente y el que pondría en la portada de la web.
+
+### Por sector · explicativo
+
+| Archivo | Para qué | Duración |
+|---|---|---|
+| `synkraos-colegio-explicativo-vertical.mp4` | Para mandar a un colegio: solo sus pantallas | 52 s |
+
+Los de restaurante, taller y peluquería se generan con un comando (abajo).
 
 ### La campaña · cuatro anuncios
 
@@ -119,6 +152,13 @@ El guion completo, con los planos que faltan por rodar, está en
 vídeo al día:
 
 ```bash
+node promo/grabar-presentacion.mjs horizontal   # la presentación
+node promo/grabar-presentacion.mjs vertical
+node promo/grabar-sector.mjs colegio           # explicativo de un sector
+node promo/grabar-sector.mjs restaurante
+node promo/grabar-sector.mjs taller
+node promo/grabar-sector.mjs peluqueria
+node promo/grabar-sector.mjs colegio --rapido   # gancho de 14 s
 node promo/grabar-anuncios.mjs a          # los anuncios: a, b, c, d
 node promo/grabar-anuncios.mjs a horizontal
 node promo/grabar-largo.mjs vertical      # el de dos minutos
