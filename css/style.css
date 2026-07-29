@@ -402,6 +402,51 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   border-radius: 99px;
 }
 
+/* Aviso de sincronización. Se toca para ir a los ajustes, así que tiene que
+   ser un botón de verdad y con altura de dedo. */
+.syncchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  min-height: 34px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  cursor: pointer;
+}
+.syncchip[hidden] { display: none; }
+.syncchip::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.syncchip.is-ok { color: var(--text-muted); }
+.syncchip.is-ok::before { background: var(--ok); }
+
+.syncchip.is-wait {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+}
+
+/* Sin conexión no es un error del usuario ni una alarma: se sigue
+   trabajando igual. Marcado, pero sin rojo de pánico. */
+.syncchip.is-off {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+}
+
 .topbar__user { display: flex; align-items: center; gap: 10px; }
 .topbar__identity { display: grid; line-height: 1.25; }
 .topbar__username { font-size: 13.5px; font-weight: 600; }
@@ -527,6 +572,9 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   .sidebar { display: none; }
   .bottombar { display: flex; }
   .topbar__identity, .topbar__status { display: none; }
+  /* En tablet el reloj se esconde, pero el aviso de sincronización no: es
+     justo donde más falta hace. */
+  .syncchip { margin-left: auto; }
   .topbar__menu { display: grid; }
 }
 

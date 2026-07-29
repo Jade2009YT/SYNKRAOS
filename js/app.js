@@ -129,6 +129,7 @@
     if (Store.business) {
       Sync.arrancar();
       Sync.alCambiar(() => {
+        updateSyncChip();
         if (currentView === 'ajustes') refresh();
       });
     } else {
@@ -214,6 +215,54 @@
 
     attachViewHandlers(viewId);
     updateSupportFab();
+    updateSyncChip();
+  }
+
+  /**
+   * Aviso de sincronización de la barra superior.
+   *
+   * Solo aparece si el negocio tiene servidor configurado: a quien trabaja con
+   * una sola tablet no hay que darle la lata con algo que no le afecta.
+   *
+   * Lo importante es que nunca diga que va mal cuando va bien, ni al revés.
+   * Un profesor que ve «3 sin enviar» sabe que tiene que dejar la tablet
+   * encendida y con wifi un rato; si no lo ve, no lo sabe.
+   */
+  function updateSyncChip() {
+    const chip = $('#sync-chip');
+    if (!chip) return;
+
+    const estado = Store.business ? Sync.estado() : null;
+    if (!estado || !estado.activo || !estado.url) {
+      chip.hidden = true;
+      return;
+    }
+
+    const pendientes = estado.pendientes;
+    const falloUltimo = estado.ultimo && !estado.ultimo.ok;
+    const sinRed = navigator.onLine === false;
+
+    let clase = 'is-ok';
+    let texto = 'Al día';
+    let detalle = 'Todo lo de esta tablet está en el servidor del local.';
+
+    if (sinRed || falloUltimo) {
+      clase = 'is-off';
+      texto = pendientes ? `Sin conexión · ${pendientes}` : 'Sin conexión';
+      detalle = pendientes
+        ? `${pendientes} ${pendientes === 1 ? 'cambio' : 'cambios'} guardados en esta tablet, esperando al servidor. No se pierde nada: se envían solos cuando vuelva la red.`
+        : 'No se llega al servidor del local. Se sigue trabajando con normalidad.';
+    } else if (pendientes) {
+      clase = 'is-wait';
+      texto = `${pendientes} sin enviar`;
+      detalle = 'Guardado en esta tablet. Se envía en el próximo turno de sincronización.';
+    }
+
+    chip.hidden = false;
+    chip.className = `syncchip ${clase}`;
+    chip.textContent = texto;
+    chip.title = detalle;
+    chip.setAttribute('aria-label', `Sincronización: ${texto}. ${detalle}`);
   }
 
   const refresh = () => navigate(currentView);
@@ -291,6 +340,10 @@
 
   function startClock() {
     clearInterval(clockTimer);
+    // El navegador avisa en cuanto se cae o vuelve la wifi. Es lo que hace
+    // que el aviso cambie en el momento y no dentro de un minuto.
+    window.addEventListener('online', updateSyncChip);
+    window.addEventListener('offline', updateSyncChip);
     const tick = () => {
       const now = new Date();
       const topClock = $('#top-clock');

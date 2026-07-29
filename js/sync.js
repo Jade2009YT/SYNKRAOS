@@ -283,13 +283,18 @@ const Sync = (() => {
 
   /* ------------------------------------------------------ ARRANQUE --- */
 
+  // Se guarda para poder quitarlo: `arrancar` se llama en cada entrada y cada
+  // vez que se cambia la configuración, y sin esto se iba acumulando un
+  // oyente más en cada llamada. Al volver la wifi disparaban todos a la vez.
+  const alVolverLaRed = () => ahora();
+
   function arrancar() {
     parar();
     if (!config().activo) return;
 
     // Al volver la conexión se sincroniza en cuanto se puede, sin esperar al
     // siguiente turno: es el momento en que hay más cosas que subir.
-    window.addEventListener('online', () => ahora());
+    window.addEventListener('online', alVolverLaRed);
     temporizador = setInterval(() => {
       if (navigator.onLine !== false) ahora();
     }, INTERVALO_MS);
@@ -299,6 +304,7 @@ const Sync = (() => {
   function parar() {
     if (temporizador) clearInterval(temporizador);
     temporizador = null;
+    window.removeEventListener('online', alVolverLaRed);
   }
 
   const estado = () => ({

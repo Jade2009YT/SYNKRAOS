@@ -193,6 +193,35 @@ async function enviarRespaldo() {
   if (enviados || fallos) {
     console.log(`[respaldo] ${enviados} secciones copiadas a ${RESPALDO_URL}${fallos ? ` · ${fallos} con error` : ''}`);
   }
+  return fallos === 0;
+}
+
+/**
+ * Programa el siguiente respaldo.
+ *
+ * Si el envío ha ido bien, se espera lo configurado (un día). Si ha fallado,
+ * se reintenta en 30 minutos en lugar de esperar hasta mañana: donde la línea
+ * va y viene, esperar un día entero a que vuelva significa quedarse sin copia
+ * de ese día. Y si se va la luz esa noche, sin copia a secas.
+ */
+const REINTENTO_MIN = 30;
+let temporizadorRespaldo = null;
+
+function programarRespaldo(minutos) {
+  clearTimeout(temporizadorRespaldo);
+  temporizadorRespaldo = setTimeout(async () => {
+    let bien = false;
+    try {
+      bien = await enviarRespaldo();
+    } catch (error) {
+      console.error(`[respaldo] error inesperado: ${error.message}`);
+    }
+    if (!bien) console.log(`[respaldo] se reintenta en ${REINTENTO_MIN} min`);
+    programarRespaldo(bien ? RESPALDO_CADA_MIN : REINTENTO_MIN);
+  }, minutos * 60_000);
+  // Un temporizador pendiente no debe impedir que el proceso termine si a
+  // alguien le da por pararlo.
+  temporizadorRespaldo.unref?.();
 }
 
 if (!existsSync(DATOS)) mkdirSync(DATOS, { recursive: true });
@@ -441,11 +470,11 @@ servidor.listen(PUERTO, '0.0.0.0', () => {
     console.log(`  Respaldo remoto: ${RESPALDO_URL} cada ${RESPALDO_CADA_MIN} min`);
     console.log(
       CLAVE_CLIENTE
-        ? '  Cifrado con DOS claves: hará falta la del cliente para restaurar\n'
-        : '  Cifrado solo con la clave de Synkra\n'
+        ? '  Cifrado con DOS claves: hará falta la del cliente para restaurar'
+        : '  Cifrado solo con la clave de Synkra'
     );
-    setTimeout(enviarRespaldo, 20_000);
-    setInterval(enviarRespaldo, RESPALDO_CADA_MIN * 60_000);
+    console.log(`  Si un envío falla, se reintenta a los ${REINTENTO_MIN} min\n`);
+    programarRespaldo(20 / 60); // el primero, a los 20 segundos de arrancar
   } else if (RESPALDO_CLAVE) {
     console.log('  Modo receptor de respaldos: activo\n');
   }
