@@ -1,14 +1,19 @@
 # Los vídeos
 
-Trece archivos, listos para usar. Están grabados conduciendo la aplicación de
+Quince archivos, listos para usar. Están grabados conduciendo la aplicación de
 verdad en un navegador, no montados a mano.
 
 ### La presentación · el bueno
 
 | Archivo | Para qué | Duración |
 |---|---|---|
-| `synkraos-presentacion-horizontal.mp4` | 1920×1080. Web, ordenador, reuniones | 1:37 |
-| `synkraos-presentacion-vertical.mp4` | 1080×1920. Móvil | 1:37 |
+| `synkraos-presentacion-1min-horizontal.mp4` | **El de un minuto**, para ponerle voz | 1:03 |
+| `synkraos-presentacion-1min-vertical.mp4` | El mismo, vertical | 1:03 |
+| `synkraos-presentacion-horizontal.mp4` | La versión completa | 1:37 |
+| `synkraos-presentacion-vertical.mp4` | Completa, vertical | 1:37 |
+
+El guion de voz con los tiempos exactos y las recomendaciones de música están
+en [GUION-VOZ.md](GUION-VOZ.md).
 
 Hecho con el lenguaje de las presentaciones de producto, a partir de la
 referencia del concepto de Windows 12:

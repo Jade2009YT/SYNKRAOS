@@ -32,6 +32,8 @@ const FFMPEG = `${BASE}/node_modules/ffmpeg-static/ffmpeg`;
 const SALIDA = `${RAIZ}/promo`;
 
 const modo = process.argv[2] === 'vertical' ? 'vertical' : 'horizontal';
+const minuto = process.argv.includes('--minuto');
+const M = minuto ? 0.78 : 1;
 const vertical = modo === 'vertical';
 const V = vertical ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 };
 const PUERTO = 4760;
@@ -304,160 +306,168 @@ await espera(1000);
 
 const arranque = Date.now();
 const paso = (n) => console.log(`  ${n.padEnd(16)} ${((Date.now() - arranque) / 1000).toFixed(1)} s`);
+/** Pausa del relato: en la versión de un minuto todas se acortan a la vez. */
+const p = (ms) => espera(Math.round(ms * M));
 
 /* ------------------------------------------------------------------ PIEZA */
 
 // 1 · Apertura: solo el fondo y la marca
 await fondo('verde');
 await tarjeta(`[[MARCA]]<div class="titulo">Syn<em>k</em>ra<em>OS</em></div><div class="marca-txt">Presentación</div>`);
-await espera(3800);
+await p(3800);
 await tarjeta(null, false);
-await espera(1100);
+await p(1100);
 paso('apertura');
 
 // 2 · La aplicación aparece flotando
 derivar(1.05);
 await frase('Todo un negocio.<br><i>Una sola pantalla.</i>');
-await espera(4200);
+await p(4200);
 await frase(null);
-await espera(700);
+await p(700);
 paso('inicio');
 
 // 3 · Agenda
 await irA('agenda');
-await espera(1000);
+await p(1000);
 derivar(1);
 await frase('La agenda del día,<br>al minuto.<small>Confirmadas, pendientes y nuevas.</small>');
-await espera(4200);
+await p(4200);
 await frase(null);
-await espera(700);
+await p(700);
 paso('agenda');
 
 // 4 · Cobro: frase partida, como en las presentaciones
 await fondo('jade');
 await irA('pos');
-await espera(1100);
+await p(1100);
 derivar(1.05);
 await frase('Cobrar');
-await espera(1700);
+await p(1700);
 await frase(null);
-await espera(400);
+await p(400);
 await tocar('.pos-product:nth-of-type(1)');
 await tocar('.pos-product:nth-of-type(2)');
 await soltarDedo();
 await frase('en dos toques.');
-await espera(3400);
+await p(3400);
 await frase(null);
-await espera(700);
+await p(700);
 paso('cobro');
 
 // 5 · Inventario
-await irA('inventario');
-await espera(1100);
-derivar(1);
-await frase('Y el stock avisa solo.<small>Antes de quedarte sin producto.</small>');
-await espera(4000);
-await frase(null);
-await espera(700);
-paso('inventario');
+if (!minuto) {
+  await irA('inventario');
+  await p(1100);
+  derivar(1);
+  await frase('Y el stock avisa solo.<small>Antes de quedarte sin producto.</small>');
+  await p(4000);
+  await frase(null);
+  await p(700);
+  paso('inventario');
+}
 
 // 6 · Capítulo: cada sector
 await fondo('hondo');
 await tarjeta(`<div class="titulo">Cada sector,<br><em>lo suyo.</em></div><div class="lema">Se activa lo que usas. Lo demás no aparece.</div>`);
-await espera(3600);
+await p(3600);
 
 await entrarComo('carlos@lacocina.com');
 await irA('mesas');
-await espera(1000);
+await p(1000);
 await tarjeta(null, false);
-await espera(900);
+await p(900);
 derivar(1.04);
 await frase('Un restaurante ve su sala.');
-await espera(3200);
+await p(3200);
 await frase(null);
-await espera(600);
+await p(600);
 paso('restaurante');
 
-await tarjeta('<span data-negra></span>');
-await espera(700);
-await entrarComo('miguel@talleresnervion.com');
-await irA('ordenes');
-await espera(1000);
-await tarjeta(null, false);
-await espera(900);
-derivar(1);
-await frase('Un taller, sus órdenes.');
-await espera(3200);
-await frase(null);
-await espera(600);
-paso('taller');
+if (!minuto) {
+  await tarjeta('<span data-negra></span>');
+  await p(700);
+  await entrarComo('miguel@talleresnervion.com');
+  await irA('ordenes');
+  await p(1000);
+  await tarjeta(null, false);
+  await p(900);
+  derivar(1);
+  await frase('Un taller, sus órdenes.');
+  await p(3200);
+  await frase(null);
+  await p(600);
+  paso('taller');
+}
 
 await tarjeta('<span data-negra></span>');
-await espera(700);
+await p(700);
 await entrarComo('direccion@colegiosantaisabel.gq');
 await irA('alumnos');
-await espera(1000);
+await p(1000);
 await tarjeta(null, false);
-await espera(900);
+await p(900);
 derivar(1.04);
 await frase('Un colegio, sus alumnos.');
-await espera(3200);
+await p(3200);
 await frase(null);
-await espera(700);
+await p(700);
 paso('colegio');
 
 // 7 · El argumento fuerte, con el fondo apagándose
 await fondo('noche');
 await irA('asistencia');
-await espera(1100);
+await p(1100);
 derivar(1);
 await frase('Se va la luz.');
-await espera(600);
+await p(600);
 await ctx.setOffline(true);
 await pag.evaluate(() => window.dispatchEvent(new Event('offline')));
-await espera(1400);
+await p(1400);
 await foco('#sync-chip');
-await espera(2000);
+await p(2000);
 await frase(null);
-await espera(500);
+await p(500);
 
 await frase('La aplicación no.');
-await espera(900);
+await p(900);
 for (let i = 1; i <= 3; i += 1) await tocar(`.roll__row:nth-of-type(${i}) .mark[data-estado="presente"]`, { pausa: 420 });
 await soltarDedo();
-await espera(1200);
+await p(1200);
 await frase(null);
 await foco(null);
-await espera(600);
+await p(600);
 paso('sin luz');
 
 await ctx.setOffline(false);
 await pag.evaluate(() => { window.dispatchEvent(new Event('online')); Sync.ahora({ silencioso: true }); });
-await espera(1900);
+await p(1900);
 await foco('#sync-chip');
 await frase('Y al volver, se ponen<br>de acuerdo <i>solas.</i>');
-await espera(4000);
+await p(4000);
 await frase(null);
 await foco(null);
-await espera(700);
+await p(700);
 paso('vuelve');
 
 // 8 · Confianza
 await fondo('hondo');
 await flotar(false);
-await espera(900);
+await p(900);
 await tarjeta(`<div class="titulo">Cada uno ve<br><em>lo suyo.</em></div><div class="lema">Tú decides qué ve cada empleado. Lo que no le toca, no le aparece.</div>`);
-await espera(3800);
-await tarjeta(`<div class="titulo">Tus datos,<br><em>cifrados.</em></div><div class="lema">Copia diaria. Para abrirla hace falta tu firma, y queda registrada.</div>`);
-await espera(3800);
+await p(3800);
+if (!minuto) {
+  await tarjeta(`<div class="titulo">Tus datos,<br><em>cifrados.</em></div><div class="lema">Copia diaria. Para abrirla hace falta tu firma, y queda registrada.</div>`);
+  await p(3800);
+}
 paso('confianza');
 
 // 9 · Cierre
 await fondo('noche');
 await tarjeta(`<span data-negra></span>[[MARCA]]<div class="titulo">Syn<em>k</em>ra<em>OS</em></div><div class="lema">Se compra una vez. Sin cuotas.</div>`);
-await espera(3600);
+await p(3600);
 await tarjeta(`<span data-negra></span><div class="sitio">synkraos.es</div>`);
-await espera(2600);
+await p(2600);
 paso('cierre');
 
 console.log(`duración: ${((Date.now() - arranque) / 1000).toFixed(1)} s`);
@@ -471,7 +481,7 @@ sync.kill();
 
 const crudo = join(vids, readdirSync(vids).find((f) => f.endsWith('.webm')));
 mkdirSync(SALIDA, { recursive: true });
-const nombre = `synkraos-presentacion-${modo}`;
+const nombre = `synkraos-presentacion${minuto ? '-1min' : ''}-${modo}`;
 const recorte = Math.max(0, (arranque - inicioGrabacion) / 1000 - 0.3);
 
 execFileSync(FFMPEG, [
