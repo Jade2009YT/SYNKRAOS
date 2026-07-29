@@ -14,3 +14,14 @@ android/local.properties
 android/app/src/main/assets/public/
 src-tauri/target/
 src-tauri/gen/
+
+# Claves de firma. Nunca, jamás, en el repositorio.
+# Si una de estas se filtra, cualquiera puede publicar una app que las tablets
+# aceptarán como si fuera la nuestra. Ver FIRMAR-APP.md
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.cer
+*.mobileprovision
+ios/App/exportar.plist

@@ -17,7 +17,11 @@ Para recogerlos:
 3. Abajo, en **Artifacts**, están:
    - `SynkraOS-Android` → el archivo `.apk`
    - `SynkraOS-Windows` → el instalador `.msi`
-   - `SynkraOS-iOS-sin-firmar` → el `.ipa` (hace falta firmarlo, ver abajo)
+   - `SynkraOS-iOS` → el `.ipa`
+
+> **Antes de repartir nada a un cliente**, crea la clave de firma de Android:
+> **[FIRMAR-APP.md](FIRMAR-APP.md)**. Es gratis y sin ella no podrás publicar
+> actualizaciones.
 
 Si publicas una etiqueta (`git tag v2.4.0 && git push --tags`), además se
 adjuntan a la **Release**, que es un enlace público y estable: se lo mandas al
@@ -39,7 +43,11 @@ lista de aplicaciones y se puede fijar con el modo kiosco.
 
 > **Para actualizar** basta con instalar el `.apk` nuevo encima. Los datos del
 > negocio se conservan. Eso sí: el `.apk` nuevo tiene que estar firmado con la
-> misma clave que el anterior, cosa que el flujo de GitHub ya hace.
+> **misma clave** que el anterior y llevar un número de versión mayor. Ambas
+> cosas las hace solo el flujo de GitHub, pero antes hay que crear la clave una
+> vez: **[FIRMAR-APP.md](FIRMAR-APP.md)**. Es gratis y son diez minutos. Si lo
+> dejas para después, las tablets donde ya esté instalada no aceptarán ninguna
+> actualización.
 
 ---
 
@@ -52,7 +60,9 @@ lista de aplicaciones y se puede fijar con el modo kiosco.
 Windows avisará de que el editor no está verificado, porque el instalador no
 está firmado con un certificado de empresa (cuestan unos 300 €/año). Se pulsa
 **Más información → Ejecutar de todas formas**. Cuando tengas ingresos, comprar
-el certificado quita ese aviso.
+el certificado quita ese aviso: los pasos están en
+**[FIRMAR-APP.md](FIRMAR-APP.md)** y el flujo ya lo firma solo en cuanto añadas
+el certificado a los secretos.
 
 ---
 
@@ -64,7 +74,8 @@ cada push, GitHub genera un `.ipa` **sin firmar**.
 
 Sin firmar no se puede instalar. Para firmarlo hace falta una **cuenta de
 desarrollador de Apple (99 €/año)**. Cuando la tengas, se añaden los
-certificados como secretos del repositorio y el mismo flujo lo firma solo.
+certificados como secretos del repositorio y el mismo flujo lo firma solo, sin
+tocar nada más: el paso a paso está en **[FIRMAR-APP.md](FIRMAR-APP.md)**.
 
 ### Las vías que existen
 

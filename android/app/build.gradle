@@ -1,5 +1,20 @@
 apply plugin: 'com.android.application'
 
+import groovy.json.JsonSlurper
+
+// La versión sale de package.json, así no hay dos sitios que actualizar.
+// Android exige que el número suba en cada actualización o la tablet se niega
+// a instalar encima: 2.4.0 -> 20400, 2.5.0 -> 20500. Siempre mayor.
+def paquete = new JsonSlurper().parse(file('../../package.json'))
+def partes = (paquete.version as String).tokenize('.').collect { it.toInteger() }
+def codigoVersion = partes[0] * 10000 + partes[1] * 100 + partes[2]
+
+// La clave de firma llega por variables de entorno, nunca dentro del
+// repositorio. Si no están, se compila igual con la firma de pruebas: sirve
+// para probar, pero esa firma cambia en cada compilación y la tablet rechaza
+// la actualización. Para los clientes hay que firmar siempre con la de verdad.
+def almacenClaves = System.getenv('SYNKRA_KEYSTORE')
+
 android {
     namespace "es.synkra.os"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,8 +22,8 @@ android {
         applicationId "es.synkra.os"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode codigoVersion
+        versionName paquete.version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +31,19 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        publicacion {
+            if (almacenClaves) {
+                storeFile file(almacenClaves)
+                storePassword System.getenv('SYNKRA_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('SYNKRA_KEY_ALIAS') ?: 'synkra'
+                keyPassword System.getenv('SYNKRA_KEY_PASSWORD') ?: System.getenv('SYNKRA_KEYSTORE_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            signingConfig almacenClaves ? signingConfigs.publicacion : signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
