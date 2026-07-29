@@ -1,0 +1,8 @@
+Aquí van tus imágenes, las mismas que ya tenías:
+
+  synkra-horizontal.png   el logotipo de la barra de arriba y del pie
+  logo-square.png         el icono de la pestaña del navegador
+  og.png                  1200 x 630 px, la imagen que se ve al mandar
+                          synkraos.es por WhatsApp (esta hay que crearla)
+
+Hasta que las copies, el logotipo saldrá roto. No las tengo yo.

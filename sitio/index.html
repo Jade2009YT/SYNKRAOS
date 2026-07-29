@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Synkra — Tecnología a medida para tu negocio</title>
+  <meta name="description" content="Synkra diseña ecosistemas digitales a medida para pequeños negocios: tablet bloqueada, SynkraOS, web y soporte. Pide presupuesto sin compromiso.">
+
+  <!-- Sin esto, al mandar synkraos.es por WhatsApp sale un enlace pelado.
+       Con esto sale la tarjeta con título, descripción e imagen. Es de las
+       cosas que más se notan cuando el enlace lo reenvía un cliente. -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://synkraos.es/">
+  <meta property="og:title" content="Synkra — Tecnología a medida para tu negocio">
+  <meta property="og:description" content="Tablet bloqueada, SynkraOS a medida, web y soporte. Un solo proveedor para todo. Presupuesto sin compromiso.">
+  <meta property="og:image" content="https://synkraos.es/assets/og.png">
+  <meta property="og:locale" content="es_ES">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#080808">
+
+  <link rel="icon" href="assets/logo-square.png" type="image/png">
+  <link rel="preload" href="fonts/syne-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/dmsans-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/style.css">
+
+  <!-- Marca que hay JavaScript ANTES de pintar nada. Las animaciones de
+       entrada parten de opacidad 0; si el script fallara y esta clase no
+       estuviera, media página quedaría invisible para siempre. -->
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+
+  <a class="skip" href="#contenido">Saltar al contenido</a>
+
+  <!-- NAV -->
+  <header class="nav" id="nav">
+    <a href="#" class="nav-logo" aria-label="Synkra, inicio">
+      <img src="assets/synkra-horizontal.png" alt="Synkra" width="140" height="28">
+    </a>
+    <ul class="nav-links">
+      <li><a href="#como-funciona">Cómo funciona</a></li>
+      <li><a href="#ecosistema">Ecosistema</a></li>
+      <li><a href="#caracteristicas">Características</a></li>
+      <li><a href="#contacto">Contacto</a></li>
+    </ul>
+    <div class="nav-cta">
+      <a class="btn btn-primary" href="#contacto">Pedir presupuesto</a>
+      <button class="menu-btn" id="menu-btn" aria-label="Abrir menú" aria-expanded="false" aria-controls="mobile-menu">☰</button>
+    </div>
+  </header>
+
+  <nav class="mobile-menu" id="mobile-menu" hidden>
+    <a href="#como-funciona">Cómo funciona</a>
+    <a href="#ecosistema">Ecosistema</a>
+    <a href="#caracteristicas">Características</a>
+    <a href="#contacto">Contacto</a>
+    <a class="btn btn-primary btn-full" href="#contacto">Pedir presupuesto</a>
+  </nav>
+
+  <main id="contenido">
+
+  <!-- HERO -->
+  <section class="hero">
+    <div class="hero-glow" aria-hidden="true"></div>
+    <div class="hero-badge">
+      <span class="hero-badge-dot" aria-hidden="true"></span>
+      Ecosistema empresarial a medida
+    </div>
+    <h1>Tu negocio.<br><span class="accent">Organizado.</span><br><span class="dim">Desde el día uno.</span></h1>
+    <p class="hero-sub">
+      Synkra crea un sistema completo para pequeños negocios: tablet bloqueada, SynkraOS personalizado,
+      web y soporte. Nos cuentas qué necesitas y lo adaptamos todo a tu empresa.
+    </p>
+    <div class="hero-btns">
+      <a class="btn btn-primary btn-lg" href="#contacto">Pedir presupuesto gratuito</a>
+      <a class="btn btn-ghost btn-lg" href="#como-funciona">Ver cómo funciona →</a>
+    </div>
+
+    <div class="hero-device" aria-hidden="true">
+      <div class="device-outer">
+        <div class="device-screen">
+          <div class="ds-topbar">
+            <div class="ds-logo">Syn<span>k</span>raOS</div>
+            <div class="ds-status">
+              <span class="ds-dot"></span>
+              Panel activo · <span id="mock-time">--:--</span>
+            </div>
+          </div>
+          <div class="ds-body">
+            <div class="ds-panel">
+              <div class="ds-pt">Citas hoy</div>
+              <div class="ds-item">
+                <span class="ds-item-title">10:30 · Laura M.</span>
+                <span class="ds-chip chip-green">Confirmada</span>
+              </div>
+              <div class="ds-item">
+                <span class="ds-item-title">12:00 · Carlos R.</span>
+                <span class="ds-chip chip-amber">Pendiente</span>
+              </div>
+              <div class="ds-item">
+                <span class="ds-item-title">16:45 · Ana P.</span>
+                <span class="ds-chip chip-blue">Nueva</span>
+              </div>
+            </div>
+            <div class="ds-panel">
+              <div class="ds-pt">Inventario</div>
+              <div class="ds-item">
+                <span class="ds-item-title">Producto A</span>
+                <span class="ds-chip chip-green">42 uds</span>
+              </div>
+              <div class="ds-item">
+                <span class="ds-item-title">Producto B</span>
+                <span class="ds-chip chip-amber">8 uds</span>
+              </div>
+              <div class="ds-item">
+                <span class="ds-item-title">Producto C</span>
+                <span class="ds-chip chip-green">156 uds</span>
+              </div>
+            </div>
+            <div class="ds-panel">
+              <div class="ds-pt">Resumen</div>
+              <div class="ds-metric">
+                <div class="ds-ml">Ventas hoy</div>
+                <div class="ds-mv">1.240 €</div>
+              </div>
+              <div class="ds-metric">
+                <div class="ds-ml">Empleados activos</div>
+                <div class="ds-mv">4/5</div>
+              </div>
+              <div class="ds-metric">
+                <div class="ds-ml">Vs ayer</div>
+                <div class="ds-mv">+18%</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="trust-bar">
+    <span class="trust-label">Para cualquier negocio</span>
+    <div class="trust-items">
+      <span class="trust-item">Restauración</span>
+      <span class="trust-item">Retail</span>
+      <span class="trust-item">Salud</span>
+      <span class="trust-item">Colegios</span>
+      <span class="trust-item">Servicios</span>
+      <span class="trust-item">Talleres</span>
+    </div>
+  </div>
+
+  <!-- CÓMO FUNCIONA -->
+  <section class="section" id="como-funciona">
+    <div class="section-inner reveal">
+      <div class="section-label">Proceso</div>
+      <h2 class="section-title">Así trabajamos<br><span class="dim">contigo</span></h2>
+      <p class="section-sub">No vendemos un producto genérico. Escuchamos tu negocio, diseñamos tu ecosistema y lo instalamos listo para usar.</p>
+      <div class="steps-grid">
+        <div class="step-card">
+          <div class="step-num">01</div>
+          <h3 class="step-title">Nos contactas</h3>
+          <p class="step-desc">Cuéntanos qué tipo de negocio tienes, cuántos empleados y qué necesitas gestionar.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">02</div>
+          <h3 class="step-title">Diseñamos a medida</h3>
+          <p class="step-desc">Configuramos SynkraOS con los módulos que necesites: citas, stock, empleados, ventas y más.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">03</div>
+          <h3 class="step-title">Instalamos y formamos</h3>
+          <p class="step-desc">Entregamos la tablet bloqueada, dispositivos extra si los necesitas y formamos a tu equipo.</p>
+        </div>
+        <div class="step-card">
+          <div class="step-num">04</div>
+          <h3 class="step-title">Soporte continuo</h3>
+          <p class="step-desc">Actualizamos, resolvemos incidencias y evolucionamos el sistema con tu negocio.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="sep">
+
+  <!-- ECOSISTEMA -->
+  <section class="section" id="ecosistema">
+    <div class="section-inner reveal">
+      <div class="section-label">Ecosistema Synkra</div>
+      <h2 class="section-title">Todo en uno.<br><span class="dim">Sin caos.</span></h2>
+      <p class="section-sub">Un solo proveedor para hardware, software, web y soporte. Olvídate de juntar cinco herramientas distintas.</p>
+      <div class="features-grid">
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">📱</div>
+          <h3 class="feat-title">Tablet bloqueada</h3>
+          <p class="feat-desc">Al encender el dispositivo, arranca SynkraOS directamente. Modo kiosco: tus empleados no pueden salir de la app.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">⚙️</div>
+          <h3 class="feat-title">SynkraOS a medida</h3>
+          <p class="feat-desc">Sistema personalizado por negocio. Activamos solo los módulos que necesitas: citas, stock, fichaje, ventas…</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">🌐</div>
+          <h3 class="feat-title">Web del negocio</h3>
+          <p class="feat-desc">Página web personalizada vinculada al sistema. Presencia online profesional, coherente con tu marca.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">🖥️</div>
+          <h3 class="feat-title">Dispositivos extra</h3>
+          <p class="feat-desc">Pantallas, mini tabletas, altavoces y más. Una consola central y dispositivos satélite para tu equipo.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">📊</div>
+          <h3 class="feat-title">Panel del jefe</h3>
+          <p class="feat-desc">Métricas, facturación y control del negocio en tiempo real. Desde la tablet o desde cualquier dispositivo.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">🎧</div>
+          <h3 class="feat-title">Centro de ayuda</h3>
+          <p class="feat-desc">Soporte directo con Synkra. Si algo falla por nuestra parte, lo solucionamos. Actualizaciones incluidas.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="sep">
+
+  <!-- SECTORES -->
+  <section class="section">
+    <div class="section-inner center reveal">
+      <div class="section-label">Sectores</div>
+      <h2 class="section-title">No solo restaurantes</h2>
+      <p class="section-sub">Synkra se adapta a cualquier negocio que necesite orden, control y una imagen profesional.</p>
+      <div class="sectors-grid">
+        <div class="sector-card"><div class="sector-icon" aria-hidden="true">🍽️</div><div class="sector-name">Hostelería</div></div>
+        <div class="sector-card"><div class="sector-icon" aria-hidden="true">🛍️</div><div class="sector-name">Tiendas</div></div>
+        <div class="sector-card"><div class="sector-icon" aria-hidden="true">💇</div><div class="sector-name">Peluquerías</div></div>
+        <div class="sector-card"><div class="sector-icon" aria-hidden="true">🏥</div><div class="sector-name">Clínicas</div></div>
+        <div class="sector-card"><div class="sector-icon" aria-hidden="true">🎓</div><div class="sector-name">Colegios</div></div>
+        <div class="sector-card"><div class="sector-icon" aria-hidden="true">🔧</div><div class="sector-name">Talleres</div></div>
+        <div class="sector-card"><div class="sector-icon" aria-hidden="true">💼</div><div class="sector-name">Servicios</div></div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="sep">
+
+  <!-- QUÉ INCLUYE -->
+  <section class="section" id="incluye">
+    <div class="section-inner reveal">
+      <div class="section-label center">Qué incluye</div>
+      <h2 class="section-title center">Lo que te llevas</h2>
+      <p class="section-sub center">Cada negocio es distinto, así que cada presupuesto también. Esto es todo lo que puede entrar; qué necesitas tú lo decidimos hablando.</p>
+      <div class="packages-grid">
+        <div class="package-card">
+          <div class="package-name">Hardware</div>
+          <p class="package-desc">Tablet consola central con SynkraOS preinstalado en modo kiosco. Dispositivos adicionales opcionales.</p>
+          <ul class="package-list">
+            <li>Tablet Android bloqueada</li>
+            <li>Instalación en tu local</li>
+            <li>Formación del equipo</li>
+          </ul>
+        </div>
+        <div class="package-card featured">
+          <div class="package-badge">Núcleo del proyecto</div>
+          <div class="package-name">SynkraOS</div>
+          <p class="package-desc">El sistema personalizado con los módulos que tu negocio necesite. Configurado y mantenido por nosotros.</p>
+          <ul class="package-list">
+            <li>Módulos a medida</li>
+            <li>Usuarios y permisos</li>
+            <li>Panel del jefe</li>
+            <li>Actualizaciones continuas</li>
+          </ul>
+        </div>
+        <div class="package-card">
+          <div class="package-name">Web + Soporte</div>
+          <p class="package-desc">Web personalizada para tu negocio y acceso al Centro de Ayuda con soporte prioritario y mantenimiento.</p>
+          <ul class="package-list">
+            <li>Web vinculada al sistema</li>
+            <li>Soporte directo Synkra</li>
+            <li>Copias de seguridad cifradas</li>
+          </ul>
+        </div>
+      </div>
+      <div class="info-banner">
+        <p><strong>No compras online.</strong> Hablamos contigo, entendemos tu negocio y te enviamos un presupuesto cerrado y personalizado. Sin sorpresas.</p>
+        <a class="btn btn-primary" href="#contacto">Quiero mi presupuesto →</a>
+      </div>
+    </div>
+  </section>
+
+  <hr class="sep">
+
+  <!-- CARACTERÍSTICAS -->
+  <section class="section" id="caracteristicas">
+    <div class="section-inner center reveal">
+      <div class="section-label">Características</div>
+      <h2 class="section-title">SynkraOS en acción</h2>
+      <p class="section-sub">Un sistema completo para gestionar tu negocio desde una tablet, un ordenador o los dos a la vez.</p>
+
+      <div class="features-grid">
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">🔐</div>
+          <h3 class="feat-title">Cada uno ve lo suyo</h3>
+          <p class="feat-desc">Entrada segura con roles y permisos. Un empleado no ve la caja ni las nóminas: no es que estén bloqueadas, es que no existen en su pantalla.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">📅</div>
+          <h3 class="feat-title">Gestión de citas</h3>
+          <p class="feat-desc">Agenda completa con estados y recordatorios, sincronizada entre todos los dispositivos del local.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">📦</div>
+          <h3 class="feat-title">Control de stock</h3>
+          <p class="feat-desc">Inventario con alertas automáticas cuando un producto baja del mínimo que tú marques.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">👥</div>
+          <h3 class="feat-title">Gestión de equipo</h3>
+          <p class="feat-desc">Empleados, horarios, turnos y fichajes con firma. Todo centralizado y exportable.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">💰</div>
+          <h3 class="feat-title">Registro de ventas</h3>
+          <p class="feat-desc">Ventas en tiempo real con varios métodos de pago, cierre de caja y métricas del día.</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">🛡️</div>
+          <h3 class="feat-title">Tus datos, tuyos</h3>
+          <p class="feat-desc">Las copias de seguridad van cifradas. Para abrir una necesitamos tu autorización firmada, y queda registrada.</p>
+        </div>
+      </div>
+
+      <div class="info-banner" style="margin-top:32px">
+        <p><strong>Funciona sin internet.</strong> SynkraOS trabaja con la red interna del local. Cuando vuelve la conexión, los dispositivos se ponen al día solos.</p>
+      </div>
+    </div>
+  </section>
+
+  <hr class="sep">
+
+  <!-- FAQ -->
+  <section class="section">
+    <div class="section-inner center reveal">
+      <div class="section-label">FAQ</div>
+      <h2 class="section-title">Preguntas frecuentes</h2>
+      <p class="section-sub">Lo que nos suelen preguntar antes de pedir presupuesto.</p>
+
+      <!-- details/summary: se abre y cierra sin JavaScript, el teclado y los
+           lectores de pantalla lo entienden solos, y no hay altura máxima que
+           corte las respuestas largas. -->
+      <div class="faq-list">
+        <details class="faq-item">
+          <summary class="faq-q">¿Cuánto cuesta?<span aria-hidden="true">+</span></summary>
+          <div class="faq-a">Depende de lo que necesites: no es lo mismo un local con una tablet que un colegio con seis. Por eso no publicamos tarifas: hablamos contigo, vemos qué te hace falta de verdad y te mandamos un presupuesto cerrado, sin compromiso y sin letra pequeña.</div>
+        </details>
+        <details class="faq-item">
+          <summary class="faq-q">¿Tengo que comprar online?<span aria-hidden="true">+</span></summary>
+          <div class="faq-a">No. Synkra no vende por web. Nos contactas, hablamos de tu negocio y te enviamos un presupuesto personalizado sin compromiso.</div>
+        </details>
+        <details class="faq-item">
+          <summary class="faq-q">¿Solo funciona en restaurantes?<span aria-hidden="true">+</span></summary>
+          <div class="faq-a">No. Synkra está pensado para cualquier negocio pequeño: tiendas, peluquerías, clínicas, colegios, talleres, servicios… Configuramos los módulos según lo que necesites.</div>
+        </details>
+        <details class="faq-item">
+          <summary class="faq-q">¿Qué es el modo kiosco?<span aria-hidden="true">+</span></summary>
+          <div class="faq-a">La tablet arranca directamente en SynkraOS y no se puede salir de la aplicación. Ideal para que tu equipo use el sistema sin distracciones, como en las cadenas de restauración.</div>
+        </details>
+        <details class="faq-item">
+          <summary class="faq-q">¿Necesito internet para trabajar?<span aria-hidden="true">+</span></summary>
+          <div class="faq-a">No para el día a día. Los dispositivos se entienden por la red interna del local, así que aunque se caiga la línea se sigue trabajando. Internet hace falta para la copia de seguridad diaria, y si un día no hay, se manda al siguiente.</div>
+        </details>
+        <details class="faq-item">
+          <summary class="faq-q">¿Cuánto tarda la instalación?<span aria-hidden="true">+</span></summary>
+          <div class="faq-a">Depende de la complejidad, pero una instalación estándar puede estar lista en pocos días tras acordar el presupuesto y la configuración.</div>
+        </details>
+        <details class="faq-item">
+          <summary class="faq-q">¿Qué pasa si algo falla?<span aria-hidden="true">+</span></summary>
+          <div class="faq-a">Con el Centro de Ayuda nos hacemos cargo de los fallos de software, y de los de hardware que vengan de origen. Si hay un daño accidental, la reparación o la sustitución corren por cuenta del cliente.</div>
+        </details>
+        <details class="faq-item">
+          <summary class="faq-q">¿Quién puede ver los datos de mi negocio?<span aria-hidden="true">+</span></summary>
+          <div class="faq-a">Solo quien tú digas, y desde la aplicación. Las copias de seguridad están cifradas y nosotros no entramos en ellas: para abrir una parte hace falta que la autorices firmando, y cada apertura queda registrada con la fecha y el motivo.</div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <hr class="sep">
+
+  <!-- CONTACTO -->
+  <section class="section" id="contacto">
+    <div class="section-inner">
+      <div class="contact-grid reveal">
+        <div>
+          <div class="section-label">Contacto</div>
+          <h2 class="section-title">Pide tu<br><span class="dim">presupuesto</span></h2>
+          <p class="section-sub" style="margin-bottom:0">Cuéntanos tu negocio y qué necesitas gestionar. Respondemos en menos de 24 horas. Sin compromiso.</p>
+          <div class="contact-meta">
+            <div class="contact-meta-item"><span aria-hidden="true">✉️</span><a href="mailto:synkraos@gmail.com">synkraos@gmail.com</a></div>
+            <div class="contact-meta-item"><span aria-hidden="true">📍</span>Madrid, España</div>
+            <div class="contact-meta-item"><span aria-hidden="true">🕐</span>Respuesta en menos de 24 h</div>
+          </div>
+        </div>
+        <form class="contact-form-box" id="contact-form" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="c-name">Nombre</label>
+            <input class="form-input" id="c-name" name="nombre" autocomplete="name" placeholder="Tu nombre" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="c-email">Email</label>
+            <input type="email" class="form-input" id="c-email" name="email" autocomplete="email" placeholder="tu@email.com" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="c-phone">Teléfono <span class="form-opt">(opcional)</span></label>
+            <input type="tel" class="form-input" id="c-phone" name="telefono" autocomplete="tel" placeholder="+34 600 000 000">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="c-type">Tipo de negocio</label>
+            <select class="form-input" id="c-type" name="tipo">
+              <option value="">Selecciona</option>
+              <option>Hostelería / Restaurante</option>
+              <option>Retail / Tienda</option>
+              <option>Peluquería / Estética</option>
+              <option>Salud / Clínica</option>
+              <option>Colegio / Formación</option>
+              <option>Taller / Servicios</option>
+              <option>Otro</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="c-msg">¿Qué necesitas gestionar?</label>
+            <textarea class="form-input" id="c-msg" name="mensaje" placeholder="Ej: citas, stock, empleados, ventas del local…" required></textarea>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary btn-full">Enviar por correo</button>
+            <button type="button" class="btn btn-wa btn-full" id="c-wa">
+              <span aria-hidden="true">💬</span> Enviar por WhatsApp
+            </button>
+          </div>
+          <p class="form-hint">El botón de correo abre tu programa de email con el mensaje ya escrito. Si no se abre, usa WhatsApp o escríbenos a <a href="mailto:synkraos@gmail.com">synkraos@gmail.com</a>.</p>
+
+          <p id="c-msg-ok" class="form-msg success" role="status"></p>
+          <p id="c-msg-err" class="form-msg error" role="alert"></p>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- CTA FINAL -->
+  <section class="cta-final">
+    <div class="reveal">
+      <h2>¿Listo para ordenar<br><span class="accent">tu negocio?</span></h2>
+      <p>Hablemos. Te preparamos un presupuesto a medida para tu empresa.</p>
+      <a class="btn btn-primary btn-lg" href="#contacto">Contactar con Synkra</a>
+      <p class="cta-note">Sin permanencia · Presupuesto gratuito · Soporte directo desde Madrid</p>
+    </div>
+  </section>
+
+  </main>
+
+  <!-- FOOTER -->
+  <footer class="footer">
+    <a href="#" class="footer-logo"><img src="assets/synkra-horizontal.png" alt="Synkra" width="110" height="22"></a>
+    <span class="footer-copy">© 2026 Synkra · Madrid</span>
+    <ul class="footer-links">
+      <li><a href="mailto:synkraos@gmail.com">Contacto</a></li>
+      <li><a href="#caracteristicas">Características</a></li>
+    </ul>
+  </footer>
+
+  <script src="js/main.js" defer></script>
+</body>
+</html>
