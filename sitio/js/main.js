@@ -5,11 +5,6 @@
    y el formulario seguiría teniendo el correo escrito debajo.
    ========================================================================== */
 
-/* ⚠️ CAMBIA ESTE NÚMERO por el tuyo, con prefijo y sin espacios ni signos.
-   España: 34 + los nueve dígitos. Mientras esté así, el botón de WhatsApp
-   no aparece: prefiero que no salga a que salga y no escriba a nadie. */
-const WHATSAPP = '';
-
 const EMAIL = 'synkraos@gmail.com';
 
 /* ------------------------------------------------------------------ NAV -- */
@@ -117,7 +112,6 @@ function initForm() {
 
   const ok = document.getElementById('c-msg-ok');
   const err = document.getElementById('c-msg-err');
-  const botonWa = document.getElementById('c-wa');
 
   const avisar = (elemento, texto) => {
     ok.classList.remove('show');
@@ -141,22 +135,6 @@ function initForm() {
     // «enviado», que era mentira la mitad de las veces.
     avisar(ok, `Se abrirá tu programa de correo con el mensaje escrito. Si no se abre, escríbenos a ${EMAIL}.`);
   });
-
-  if (botonWa) {
-    if (!WHATSAPP) {
-      botonWa.remove();
-      return;
-    }
-    botonWa.addEventListener('click', () => {
-      const datos = datosDelFormulario();
-      const problema = faltaAlgo(datos);
-      if (problema) return avisar(err, problema);
-
-      const texto = encodeURIComponent(`Hola, quiero un presupuesto para Synkra.\n\n${textoDelMensaje(datos)}`);
-      window.open(`https://wa.me/${WHATSAPP}?text=${texto}`, '_blank', 'noopener');
-      avisar(ok, 'Se abre WhatsApp con el mensaje preparado. Solo tienes que darle a enviar.');
-    });
-  }
 }
 
 /* --------------------------------------------------------------- RELOJ --- */

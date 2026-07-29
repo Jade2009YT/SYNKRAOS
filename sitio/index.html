@@ -6,9 +6,9 @@
   <title>Synkra — Tecnología a medida para tu negocio</title>
   <meta name="description" content="Synkra diseña ecosistemas digitales a medida para pequeños negocios: tablet bloqueada, SynkraOS, web y soporte. Pide presupuesto sin compromiso.">
 
-  <!-- Sin esto, al mandar synkraos.es por WhatsApp sale un enlace pelado.
-       Con esto sale la tarjeta con título, descripción e imagen. Es de las
-       cosas que más se notan cuando el enlace lo reenvía un cliente. -->
+  <!-- Sin esto, al compartir synkraos.es por mensajería, correo o redes sale
+       un enlace pelado. Con esto sale la tarjeta con título, descripción e
+       imagen. Se nota cuando el enlace lo reenvía un cliente. -->
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://synkraos.es/">
   <meta property="og:title" content="Synkra — Tecnología a medida para tu negocio">
@@ -467,13 +467,8 @@
             <textarea class="form-input" id="c-msg" name="mensaje" placeholder="Ej: citas, stock, empleados, ventas del local…" required></textarea>
           </div>
 
-          <div class="form-actions">
-            <button type="submit" class="btn btn-primary btn-full">Enviar por correo</button>
-            <button type="button" class="btn btn-wa btn-full" id="c-wa">
-              <span aria-hidden="true">💬</span> Enviar por WhatsApp
-            </button>
-          </div>
-          <p class="form-hint">El botón de correo abre tu programa de email con el mensaje ya escrito. Si no se abre, usa WhatsApp o escríbenos a <a href="mailto:synkraos@gmail.com">synkraos@gmail.com</a>.</p>
+          <button type="submit" class="btn btn-primary btn-full">Enviar solicitud de presupuesto</button>
+          <p class="form-hint">Se abrirá tu programa de correo con el mensaje ya escrito. Si no se abre, escríbenos directamente a <a href="mailto:synkraos@gmail.com">synkraos@gmail.com</a>.</p>
 
           <p id="c-msg-ok" class="form-msg success" role="status"></p>
           <p id="c-msg-err" class="form-msg error" role="alert"></p>

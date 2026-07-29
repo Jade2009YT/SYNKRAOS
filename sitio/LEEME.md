@@ -5,25 +5,16 @@ Tu página web, revisada. Misma estructura y mismo aspecto: `index.html`,
 
 ---
 
-## Antes de subirla, tres cosas
+## Antes de subirla, dos cosas
 
 1. **Copia tu carpeta `assets/`** aquí dentro. No la tengo, así que el
    logotipo saldrá roto hasta que la pongas. Hacen falta
    `synkra-horizontal.png` y `logo-square.png`, los mismos de siempre.
 
-2. **Pon tu número de WhatsApp** en `js/main.js`, primera línea:
-
-   ```js
-   const WHATSAPP = '34600111222';   // prefijo + número, sin espacios ni signos
-   ```
-
-   Mientras esté vacío, el botón de WhatsApp no aparece. Es a propósito:
-   prefiero que no salga a que salga y no le escriba a nadie.
-
-3. **Haz una imagen `assets/og.png`** de 1200 × 630 px con el logotipo y la
-   frase de la portada. Es la que se ve cuando alguien manda synkraos.es por
-   WhatsApp. Sin ella sale un enlace pelado, y así es como te van a reenviar
-   la web tus clientes.
+2. **Haz una imagen `assets/og.png`** de 1200 × 630 px con el logotipo y la
+   frase de la portada. Es la que se ve cuando alguien comparte el enlace de
+   synkraos.es. Sin ella sale un enlace pelado, y así es como te van a
+   reenviar la web tus clientes.
 
 ---
 
@@ -102,13 +93,12 @@ abriera el archivo los veía.
 
 ### Cosas que faltaban
 
-- **Etiquetas para compartir** (Open Graph). Ahora synkraos.es mandado por
-  WhatsApp sale con título, descripción e imagen.
-- **Botón de WhatsApp** en el formulario. El de correo abre el programa de
-  email del visitante, y en un móvil sin cuenta configurada no pasa nada de
-  nada: se quedaba mirando la pantalla. Y el mensaje de «enviado» salía
-  siempre, aunque no se hubiera enviado nada. Ahora dice la verdad: «se abrirá
-  tu programa de correo».
+- **Etiquetas para compartir** (Open Graph). Ahora el enlace de synkraos.es
+  sale con título, descripción e imagen en vez de pelado.
+- **El formulario ya no miente.** El mensaje de «enviado» salía siempre,
+  aunque `mailto:` no hubiera abierto nada. Ahora dice lo que de verdad pasa:
+  «se abrirá tu programa de correo», y deja el correo a la vista para
+  escribir directamente.
 - **Colegios** en los sectores y en el desplegable del formulario. Es tu primer
   cliente y no estaba.
 - **Fuentes servidas desde tu propio dominio** en vez de desde Google. Carga
