@@ -270,41 +270,89 @@ const Auth = (() => {
   /* -------------------------------------------------- CUENTAS DE PRUEBA -- */
 
   /**
-   * Rellena el formulario con una cuenta demo. Se mantiene visible solo
-   * mientras existan los datos de demostración originales.
+   * Todas las cuentas de demostración, agrupadas por negocio. Están todas a
+   * propósito: para enseñar la aplicación hace falta poder saltar de la
+   * dirección al empleado sin escribir contraseñas delante del cliente.
+   * Se mantienen visibles solo mientras existan los datos de demostración.
    */
+  const DEMO_GROUPS = [
+    {
+      grupo: 'Synkra · nosotros', cuentas: [
+        { email: 'alvaro@synkra.es', password: 'admin123', label: 'Álvaro Rodrigo', detail: 'Panel global de negocios', icon: '🛡️' },
+        { email: 'santiago@synkra.es', password: 'santiago123', label: 'Santiago López', detail: 'Panel global de negocios', icon: '🛡️' },
+        { email: 'nerea@synkra.es', password: 'nerea123', label: 'Nerea Ortiz', detail: 'Panel global de negocios', icon: '🛡️' },
+      ],
+    },
+    {
+      grupo: 'Colegio Santa Isabel · Malabo', cuentas: [
+        { email: 'direccion@colegiosantaisabel.gq', password: 'esperanza123', label: 'Esperanza Nsue', detail: 'Dirección · lo ve todo', icon: '🎓' },
+        { email: 'tomas@colegiosantaisabel.gq', password: 'tomas123', label: 'Tomás Obiang', detail: 'Tutor · su clase, sin recibos', icon: '📚' },
+      ],
+    },
+    {
+      grupo: 'Clínica Bata Salud · Bata', cuentas: [
+        { email: 'recepcion@batasalud.gq', password: 'pilar123', label: 'Dra. Pilar Mba', detail: 'Dirección médica', icon: '🩺' },
+      ],
+    },
+    {
+      grupo: 'Peluquería Estilo Madrid', cuentas: [
+        { email: 'maria@estilomadrid.com', password: 'maria123', label: 'María García', detail: 'Directora', icon: '💇' },
+        { email: 'juan@estilomadrid.com', password: 'juan123', label: 'Juan López', detail: 'Estilista · vista de empleado', icon: '👤' },
+      ],
+    },
+    {
+      grupo: 'Restaurante La Cocina', cuentas: [
+        { email: 'carlos@lacocina.com', password: 'carlos123', label: 'Carlos Ruiz', detail: 'Gerente', icon: '🍽️' },
+        { email: 'ana@lacocina.com', password: 'ana123', label: 'Ana Martínez', detail: 'Jefa de sala · vista de empleado', icon: '👤' },
+      ],
+    },
+    {
+      grupo: 'Tienda ElectroMadrid', cuentas: [
+        { email: 'pedro@electromadrid.com', password: 'pedro123', label: 'Pedro Sánchez', detail: 'Encargado', icon: '🛒' },
+        { email: 'laura@electromadrid.com', password: 'laura123', label: 'Laura Díaz', detail: 'Dependienta · vista de empleado', icon: '👤' },
+      ],
+    },
+    {
+      grupo: 'Talleres Nervión', cuentas: [
+        { email: 'miguel@talleresnervion.com', password: 'miguel123', label: 'Miguel Torres', detail: 'Jefe de taller', icon: '🔧' },
+        { email: 'ivan@talleresnervion.com', password: 'ivan123', label: 'Iván Prieto', detail: 'Mecánico · vista de empleado', icon: '👤' },
+      ],
+    },
+  ];
+
   function renderDemoAccounts() {
     const container = $('#demo-accounts');
     if (!container) return;
 
-    const demos = [
-      { email: 'alvaro@synkra.es', password: 'admin123', label: 'Synkra Admin', detail: 'Panel global de negocios', icon: '🛡️' },
-      { email: 'direccion@colegiosantaisabel.gq', password: 'esperanza123', label: 'Colegio · Dirección', detail: 'Santa Isabel, Malabo', icon: '🎓' },
-      { email: 'tomas@colegiosantaisabel.gq', password: 'tomas123', label: 'Colegio · Tutor', detail: 'Lo que ve un profesor', icon: '📚' },
-      { email: 'recepcion@batasalud.gq', password: 'pilar123', label: 'Clínica · Dirección', detail: 'Bata Salud', icon: '🩺' },
-      { email: 'maria@estilomadrid.com', password: 'maria123', label: 'Peluquería · Admin', detail: 'Estilo Madrid', icon: '💇' },
-      { email: 'carlos@lacocina.com', password: 'carlos123', label: 'Restaurante · Admin', detail: 'La Cocina', icon: '🍽️' },
-      { email: 'miguel@talleresnervion.com', password: 'miguel123', label: 'Taller · Admin', detail: 'Vehículos y órdenes', icon: '🔧' },
-      { email: 'ana@lacocina.com', password: 'ana123', label: 'Restaurante · Empleada', detail: 'Vista de empleado', icon: '👤' },
-    ];
+    const existe = (email) =>
+      findBusinessUsers(email).length || Store.data.synkraUsers.some((u) => u.email === email);
 
-    const available = demos.filter((demo) => findBusinessUsers(demo.email).length || Store.data.synkraUsers.some((u) => u.email === demo.email));
-    if (!available.length) {
+    const grupos = DEMO_GROUPS
+      .map((g) => ({ ...g, cuentas: g.cuentas.filter((c) => existe(c.email)) }))
+      .filter((g) => g.cuentas.length);
+
+    if (!grupos.length) {
       container.closest('.auth__demo')?.remove();
       return;
     }
 
-    container.innerHTML = available
+    const tarjeta = (demo) => `
+      <button type="button" class="demo-card" data-action="auth:demo"
+              data-email="${esc(demo.email)}" data-password="${esc(demo.password)}">
+        <span class="demo-card__icon" aria-hidden="true">${demo.icon}</span>
+        <span class="demo-card__text">
+          <span class="demo-card__label">${esc(demo.label)}</span>
+          <span class="demo-card__detail">${esc(demo.detail)}</span>
+        </span>
+      </button>`;
+
+    container.innerHTML = grupos
       .map(
-        (demo) => `
-        <button type="button" class="demo-card" data-action="auth:demo"
-                data-email="${esc(demo.email)}" data-password="${esc(demo.password)}">
-          <span class="demo-card__icon" aria-hidden="true">${demo.icon}</span>
-          <span class="demo-card__text">
-            <span class="demo-card__label">${esc(demo.label)}</span>
-            <span class="demo-card__detail">${esc(demo.detail)}</span>
-          </span>
-        </button>`
+        (g) => `
+        <div class="demo-group">
+          <p class="demo-group__title">${esc(g.grupo)}</p>
+          <div class="demo-group__cards">${g.cuentas.map(tarjeta).join('')}</div>
+        </div>`
       )
       .join('');
   }

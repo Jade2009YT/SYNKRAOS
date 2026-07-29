@@ -7,8 +7,9 @@ directora del Colegio Santa Isabel.
 
 ## Las cuentas
 
-En la pantalla de entrada hay botones que rellenan la contraseña solos. No
-hace falta que te aprendas nada, pero aquí las tienes escritas por si acaso.
+**Las catorce están** en la pantalla de entrada como botón, agrupadas por
+negocio: tocas una y entra sola, sin escribir contraseñas delante del cliente.
+Aquí las tienes escritas igualmente, por si acaso.
 
 ### Colegio Santa Isabel (Malabo) · lo que vas a enseñar
 

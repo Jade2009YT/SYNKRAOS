@@ -243,6 +243,15 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 
 .auth__panel {
   width: min(440px, 100%);
+}
+
+/* Con las cuentas de demostración a la vista son catorce tarjetas, y en una
+   columna de 440px la lista se hace interminable. Se ensancha solo cuando ese
+   bloque existe: en una instalación real desaparece y el panel vuelve a ser
+   estrecho. Si el navegador no entiende :has(), se queda en 440 y sigue
+   funcionando igual, solo más largo. */
+.auth__panel:has(.auth__demo) {
+  width: min(680px, 100%);
   padding: clamp(24px, 5vw, 40px);
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   border: 1px solid var(--border);
@@ -285,7 +294,24 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   margin-bottom: 12px;
 }
 
-.demo-grid { display: grid; gap: 8px; }
+.demo-grid { display: grid; gap: 16px; }
+
+/* Son catorce cuentas: agrupadas por negocio se encuentran de un vistazo, en
+   una lista corrida no. */
+.demo-group { display: grid; gap: 6px; }
+.demo-group__title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+/* Tantas columnas como quepan sin apretar el texto. */
+.demo-group__cards {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+}
 
 .demo-card {
   display: flex;
