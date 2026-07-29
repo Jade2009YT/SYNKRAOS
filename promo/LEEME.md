@@ -1,13 +1,39 @@
 # Los vídeos
 
-Tres archivos, listos para usar. Están grabados conduciendo la aplicación de
+Cinco archivos, listos para usar. Están grabados conduciendo la aplicación de
 verdad en un navegador, no montados a mano.
+
+### Los largos · para explicar el producto
 
 | Archivo | Para qué | Duración |
 |---|---|---|
-| `synkraos-promo-vertical.mp4` | Móvil: estados, reels, mensajes | 37 s |
-| `synkraos-corto-vertical.mp4` | El corte breve, solo el golpe del apagón | 20 s |
-| `synkraos-promo-horizontal.mp4` | La portada de synkraos.es | 36 s |
+| `synkraos-largo-vertical.mp4` | El principal. Móvil, reuniones, mensajes | 2:00 |
+| `synkraos-largo-horizontal.mp4` | El mismo, para la web y el ordenador | 2:00 |
+
+Estructura de anuncio de producto, con capítulos rotulados:
+
+1. **Un negocio son mil cosas** — entrada en frío, la agenda del día
+2. **SynkraOS** — la marca
+3. **Al abrir, lo de hoy** — el panel y la agenda
+4. **Cobrar en dos toques** — un cobro de verdad en el TPV, con su ticket
+5. **El stock avisa solo**
+6. **Cada sector, lo suyo** — restaurante (sala y cocina), taller (órdenes y
+   vehículos), colegio (alumnos, notas, recibos)
+7. **Sin internet. Sin luz.** — pasar lista, corte de red, y la vuelta
+8. **Cada uno ve lo suyo** — la pantalla de un empleado
+9. **Tus datos** — copias cifradas y firma
+10. **Tablet, móvil y ordenador** — cierre y `synkraos.es`
+
+Están pensados para que les pongas voz encima: los rótulos dicen lo justo y
+hay silencios donde encaja la locución.
+
+### Los cortos · para enganchar
+
+| Archivo | Para qué | Duración |
+|---|---|---|
+| `synkraos-promo-vertical.mp4` | Estados, reels | 37 s |
+| `synkraos-corto-vertical.mp4` | Envío en frío a quien no te conoce | 20 s |
+| `synkraos-promo-horizontal.mp4` | Bucle en la portada de synkraos.es | 36 s |
 
 Todos en MP4 (H.264), que es el que traga cualquier móvil, WhatsApp, Instagram
 y navegador.
@@ -16,7 +42,8 @@ y navegador.
 
 ## Lo importante: el apagón no está trucado
 
-En el segundo 11 se le corta la conexión al navegador **de verdad**. Lo que
+En los cortos (segundo 11) y en el capítulo 7 de los largos se le corta la
+conexión al navegador **de verdad**. Lo que
 pasa después es la aplicación reaccionando sola:
 
 - El aviso de arriba pasa a rojo: **«Sin conexión · 5»**
@@ -74,7 +101,9 @@ El guion completo, con los planos que faltan por rodar, está en
 vídeo al día:
 
 ```bash
-node promo/grabar.mjs vertical
+node promo/grabar-largo.mjs vertical      # el de dos minutos
+node promo/grabar-largo.mjs horizontal
+node promo/grabar.mjs vertical            # los cortos
 node promo/grabar.mjs vertical --corto
 node promo/grabar.mjs horizontal
 ```
