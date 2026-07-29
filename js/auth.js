@@ -279,6 +279,9 @@ const Auth = (() => {
 
     const demos = [
       { email: 'alvaro@synkra.es', password: 'admin123', label: 'Synkra Admin', detail: 'Panel global de negocios', icon: '🛡️' },
+      { email: 'direccion@colegiosantaisabel.gq', password: 'esperanza123', label: 'Colegio · Dirección', detail: 'Santa Isabel, Malabo', icon: '🎓' },
+      { email: 'tomas@colegiosantaisabel.gq', password: 'tomas123', label: 'Colegio · Tutor', detail: 'Lo que ve un profesor', icon: '📚' },
+      { email: 'recepcion@batasalud.gq', password: 'pilar123', label: 'Clínica · Dirección', detail: 'Bata Salud', icon: '🩺' },
       { email: 'maria@estilomadrid.com', password: 'maria123', label: 'Peluquería · Admin', detail: 'Estilo Madrid', icon: '💇' },
       { email: 'carlos@lacocina.com', password: 'carlos123', label: 'Restaurante · Admin', detail: 'La Cocina', icon: '🍽️' },
       { email: 'miguel@talleresnervion.com', password: 'miguel123', label: 'Taller · Admin', detail: 'Vehículos y órdenes', icon: '🔧' },

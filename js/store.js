@@ -1357,6 +1357,17 @@ const Store = (() => {
       createdAt: iso(8),
     }));
 
+    cole.tareas = [
+      { id: S.uid('tsk'), userId: userId('tomas@colegiosantaisabel.gq'), titulo: 'Entregar las actas del primer trimestre', descripcion: 'Firmadas por el tutor y la dirección', prioridad: 'alta', estado: 'pendiente', fecha: hoy, assignedBy: userId('direccion@colegiosantaisabel.gq') },
+    ];
+
+    // Una conversación ya empezada: en la demo el chat de soporte no debe
+    // aparecer vacío, porque es justo por donde se pide el permiso de acceso.
+    cole.chatMessages = [
+      { id: S.uid('msg'), fromUserId: userId('direccion@colegiosantaisabel.gq'), fromUserName: 'Esperanza Nsue', contenido: '¿La lista de clase se puede pasar sin internet? Aquí se va la línea a menudo.', fecha: enDiasIso(-2), hora: '08:12', createdAt: iso(2) },
+      { id: S.uid('msg'), fromUserId: 'synkra', fromUserName: 'Soporte Synkra', contenido: 'Sí. La tablet guarda todo en el aparato y se pone al día con las demás cuando vuelve la wifi del colegio. No hace falta internet, solo la red interna.', fecha: enDiasIso(-2), hora: '08:40', leido: true, createdAt: iso(2) },
+    ];
+
     /* --- Clínica Bata Salud --- */
 
     const clin = ensureBusinessData('CLIN-001');

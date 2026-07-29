@@ -452,7 +452,11 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .view {
   grid-area: view;
   padding: var(--pad);
-  padding-bottom: calc(var(--pad) + env(safe-area-inset-bottom));
+  /* El hueco de abajo no es estético: el botón flotante de soporte se dibuja
+     encima de esta zona y, sin él, la última fila de una lista queda debajo
+     y no hay forma de tocarla por mucho que bajes. Pasa justo en pasar
+     lista, que es donde peor sienta. 58px de botón + su separación. */
+  padding-bottom: calc(var(--pad) + 78px + env(safe-area-inset-bottom));
   overflow-y: auto;
   overflow-x: hidden;
   display: grid;
