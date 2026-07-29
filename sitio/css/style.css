@@ -532,7 +532,13 @@ a { color: inherit; }
   margin-bottom: 10px;
 }
 
-.package-desc { font-size: 13px; color: var(--text2); line-height: 1.65; margin-bottom: 16px; font-weight: 300; }
+.package-desc { font-size: 13px; color: var(--text2); line-height: 1.65; margin-bottom: 14px; font-weight: 300; }
+.package-desc strong { color: var(--text); font-weight: 600; }
+
+/* Con tres tarjetas de texto largo, la del medio destacada quedaba más alta
+   que las otras dos y la fila se veía descuadrada. */
+.package-card { display: flex; flex-direction: column; }
+.package-list { margin-top: auto; }
 
 .package-list { list-style: none; display: flex; flex-direction: column; gap: 8px; }
 

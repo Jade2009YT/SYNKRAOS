@@ -35,11 +35,39 @@ Ya no aparece ninguno: ni «Desde 650 €», ni «Desde 400 €», ni «Web 100 
 Soporte 30 €/mes», ni el «30 €/mes» que se te había quedado escondido en una
 respuesta de la FAQ.
 
-En su lugar, la sección se llama **«Lo que te llevas»** y enumera lo que entra
-sin decir cuánto cuesta. Y he añadido una pregunta nueva a la FAQ —*¿cuánto
+En su lugar, la sección se llama **«Lo que te llevas»** y explica qué entra sin
+decir cuánto cuesta. Y he añadido una pregunta nueva a la FAQ —*¿cuánto
 cuesta?*— que responde por qué no hay tarifas, en vez de dejar al visitante con
 la duda. Eso es mejor que quitar los precios y callar: la pregunta se la va a
 hacer igual.
+
+### Los tres cuadros
+
+La sección son ahora tres bloques, en este orden:
+
+1. **SynkraOS** — qué es el sistema: agenda, caja, inventario, personal y
+   documentación en una sola aplicación, configurada por sector y funcionando
+   sin conexión a internet.
+2. **Dispositivos** — el cliente elige marca y modelo, y sobre el equipo no se
+   aplica ningún margen comercial: se repercute el precio de compra. Lo que se
+   cobra es configurarlo, bloquearlo y dejarlo funcionando.
+3. **Soporte y garantía** — tres años incluidos desde la entrega. Synkra asume
+   la gestión y la resolución de todo lo que sea del sistema; los equipos van
+   por la garantía de su fabricante, y la incidencia con la marca la tramita
+   Synkra en nombre del cliente.
+
+La FAQ va en la misma línea: he actualizado la respuesta de «¿qué pasa si algo
+falla?» con los tres años y añadido «¿me obligáis a comprar un dispositivo
+concreto?».
+
+> **Un aviso sobre la garantía del hardware.** En España, desde 2022, la
+> garantía legal de un producto es de tres años y responde **quien lo vende**,
+> no el fabricante. Si tú le compras la tablet al cliente y se la facturas,
+> ante la ley el vendedor eres tú, aunque luego lo tramites con la marca. La
+> web está redactada para no prometer de menos —dice que tramitas tú la
+> incidencia—, pero si vas a facturar equipos, pregúntale a un asesor cómo
+> quieres que aparezca en el contrato. Es la única frase de toda la página con
+> consecuencias legales.
 
 También he borrado del `main.js` la calculadora de precios entera (`PRICES`,
 `qty`, `chgQty`, `updateTotal`, `buildEstimateMessage`…). Ya no estaba en la
