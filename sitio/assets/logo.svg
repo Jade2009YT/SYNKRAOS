@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="Synkra">
+  <defs>
+    <linearGradient id="s" x1="24" y1="20" x2="98" y2="106" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2FB98A"/>
+      <stop offset="1" stop-color="#0B5C44"/>
+    </linearGradient>
+  </defs>
+  <path d="M70 30C44 24 32 38 36 52c4 13 30 13 42 22 12 9 8 24-18 20"
+        fill="none" stroke="url(#s)" stroke-width="20" stroke-linecap="round"/>
+  <circle cx="70" cy="30" r="11.5" fill="#2AAE83"/>
+  <circle cx="70" cy="30" r="4.6" fill="#0B0B0B"/>
+  <circle cx="60" cy="94" r="11.5" fill="#0F6B50"/>
+  <circle cx="60" cy="94" r="4.6" fill="#0B0B0B"/>
+</svg>

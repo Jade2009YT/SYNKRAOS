@@ -480,7 +480,62 @@ const S = (() => {
    *
    * Resuelve con un objeto de valores, o `null` si se cancela.
    */
-  function formModal({ title, subtitle, fields, values = {}, submitLabel = 'Guardar', size = 'md', onValidate }) {
+  /* ------------------------------------------------------------ BORRADORES */
+
+  const BORRADOR_PREFIX = 'synkraos_borrador_';
+  const BORRADOR_HORAS = 24;
+
+  /**
+   * Huella del formulario: su título y con qué datos se abrió. Así el
+   * borrador de "Nuevo alumno" no se cuela en "Editar alumno", ni el de un
+   * alumno en la ficha de otro.
+   */
+  function claveBorrador(title, values) {
+    const base = `${title}|${JSON.stringify(values)}`;
+    let h = 0;
+    for (let i = 0; i < base.length; i += 1) {
+      h = (h << 5) - h + base.charCodeAt(i);
+      h |= 0;
+    }
+    return `${BORRADOR_PREFIX}${(h >>> 0).toString(36)}`;
+  }
+
+  function leerBorrador(clave) {
+    try {
+      const crudo = storage.get(clave);
+      if (!crudo) return null;
+      const { at, valores } = JSON.parse(crudo);
+      if (!at || Date.now() - at > BORRADOR_HORAS * 3600_000) {
+        storage.remove(clave);
+        return null;
+      }
+      return valores;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function guardarBorrador(clave, valores) {
+    try {
+      storage.set(clave, JSON.stringify({ at: Date.now(), valores }));
+    } catch (_) {
+      /* si no cabe el borrador, no se puede hacer más: lo importante ya está guardado */
+    }
+  }
+
+  /**
+   * Formulario en ventana.
+   *
+   * Lo que se va escribiendo se guarda en el aparato mientras se escribe. Si
+   * la tablet se queda sin batería, la aplicación se cierra sola o alguien le
+   * da a atrás sin querer, al volver a abrir el mismo formulario está todo
+   * como se dejó. Se borra al guardar o al cancelar, y caduca en un día.
+   */
+  function formModal({ title, subtitle, fields, values = {}, submitLabel = 'Guardar', size = 'md', onValidate, borrador = true }) {
+    const clave = borrador ? claveBorrador(title, values) : null;
+    const guardado = clave ? leerBorrador(clave) : null;
+    const inicio = guardado ? { ...values, ...guardado } : values;
+
     return Modal.open({
       title,
       subtitle,
@@ -489,13 +544,25 @@ const S = (() => {
         const form = el('form', { class: 'modal__body form', novalidate: 'novalidate' });
         const controls = new Map();
 
+        // Al cerrar hay que dejar de anotar además de borrar: cerrar el
+        // formulario dispara un último `change` en el campo que tenía el
+        // cursor, y ese apunte llegaba después del borrado y resucitaba el
+        // borrador de algo ya guardado.
+        let pendienteBorrador = null;
+        let anotando = Boolean(clave);
+        const olvidarBorrador = () => {
+          anotando = false;
+          clearTimeout(pendienteBorrador);
+          if (clave) storage.remove(clave);
+        };
+
         for (const field of fields) {
           if (field.type === 'static') {
             form.append(el('p', { class: 'field__static', text: field.label }));
             continue;
           }
 
-          const control = buildControl(field, values[field.name]);
+          const control = buildControl(field, inicio[field.name]);
           controls.set(field.name, control);
 
           const errorNode = el('p', { class: 'field__error', id: `e_${field.name}` });
@@ -521,7 +588,12 @@ const S = (() => {
             class: 'btn btn--ghost',
             type: 'button',
             text: 'Cancelar',
-            on: { click: () => api.close(null) },
+            on: {
+              click: () => {
+                olvidarBorrador();
+                api.close(null);
+              },
+            },
           }),
           el('button', { class: 'btn btn--primary', type: 'submit', text: submitLabel }),
         ]);
@@ -592,8 +664,33 @@ const S = (() => {
             return;
           }
           showErrors({});
+          olvidarBorrador();
           api.close(data);
         });
+
+        // Se anota lo escrito con un respiro entre pulsaciones: guardar en
+        // cada tecla haría trabajar al aparato sin necesidad.
+        if (clave) {
+          // Las contraseñas nunca van al borrador: se quedarían escritas en
+          // claro en el aparato hasta que caducase.
+          const secretos = new Set(fields.filter((f) => f.type === 'password').map((f) => f.name));
+          const anotar = () => {
+            if (!anotando) return;
+            clearTimeout(pendienteBorrador);
+            pendienteBorrador = setTimeout(() => {
+              if (!anotando) return;
+              const valores = collect();
+              for (const nombre of secretos) delete valores[nombre];
+              guardarBorrador(clave, valores);
+            }, 400);
+          };
+          form.addEventListener('input', anotar);
+          form.addEventListener('change', anotar);
+        }
+
+        if (guardado) {
+          toast('Recuperado lo que estabas escribiendo.', 'info', 4000);
+        }
 
         return form;
       },

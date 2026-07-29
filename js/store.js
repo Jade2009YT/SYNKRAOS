@@ -713,7 +713,19 @@ const Store = (() => {
       if (sizeMB > STORAGE_WARN_MB) {
         S.toast('Almacenamiento casi lleno. Exporta un backup y archiva datos antiguos.', 'warning', 6000);
       }
-      S.storage.set(DATA_KEY, payload);
+      // Si el almacenamiento del aparato no está disponible, `set` no lanza
+      // error: se queda con el dato en memoria y devuelve false. Sin esta
+      // comprobación la aplicación daba por guardado lo que en realidad se
+      // iba a perder al cerrar, y el usuario no se enteraba hasta el día
+      // siguiente. Vale más un aviso pesado que un día de trabajo perdido.
+      if (S.storage.set(DATA_KEY, payload) === false) {
+        S.toast(
+          'ATENCIÓN: este aparato no está guardando nada. Lo que hagas se perderá al cerrar. Avisa a Synkra antes de seguir.',
+          'error',
+          12000
+        );
+        return false;
+      }
       return true;
     } catch (error) {
       const isQuota = error && (error.name === 'QuotaExceededError' || error.code === 22);
