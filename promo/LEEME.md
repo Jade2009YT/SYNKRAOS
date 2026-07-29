@@ -1,7 +1,25 @@
 # Los vídeos
 
-Cinco archivos, listos para usar. Están grabados conduciendo la aplicación de
+Diez archivos, listos para usar. Están grabados conduciendo la aplicación de
 verdad en un navegador, no montados a mano.
+
+### La campaña · cuatro anuncios
+
+Un mensaje por pieza y el mismo cierre en las cuatro, para que se reconozcan
+como una familia. La tipografía entra palabra a palabra, hay destellos verdes
+entre planos y la imagen se acerca despacio: un explicativo se ve tranquilo, un
+anuncio tiene pulso.
+
+| Archivo | El mensaje | Duración |
+|---|---|---|
+| `synkraos-anuncio-a-vertical.mp4` | **Se va la luz. La app sigue.** El más fuerte | 23 s |
+| `synkraos-anuncio-a-horizontal.mp4` | El mismo, apaisado | 20 s |
+| `synkraos-anuncio-b-vertical.mp4` | **Dos toques.** Cobrar, pasar lista, emitir recibos | 24 s |
+| `synkraos-anuncio-c-vertical.mp4` | **Cada uno ve lo suyo.** Dirección y profesor | 21 s |
+| `synkraos-anuncio-d-vertical.mp4` | **Un programa. Tu sector.** Los cuatro sectores | 33 s |
+
+Los cortes van a intervalos regulares para que la música caiga en su sitio. Si
+solo vas a usar uno, usa el **A**.
 
 ### Los largos · para explicar el producto
 
@@ -101,6 +119,8 @@ El guion completo, con los planos que faltan por rodar, está en
 vídeo al día:
 
 ```bash
+node promo/grabar-anuncios.mjs a          # los anuncios: a, b, c, d
+node promo/grabar-anuncios.mjs a horizontal
 node promo/grabar-largo.mjs vertical      # el de dos minutos
 node promo/grabar-largo.mjs horizontal
 node promo/grabar.mjs vertical            # los cortos
