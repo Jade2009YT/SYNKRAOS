@@ -3146,24 +3146,38 @@ const Views = (() => {
   function espacioPanel() {
     const uso = Store.espacio();
     const tono = uso.mb >= uso.avisoMB ? 'danger' : uso.porcentaje >= 60 ? 'warn' : 'ok';
-    const cifra = (mb) => (mb < 0.1 ? `${Math.round(mb * 1024)} KB` : `${mb.toFixed(2).replace('.', ',')} MB`);
+    const cifra = (mb) =>
+      mb < 0.1
+        ? `${Math.round(mb * 1024)} KB`
+        : mb >= 1024
+        ? `${(mb / 1024).toFixed(1).replace('.', ',')} GB`
+        : `${mb.toFixed(2).replace('.', ',')} MB`;
 
-    const consejo =
-      tono === 'danger'
-        ? 'Casi lleno. Exporta una copia y avisa a Synkra para archivar los cursos anteriores antes de seguir.'
-        : tono === 'warn'
-        ? 'Va llenándose. Cuando pase de 4 MB conviene archivar los cursos anteriores.'
-        : 'Espacio de sobra. Un curso completo de un colegio mediano entra sin problema.';
+    const consejo = !uso.grande
+      ? tono === 'danger'
+        ? 'Casi lleno, y en este navegador solo hay 5 MB. Exporta una copia y avisa a Synkra antes de seguir.'
+        : 'Este navegador solo deja guardar 5 MB. Instalada como aplicación, la misma app dispone de todo el disco del aparato.'
+      : tono === 'danger'
+      ? 'Se está acabando el disco del aparato. Exporta una copia y avisa a Synkra.'
+      : 'Sitio de sobra: no hay que archivar nada ni borrar cursos anteriores. Cabe el histórico completo del colegio.';
+
+    const permanencia =
+      uso.permanente === true
+        ? 'El navegador se ha comprometido a no borrar estos datos para hacer sitio.'
+        : uso.permanente === false
+        ? 'El navegador podría borrar estos datos si el aparato se queda sin disco. Instalada como aplicación no pasa.'
+        : '';
 
     return section(
       'Espacio ocupado',
       `<p class="panel__text">
-         <strong>${esc(cifra(uso.mb))}</strong> de unos ${uso.limiteMB} MB que da este dispositivo · ${uso.porcentaje} %
+         <strong>${esc(cifra(uso.mb))}</strong> de ${esc(cifra(uso.limiteMB))} que da este dispositivo · ${uso.porcentaje < 1 ? 'menos del 1' : uso.porcentaje} %
        </p>
        <div class="gauge gauge--${tono}" role="img" aria-label="Ocupado el ${uso.porcentaje} por ciento">
          <span class="gauge__fill" style="width:${Math.max(uso.porcentaje, 2)}%"></span>
        </div>
        <p class="panel__text">${esc(consejo)}</p>
+       ${permanencia ? `<p class="panel__text panel__text--dim">${esc(permanencia)}</p>` : ''}
        ${
          uso.mayores.length
            ? `<dl class="details">

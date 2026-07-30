@@ -2210,3 +2210,6 @@ body.tv-mode .view { padding: 0; gap: 0; }
 }
 .gauge--warn .gauge__fill { background: var(--warn); }
 .gauge--danger .gauge__fill { background: var(--danger); }
+
+/* Letra secundaria dentro de un panel: matices que no son la frase principal. */
+.panel__text--dim { color: var(--text3); font-size: 13px; }

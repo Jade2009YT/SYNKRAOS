@@ -24,16 +24,22 @@
     registerActions();
     applyTheme(Store.getPrefs().theme || 'dark');
 
-    Store.load();
+    await Store.cargar();
     if (!Store.data.synkraUsers.length && !Store.data.businesses.length) {
       await Store.seedDemoData();
     }
+
+    // Pedirle al navegador que no borre nada cuando el disco vaya justo, y
+    // preguntarle cuánto sitio da. No se espera: la app arranca igual y el
+    // panel de espacio se dibuja después, cuando se entra en Ajustes.
+    Store.medirCapacidad();
+    protegerCierre();
 
     // Si el navegador prohíbe el almacenamiento (navegación privada estricta,
     // cookies bloqueadas, iframe con origen opaco), la app funciona igual
     // durante la sesión pero no guarda nada. Mejor decirlo que perder el
     // trabajo del día sin avisar.
-    if (!S.storage.available) {
+    if (!S.storage.available && !Store.almacenGrande) {
       setTimeout(() => {
         S.toast(
           'Este navegador no permite guardar datos: puedes probar la app, pero los cambios se perderán al cerrar.',
@@ -52,6 +58,22 @@
     startClock();
     hideSplash();
     registerServiceWorker();
+  }
+
+  /**
+   * Guardar en IndexedDB no es instantáneo, así que puede quedar una escritura
+   * a medias cuando la pestaña se va. Al ocultarse (que en un móvil es lo que
+   * pasa de verdad: se cierra la tapa, entra una llamada, se apaga la
+   * pantalla) se termina lo que quede pendiente.
+   */
+  function protegerCierre() {
+    const vaciar = () => {
+      Store.vaciarPendiente();
+    };
+    window.addEventListener('pagehide', vaciar);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') vaciar();
+    });
   }
 
   function hideSplash() {
@@ -4652,10 +4674,7 @@
       });
       if (!second) return;
 
-      // Solo se borran las claves de SynkraOS, no todo el localStorage del dominio.
-      for (const key of ['synkraos_data', 'synkraos_session', 'synkraos_prefs']) {
-        S.storage.remove(key);
-      }
+      await Store.borrarTodo();
       window.location.reload();
     });
   }

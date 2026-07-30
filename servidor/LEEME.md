@@ -162,15 +162,44 @@ sección, igual que está organizada la aplicación:
 datos/respaldos/
   taller-sevilla/
     TALL-001/
-      taller.json      ← vehículos y órdenes
+      taller.json      ← vehículos y órdenes (la copia MÁS NUEVA)
       ventas.json
       equipo.json      ← fichajes, turnos, nóminas
       clientes.json
+      historico/
+        taller/
+          2026-07-28T02-00-00-000Z.json   ← todas las copias anteriores
+          2026-07-29T02-00-00-000Z.json
+          2026-07-30T02-00-00-000Z.json
+        ventas/
+          ...
   colegio-malabo/
     COLE-001/
       colegio.json     ← alumnos, asistencia, notas, recibos
       equipo.json
+      historico/
+        ...
 ```
+
+El archivo suelto de cada sección es siempre **la copia más nueva**: para
+restaurar «lo de ayer» no hay que buscar nada. Debajo, en `historico/`, están
+todas las anteriores con la fecha en el nombre.
+
+Ese histórico es el que salva el caso que de verdad da miedo, que no es perder
+el aparato (para eso basta la última copia) sino que **alguien borre doscientos
+alumnos y nadie lo note hasta la semana siguiente**. Sin histórico, para
+entonces la copia buena ya estaría pisada.
+
+Dos detalles:
+
+- **Si una sección no ha cambiado, no se guarda otra copia.** El local manda la
+  huella del contenido y el NAS la compara con la de la última: en vacaciones,
+  los datos de un colegio no cambian y no tiene sentido guardar treinta copias
+  idénticas.
+- **Por defecto no se borra nada.** Un colegio de 500 alumnos son unos 38 MB por
+  copia, así que cinco años de copias diarias son 69 GB: en un NAS de 16 TB, el
+  0,4 % del disco. Si aun así hiciera falta recortar, `RESPALDO_GUARDAR_DIAS=730`
+  tira las copias de más de dos años.
 
 | Sección | Qué guarda |
 |---|---|

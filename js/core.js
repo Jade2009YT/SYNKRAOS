@@ -216,6 +216,186 @@ const S = (() => {
     };
   })();
 
+  /* ------------------------------------------------------- ALMACÉN GRANDE -- */
+
+  /**
+   * Almacén para los datos del negocio, en IndexedDB.
+   *
+   * `localStorage` da unos 5 MB y no hay manera de pedir más: es un tope del
+   * navegador, no del aparato. En una tablet de 64 GB sobra sitio, así que lo
+   * gordo (alumnos, asistencia, notas, recibos, adjuntos) vive aquí, donde el
+   * navegador reparte según el disco libre y se cuenta en gigas. En
+   * `localStorage` se quedan solo las cosas pequeñas: la sesión, las
+   * preferencias y la configuración del servidor.
+   *
+   * Por fuera parece síncrono aunque no lo sea. `programar` no se espera:
+   * empieza a escribir y, si llega otro guardado mientras esa escritura está
+   * en marcha, se queda solo con el último. Pasar lista guarda el almacén
+   * entero una vez por alumno y solo la última cuenta.
+   *
+   * Cuando IndexedDB no está (un `.html` abierto con doble clic en Chrome, o
+   * navegación privada de Firefox) `disponible` se queda en false y quien
+   * llama vuelve a `localStorage` con sus 5 MB. Por eso la app tiene que
+   * seguir sabiendo funcionar con el tope pequeño.
+   */
+  const almacen = (() => {
+    const BASE = 'synkraos';
+    const TIENDA = 'datos';
+
+    let conexion = null; // Promise<IDBDatabase|null>
+    let listo = null; // true / false una vez comprobado
+    const pendiente = new Map();
+    let escribiendo = null;
+
+    function abrir() {
+      if (conexion) return conexion;
+      conexion = new Promise((resolver) => {
+        let peticion;
+        try {
+          if (!window.indexedDB) return resolver(null);
+          peticion = window.indexedDB.open(BASE, 1);
+        } catch (_) {
+          // Firefox en privado lanza aquí mismo.
+          return resolver(null);
+        }
+        // Si la base no responde (otra pestaña bloqueándola, o el navegador
+        // pidiendo permiso), no se espera para siempre: se sigue con
+        // localStorage y la app arranca.
+        const plazo = setTimeout(() => resolver(null), 3000);
+        const acabar = (valor) => {
+          clearTimeout(plazo);
+          resolver(valor);
+        };
+        peticion.onupgradeneeded = () => {
+          const db = peticion.result;
+          if (!db.objectStoreNames.contains(TIENDA)) db.createObjectStore(TIENDA);
+        };
+        peticion.onsuccess = () => acabar(peticion.result);
+        peticion.onerror = () => acabar(null);
+        peticion.onblocked = () => acabar(null);
+      }).then((db) => {
+        listo = !!db;
+        return db;
+      });
+      return conexion;
+    }
+
+    function operar(modo, trabajo) {
+      return abrir().then(
+        (db) =>
+          new Promise((resolver, rechazar) => {
+            if (!db) return resolver(undefined);
+            let tx;
+            try {
+              tx = db.transaction(TIENDA, modo);
+            } catch (error) {
+              return rechazar(error);
+            }
+            const peticion = trabajo(tx.objectStore(TIENDA));
+            tx.onabort = () => rechazar(tx.error || new Error('transacción abortada'));
+            tx.oncomplete = () => resolver(peticion ? peticion.result : undefined);
+            if (peticion) peticion.onerror = () => rechazar(peticion.error);
+          })
+      );
+    }
+
+    /** Vacía la cola. Solo hay una en marcha; los repetidos se juntan. */
+    async function vaciar(alFallar) {
+      while (pendiente.size) {
+        const [clave, valor] = pendiente.entries().next().value;
+        pendiente.delete(clave);
+        try {
+          await operar('readwrite', (tienda) => tienda.put(valor, clave));
+        } catch (error) {
+          if (alFallar) alFallar(error);
+          else console.error('[SynkraOS] No se pudo guardar:', error);
+        }
+      }
+      escribiendo = null;
+    }
+
+    return {
+      /** Si IndexedDB sirve en este navegador. Hay que `comprobar()` antes. */
+      get disponible() {
+        return listo === true;
+      },
+
+      /** Abre la base para saber si se puede usar. Devuelve true/false. */
+      async comprobar() {
+        await abrir();
+        return listo === true;
+      },
+
+      async leer(clave) {
+        try {
+          const valor = await operar('readonly', (tienda) => tienda.get(clave));
+          return valor === undefined ? null : valor;
+        } catch (_) {
+          return null;
+        }
+      },
+
+      /** Escribe y espera. Devuelve true si quedó guardado. */
+      async escribir(clave, valor) {
+        try {
+          await operar('readwrite', (tienda) => tienda.put(valor, clave));
+          return listo === true;
+        } catch (_) {
+          return false;
+        }
+      },
+
+      async borrar(clave) {
+        try {
+          await operar('readwrite', (tienda) => tienda.delete(clave));
+        } catch (_) {
+          /* si no se pudo borrar, tampoco pasa nada */
+        }
+      },
+
+      /** Encola una escritura sin esperarla. */
+      programar(clave, valor, alFallar) {
+        pendiente.set(clave, valor);
+        if (!escribiendo) escribiendo = vaciar(alFallar);
+        return escribiendo;
+      },
+
+      /** Espera a que no quede nada por escribir. */
+      async vaciado() {
+        while (escribiendo) await escribiendo;
+      },
+    };
+  })();
+
+  /**
+   * Cuánto sitio da de verdad este aparato, y si el navegador se ha
+   * comprometido a no borrarlo.
+   *
+   * Sin `persist()` el navegador puede tirar los datos cuando el disco vaya
+   * justo, y en la tablet de un colegio eso es el curso entero. Se pide una
+   * sola vez; en una aplicación instalada se concede sin preguntar.
+   */
+  async function pedirEspacioPermanente() {
+    if (!navigator.storage || !navigator.storage.persist) return null;
+    try {
+      if (await navigator.storage.persisted()) return true;
+      return await navigator.storage.persist();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function medirEspacio() {
+    if (!navigator.storage || !navigator.storage.estimate) return null;
+    try {
+      const { quota, usage } = await navigator.storage.estimate();
+      if (!quota) return null;
+      return { cuota: quota, usado: usage || 0 };
+    } catch (_) {
+      return null;
+    }
+  }
+
   /* ------------------------------------------------------------- TOASTS -- */
 
   const TOAST_ICONS = { success: '✅', error: '⛔', warning: '⚠️', info: '💡' };
@@ -1097,7 +1277,8 @@ const S = (() => {
     parseCsv, columnaCsv, numeroCsv, readFileSmart, pickFile,
     uid, money, number, today, nowTime, parseDate, formatDate, formatDateLong,
     minutesBetween, formatDuration, capitalize, normalize, debounce,
-    storage, toast, beep, Modal, confirm: confirmDialog, formModal, signatureModal, signatureSvg,
+    storage, almacen, pedirEspacioPermanente, medirEspacio,
+    toast, beep, Modal, confirm: confirmDialog, formModal, signatureModal, signatureSvg,
     action, bindDelegation,
     downloadFile, safeFilename, readFileAsDataURL, readFileAsText,
   };

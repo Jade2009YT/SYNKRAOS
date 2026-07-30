@@ -50,11 +50,24 @@ synkra/
         │   └── COLE-001/
         │       ├── colegio.json      ← alumnos, notas, asistencia, recibos
         │       ├── equipo.json       ← fichajes, turnos, nóminas
-        │       └── mensajes.json
+        │       ├── mensajes.json
+        │       └── historico/        ← todas las copias anteriores, por fecha
+        │           ├── colegio/
+        │           │   ├── 2026-07-29T02-00-00-000Z.json
+        │           │   └── 2026-07-30T02-00-00-000Z.json
+        │           └── equipo/
         └── clinica-bata/
             └── CLIN-001/
                 └── ...
 ```
+
+Los archivos sueltos (`colegio.json`, `equipo.json`) son siempre **la copia más
+nueva**: para restaurar lo normal no hay que buscar cuál es. La carpeta
+`historico/` guarda todas las anteriores con la fecha en el nombre, y es la que
+te salva si alguien borra medio colegio y no se nota hasta la semana siguiente.
+
+No se borra ninguna copia por su cuenta: con 16 TB, cinco años de copias
+diarias de un colegio de 500 alumnos son unos 69 GB, el 0,4 % del disco.
 
 **[ ] Hecho**
 

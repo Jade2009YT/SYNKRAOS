@@ -18,8 +18,19 @@ const Store = (() => {
   const SCHEMA_VERSION = 3;
   const SESSION_MAX_AGE_MS = 12 * 60 * 60 * 1000; // 12 h
   const MAX_USERS_PER_BUSINESS = 150;
-  const STORAGE_WARN_MB = 4;
-  const AUDIT_LOG_LIMIT = 500;
+  const STORAGE_WARN_MB = 4; // solo cuando se guarda en localStorage
+
+  /**
+   * Cuántas líneas de histórico se conservan.
+   *
+   * Estaba en 500 porque cada línea competía por los 5 MB de localStorage.
+   * Guardando en IndexedDB caben decenas de miles y no llegan al mega, así que
+   * el histórico deja de ser una ventana de unos días y pasa a ser el registro
+   * completo: quién cobró qué recibo hace ocho meses es exactamente lo que se
+   * consulta cuando una familia reclama.
+   */
+  const AUDIT_LOG_LIMIT = 20000;
+  const AUDIT_LOG_LIMIT_PEQUEÑO = 500;
 
   /** Colecciones que todo negocio debe tener siempre inicializadas. */
   const COLLECTIONS = [
@@ -31,11 +42,18 @@ const Store = (() => {
   ];
 
   /**
-   * Tamaño máximo de un adjunto incrustado. localStorage ronda los 5 MB por
-   * dominio y base64 infla un 33 %, así que por encima de esto se guarda solo
-   * la referencia y se avisa al usuario en lugar de reventar la cuota.
+   * Tamaño máximo de un adjunto incrustado.
+   *
+   * Con localStorage no podía pasar de 0,8 MB: había 5 MB para todo y base64
+   * infla un 33 %, así que un solo justificante escaneado se llevaba una
+   * quinta parte del almacén. En IndexedDB caben gigas, y entonces adjuntar de
+   * verdad el justificante de una falta, el contrato firmado o la ficha médica
+   * escaneada pasa a ser posible. 25 MB cubre un PDF escaneado de varias
+   * páginas; el tope existe solo para que un vídeo pegado por error no se
+   * cuele en la sincronización, que sí va por la wifi de Guinea.
    */
-  const MAX_ATTACHMENT_MB = 0.8;
+  const MAX_ATTACHMENT_MB = 25;
+  const MAX_ATTACHMENT_MB_PEQUEÑO = 0.8;
 
   const MODULE_CATALOG = {
     appointments: { name: 'Citas y reservas', icon: '📅' },
@@ -691,27 +709,85 @@ const Store = (() => {
     return next;
   }
 
-  function load() {
-    let raw = null;
+  /**
+   * Dónde viven los datos: en IndexedDB si el navegador lo permite (gigas), y
+   * si no en `localStorage` (unos 5 MB). Se decide una vez al arrancar y no
+   * vuelve a cambiar durante la sesión.
+   */
+  let enAlmacenGrande = false;
+
+  function datosDeTexto(texto, origen) {
+    if (!texto) return null;
     try {
-      const stored = S.storage.get(DATA_KEY);
-      raw = stored ? JSON.parse(stored) : null;
+      return JSON.parse(texto);
     } catch (error) {
-      console.error('[SynkraOS] Datos corruptos en localStorage:', error);
+      console.error(`[SynkraOS] Datos corruptos en ${origen}:`, error);
+      // El original no se tira: se aparta con la fecha para poder rescatarlo a
+      // mano. Antes esta copia iba a localStorage, donde no cabía justo
+      // cuando más falta hacía.
       try {
-        S.storage.set(`${DATA_KEY}_corrupto_${Date.now()}`, S.storage.get(DATA_KEY) || '');
+        if (enAlmacenGrande) S.almacen.escribir(`${DATA_KEY}_corrupto_${Date.now()}`, texto);
+        else S.storage.set(`${DATA_KEY}_corrupto_${Date.now()}`, texto);
       } catch (_) {
-        /* sin espacio para la copia: seguimos igualmente */
+        /* sin sitio para la copia: seguimos igualmente */
       }
       S.toast('Los datos guardados estaban dañados. Se ha restaurado la demo.', 'warning', 6000);
+      return null;
     }
-    data = normalizeData(raw);
+  }
+
+  /**
+   * Carga los datos y, la primera vez, los muda de `localStorage` a IndexedDB.
+   *
+   * La mudanza tiene que dejar los datos escritos en el sitio nuevo **antes**
+   * de borrarlos del viejo. Si se corta la luz por medio, en el peor caso
+   * quedan las dos copias y la siguiente carga se queda con la nueva.
+   */
+  async function cargar() {
+    enAlmacenGrande = await S.almacen.comprobar();
+
+    let texto = null;
+    if (enAlmacenGrande) {
+      texto = await S.almacen.leer(DATA_KEY);
+      if (!texto) {
+        const viejo = S.storage.get(DATA_KEY);
+        if (viejo) {
+          if (await S.almacen.escribir(DATA_KEY, viejo)) {
+            texto = viejo;
+            S.storage.remove(DATA_KEY); // libera los 5 MB de antes
+          } else {
+            // No se pudo escribir en el sitio nuevo: se sigue con el viejo,
+            // que es lo único que hay.
+            enAlmacenGrande = false;
+            texto = viejo;
+          }
+        }
+      }
+    } else {
+      texto = S.storage.get(DATA_KEY);
+    }
+
+    data = normalizeData(datosDeTexto(texto, enAlmacenGrande ? 'IndexedDB' : 'localStorage'));
     return data;
   }
 
   function save() {
     try {
       const payload = JSON.stringify(data);
+
+      if (enAlmacenGrande) {
+        // IndexedDB no bloquea la interfaz mientras escribe, así que aquí no
+        // se espera: se encola. Un fallo se cuenta cuando ocurre, no ahora.
+        S.almacen.programar(DATA_KEY, payload, (error) => {
+          S.toast(
+            `ATENCIÓN: no se han podido guardar los datos (${error.name || error.message}). Avisa a Synkra antes de seguir.`,
+            'error',
+            12000
+          );
+        });
+        return true;
+      }
+
       const sizeMB = new Blob([payload]).size / (1024 * 1024);
       if (sizeMB > STORAGE_WARN_MB) {
         S.toast('Almacenamiento casi lleno. Exporta un backup y archiva datos antiguos.', 'warning', 6000);
@@ -741,6 +817,20 @@ const Store = (() => {
       );
       return false;
     }
+  }
+
+  /** Deja escrito lo que quede en la cola. Se llama al cerrar la pestaña. */
+  const vaciarPendiente = () => S.almacen.vaciado();
+
+  /**
+   * Borra los datos de SynkraOS de los dos almacenes. Solo las claves de la
+   * aplicación: en un navegador puede haber otras cosas del mismo dominio.
+   */
+  async function borrarTodo() {
+    for (const clave of ['synkraos_data', 'synkraos_session', 'synkraos_prefs']) {
+      S.storage.remove(clave);
+    }
+    if (await S.almacen.comprobar()) await S.almacen.borrar(DATA_KEY);
   }
 
   /* -------------------------------------------------------------- SESIÓN -- */
@@ -842,7 +932,18 @@ const Store = (() => {
    * Se limita a 2.000 y, cuando se llena, se descartan primero los cambios
    * que el servidor ya confirmó.
    */
-  const OUTBOX_LIMIT = 2000;
+  /**
+   * Cuántos cambios sin enviar se aguantan.
+   *
+   * Este número es cuánto tiempo puede estar el colegio sin internet antes de
+   * empezar a perder cambios de verdad. Con 2.000 y los 5 MB de localStorage
+   * eran unos días. En IndexedDB no cuesta nada guardar cien mil anotaciones
+   * (unos 14 MB), y eso son meses: en Guinea, donde la wifi se cae semanas,
+   * la diferencia es entre recuperar el trabajo y no recuperarlo.
+   */
+  const OUTBOX_LIMIT = 100000;
+  const OUTBOX_LIMIT_PEQUEÑO = 2000;
+  const topeSalida = () => (enAlmacenGrande ? OUTBOX_LIMIT : OUTBOX_LIMIT_PEQUEÑO);
 
   /**
    * Anota un cambio para poder subirlo después al servidor.
@@ -879,11 +980,12 @@ const Store = (() => {
       at: new Date().toISOString(),
       by: currentUser ? currentUser.id : null,
     });
-    if (data.outbox.length > OUTBOX_LIMIT) {
+    const tope = topeSalida();
+    if (data.outbox.length > tope) {
       // Primero se tiran los cambios ya confirmados por el servidor; solo si
       // aun así no cabe, se descartan los más antiguos sin sincronizar.
       const pendientes = data.outbox.filter((entry) => !entry.syncedAt);
-      data.outbox = pendientes.length > OUTBOX_LIMIT ? pendientes.slice(-OUTBOX_LIMIT) : pendientes;
+      data.outbox = pendientes.length > tope ? pendientes.slice(-tope) : pendientes;
     }
   }
 
@@ -914,14 +1016,25 @@ const Store = (() => {
   /* ------------------------------------------------------------- ESPACIO -- */
 
   /**
-   * Cuánto ocupan los datos y cuánto sitio queda.
+   * Cuánto ocupan los datos y cuánto sitio queda de verdad.
    *
-   * El navegador da unos 5 MB por dominio y no avisa de nada: el día que se
-   * llena, la escritura falla y el trabajo de esa mañana se pierde. Con esto
-   * la dirección lo ve venir con semanas de margen, y ve además qué es lo que
-   * ocupa, que es lo que hace falta para decidir qué archivar.
+   * El tope depende de dónde estén guardados. En IndexedDB el navegador lo
+   * calcula sobre el disco libre y se cuenta en gigas: en una tablet de 64 GB
+   * son decenas de miles de megas, así que no hay nada que archivar. En
+   * `localStorage` son los 5 MB de siempre, y entonces sí hay que avisar.
+   *
+   * `medirCapacidad` se llama al arrancar porque preguntarlo es asíncrono y
+   * las pantallas se dibujan de golpe.
    */
   const LIMITE_MB = 5;
+  let capacidad = null; // { cuota, usado } del navegador
+  let permanente = null; // true si el navegador se compromete a no borrarlo
+
+  async function medirCapacidad() {
+    permanente = await S.pedirEspacioPermanente();
+    capacidad = await S.medirEspacio();
+    return { capacidad, permanente };
+  }
 
   function pesoEnBytes(valor) {
     try {
@@ -946,12 +1059,21 @@ const Store = (() => {
       }
     }
 
+    // Sin IndexedDB manda el tope pequeño aunque el navegador diga otra cosa:
+    // `estimate()` informa del origen entero, no de los 5 MB de localStorage.
+    const limiteMB = enAlmacenGrande && capacidad ? capacidad.cuota / (1024 * 1024) : LIMITE_MB;
+
     return {
       bytes,
       mb,
-      limiteMB: LIMITE_MB,
-      avisoMB: STORAGE_WARN_MB,
-      porcentaje: Math.min(100, Math.round((mb / LIMITE_MB) * 100)),
+      limiteMB,
+      // En IndexedDB no hay una cifra fija de aviso: se avisa al 80 % de lo
+      // que dé el aparato, que es cuando el navegador empieza a apretar.
+      avisoMB: enAlmacenGrande ? limiteMB * 0.8 : STORAGE_WARN_MB,
+      grande: enAlmacenGrande,
+      permanente,
+      usadoTodoMB: capacidad ? capacidad.usado / (1024 * 1024) : null,
+      porcentaje: Math.min(100, Math.round((mb / limiteMB) * 100)),
       mayores: [...porColeccion.values()].sort((a, b) => b.bytes - a.bytes).slice(0, 4),
     };
   }
@@ -1162,7 +1284,8 @@ const Store = (() => {
       businessId: currentBusiness ? currentBusiness.id : null,
       timestamp: new Date().toISOString(),
     });
-    if (data.auditLog.length > AUDIT_LOG_LIMIT) data.auditLog.length = AUDIT_LOG_LIMIT;
+    const topeHistorico = enAlmacenGrande ? AUDIT_LOG_LIMIT : AUDIT_LOG_LIMIT_PEQUEÑO;
+    if (data.auditLog.length > topeHistorico) data.auditLog.length = topeHistorico;
   }
 
   /* ------------------------------------------------------------ CONSULTAS */
@@ -1738,7 +1861,12 @@ const Store = (() => {
   return {
     // Constantes
     MODULE_CATALOG, BUSINESS_TYPES, BUSINESS_PRESETS, DEFAULT_HOURS, SALES_KIT, DEFAULT_TARIFA,
-    MAX_USERS_PER_BUSINESS, MAX_LOGIN_ATTEMPTS, MAX_ATTACHMENT_MB,
+    MAX_USERS_PER_BUSINESS, MAX_LOGIN_ATTEMPTS,
+
+    // Los topes dependen de dónde se guarde: en IndexedDB son de verdad, y con
+    // los 5 MB de localStorage hay que seguir siendo tacaño.
+    get MAX_ATTACHMENT_MB() { return enAlmacenGrande ? MAX_ATTACHMENT_MB : MAX_ATTACHMENT_MB_PEQUEÑO; },
+    get almacenGrande() { return enAlmacenGrande; },
 
     // Acceso al estado
     get data() { return data; },
@@ -1753,7 +1881,8 @@ const Store = (() => {
     get tarifa() { return data.tarifa; },
 
     // Ciclo de vida
-    load, save, seedDemoData, normalizeData, normalizeBusiness, ensureBusinessData,
+    cargar, save, seedDemoData, normalizeData, normalizeBusiness, ensureBusinessData,
+    vaciarPendiente, medirCapacidad, borrarTodo,
     installSalesKit,
 
     // Sesión y seguridad
