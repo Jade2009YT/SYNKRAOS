@@ -2272,3 +2272,15 @@ body.tv-mode .view { padding: 0; gap: 0; }
 .stat__sub {
   overflow-wrap: anywhere;
 }
+
+/* Sello de estado (registro intacto / manipulado). Un chip con color propio. */
+.sello {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 600;
+  margin-right: 6px;
+}
+.sello--ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.sello--danger { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }

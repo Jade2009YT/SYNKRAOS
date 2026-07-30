@@ -592,6 +592,14 @@ const Store = (() => {
     return { salt, hash: toHex(bits) };
   }
 
+  /** Compara dos cadenas sin filtrar por dónde difieren (tiempo constante). */
+  function tiempoConstanteIguales(a, b) {
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return diff === 0;
+  }
+
   async function verifyPassword(password, salt, expectedHash) {
     if (!expectedHash) return false;
     const { hash } = await hashPassword(password, salt);
@@ -972,18 +980,38 @@ const Store = (() => {
 
   /* -------------------------------------------------------------- SESIÓN -- */
 
+  /*
+     La sesión va firmada con la semilla del aparato.
+
+     La sesión es un papelito que dice «soy el usuario X con el rol Y». Antes
+     era un JSON a pelo: cualquiera escribía `{scope:'synkra'}` en el
+     almacenamiento y al recargar entraba como administrador de Synkra sin la
+     contraseña de nadie. Ahora lleva una firma hecha con la semilla del
+     aparato (la misma del registro encadenado), que no viaja en la propia
+     sesión. Sin conocer la semilla no se puede fabricar una sesión válida, así
+     que inventarse un acceso deja de ser copiar y pegar.
+
+     Honesto hasta el final: la semilla está en este aparato. Quien pueda leer
+     el almacenamiento entero puede leerla y firmar. Por eso esto se combina
+     con el bloqueo por huella o cara: en una tablet bloqueada, al almacenamiento
+     no se llega. La frontera de verdad, cuando exista servidor, es que el rol
+     lo diga el servidor y no un papel guardado en la tablet.
+  */
+  function firmaSesion(datos) {
+    return S.sha256Hex(`sesion|${semillaAuditoria()}|${datos.userId}|${datos.scope}|${datos.businessId || ''}|${datos.timestamp}`);
+  }
+
   function saveSession() {
     if (!currentUser) return;
     try {
-      S.storage.set(
-        SESSION_KEY,
-        JSON.stringify({
-          userId: currentUser.id,
-          scope: currentUser.role === 'synkra_admin' ? 'synkra' : 'business',
-          businessId: currentBusiness ? currentBusiness.id : null,
-          timestamp: Date.now(),
-        })
-      );
+      const datos = {
+        userId: currentUser.id,
+        scope: currentUser.role === 'synkra_admin' ? 'synkra' : 'business',
+        businessId: currentBusiness ? currentBusiness.id : null,
+        timestamp: Date.now(),
+      };
+      datos.firma = firmaSesion(datos);
+      S.storage.set(SESSION_KEY, JSON.stringify(datos));
     } catch (error) {
       console.warn('[SynkraOS] No se pudo guardar la sesión:', error);
     }
@@ -1004,6 +1032,14 @@ const Store = (() => {
     if (!session || !session.userId) return clearSession();
 
     if (!session.timestamp || Date.now() - session.timestamp > SESSION_MAX_AGE_MS) return clearSession();
+
+    // La firma tiene que cuadrar con la semilla de este aparato. Una sesión
+    // fabricada a mano (o copiada de otra tablet) no la lleva bien y no entra.
+    // Comparación de tiempo constante para no filtrar la firma byte a byte.
+    const esperada = firmaSesion(session);
+    if (!session.firma || !tiempoConstanteIguales(String(session.firma), esperada)) {
+      return clearSession();
+    }
 
     if (session.scope === 'synkra') {
       const user = data.synkraUsers.find((candidate) => candidate.id === session.userId);
@@ -1433,8 +1469,45 @@ const Store = (() => {
 
   /* -------------------------------------------------------------- AUDIT -- */
 
+  /*
+     El registro va encadenado con hash, como la contabilidad de un banco.
+
+     Cada línea lleva el hash de la anterior más su propio contenido. Cambiar o
+     borrar una línea de en medio rompe la cadena a partir de ahí, y eso se
+     nota: `auditoríaIntacta()` lo detecta. Es la única defensa honesta que
+     tiene una app que vive en la tablet del cliente. No impide que alguien con
+     el aparato edite el disco —eso no lo impide nada que corra en el aparato—,
+     pero sí que lo haga sin dejar rastro: si toca el dinero y no rehace toda
+     la cadena (que exige conocer el esquema y la semilla del aparato), salta.
+
+     La semilla es propia de cada instalación. Sin ella, dos tablets
+     calcularían los mismos hashes y se podría copiar un tramo de cadena de una
+     a otra.
+  */
+  const SEMILLA_KEY = 'synkraos_semilla';
+
+  function semillaAuditoria() {
+    let semilla = S.storage.get(SEMILLA_KEY);
+    if (!semilla) {
+      const bytes = new Uint8Array(16);
+      (window.crypto || window.msCrypto).getRandomValues(bytes);
+      semilla = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+      S.storage.set(SEMILLA_KEY, semilla);
+    }
+    return semilla;
+  }
+
+  /** El contenido que entra en el hash. El propio hash queda fuera. */
+  const cuerpoAuditoria = (entrada) =>
+    `${entrada.prev || ''}|${entrada.id}|${entrada.action}|${entrada.details}|${entrada.userId || ''}|${entrada.businessId || ''}|${entrada.timestamp}`;
+
+  const hashAuditoria = (entrada) => S.sha256Hex(`${semillaAuditoria()}|${cuerpoAuditoria(entrada)}`);
+
   function logAction(action, details = '') {
-    data.auditLog.unshift({
+    // La cadena crece por el principio (unshift): la línea 0 es la más nueva,
+    // así que su «anterior» es la que hoy está en la 0.
+    const prev = data.auditLog[0] ? data.auditLog[0].hash : '';
+    const entrada = {
       id: S.uid('log'),
       action,
       details,
@@ -1442,9 +1515,49 @@ const Store = (() => {
       userName: currentUser ? currentUser.name : 'Sistema',
       businessId: currentBusiness ? currentBusiness.id : null,
       timestamp: new Date().toISOString(),
-    });
+      prev,
+    };
+    entrada.hash = hashAuditoria(entrada);
+    data.auditLog.unshift(entrada);
+
     const topeHistorico = enAlmacenGrande ? AUDIT_LOG_LIMIT : AUDIT_LOG_LIMIT_PEQUEÑO;
     if (data.auditLog.length > topeHistorico) data.auditLog.length = topeHistorico;
+  }
+
+  /**
+   * Recorre la cadena y dice hasta dónde está intacta.
+   *
+   * Devuelve el número de líneas que han cambiado o desaparecido. Cero es que
+   * nadie ha tocado el histórico por debajo. Cualquier otra cosa es que
+   * alguien editó el disco a mano: es lo que Synkra mira si un cuadre no sale.
+   */
+  function auditoriaIntacta(registro = data.auditLog) {
+    let rotas = 0;
+    let verificadas = 0;
+    for (let i = 0; i < registro.length; i += 1) {
+      const entrada = registro[i];
+      if (!entrada || typeof entrada !== 'object') {
+        rotas += 1;
+        continue;
+      }
+      // Las líneas de antes de que existiera la cadena no llevan hash: no se
+      // pueden verificar, pero tampoco son un fallo. La protección empieza en
+      // la primera línea firmada.
+      if (!entrada.hash) continue;
+      verificadas += 1;
+
+      // El propio hash tiene que cuadrar con el contenido. Esto ya detecta
+      // cualquier edición de la línea.
+      if (entrada.hash !== hashAuditoria(entrada)) {
+        rotas += 1;
+        continue;
+      }
+      // Y el enlace con la anterior, salvo en la más vieja firmada: su anterior
+      // pudo recortarse por antigüedad, o ser una línea heredada sin hash.
+      const siguiente = registro[i + 1];
+      if (siguiente && siguiente.hash && (entrada.prev || '') !== siguiente.hash) rotas += 1;
+    }
+    return { intacta: rotas === 0, rotas, total: registro.length, verificadas };
   }
 
   /* ------------------------------------------------------------ CONSULTAS */
@@ -2066,6 +2179,6 @@ const Store = (() => {
     get synkra() { return data.synkra; },
 
     // Auditoría y preferencias
-    logAction, getPrefs, setPref,
+    logAction, auditoriaIntacta, getPrefs, setPref,
   };
 })();

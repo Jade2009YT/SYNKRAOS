@@ -3146,6 +3146,43 @@ const Views = (() => {
    * Espacio ocupado. Se enseña siempre, no solo cuando ya va justo: enterarse
    * el día que el aparato deja de guardar es enterarse tarde.
    */
+  /**
+   * Estado del registro de acciones: si alguien ha tocado el histórico.
+   *
+   * Solo para quien manda (admin del negocio o Synkra): es una herramienta de
+   * control, no algo que enseñar a un empleado.
+   */
+  function integridadPanel() {
+    if (!Store.isBusinessAdmin() && !Store.isSynkraAdmin()) return '';
+    const r = Store.auditoriaIntacta();
+
+    if (r.intacta) {
+      return section(
+        'Registro de actividad',
+        `<p class="panel__text">
+           <span class="sello sello--ok">✓ Intacto</span>
+           ${r.verificadas} ${r.verificadas === 1 ? 'acción firmada' : 'acciones firmadas'} y sin manipular.
+         </p>
+         <p class="panel__text panel__text--dim">
+           Cada acción (cobros, altas, bajas) se firma encadenada con la anterior. Si alguien
+           editara o borrara una línea para tapar algo, aquí se vería.
+         </p>`
+      );
+    }
+
+    return section(
+      'Registro de actividad',
+      `<p class="panel__text">
+         <span class="sello sello--danger">⚠ Manipulado</span>
+         Se han detectado <strong>${r.rotas} ${r.rotas === 1 ? 'línea alterada' : 'líneas alteradas'}</strong> en el histórico.
+       </p>
+       <p class="panel__text">
+         Alguien ha editado o borrado el registro de acciones de este dispositivo. Avisa a Synkra:
+         es señal de que se ha tocado el almacenamiento por fuera de la aplicación.
+       </p>`
+    );
+  }
+
   function espacioPanel() {
     const uso = Store.espacio();
     const tono = uso.mb >= uso.avisoMB ? 'danger' : uso.porcentaje >= 60 ? 'warn' : 'ok';
@@ -3275,6 +3312,7 @@ const Views = (() => {
       ${businessSections}
       ${syncPanel()}
       ${espacioPanel()}
+      ${integridadPanel()}
       ${section(
         'Copia de seguridad',
         `<p class="panel__text">Los datos viven en este dispositivo. Exporta una copia con regularidad.</p>

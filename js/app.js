@@ -2990,6 +2990,7 @@
           createdAt: new Date().toISOString(),
         });
       }
+      Store.logAction('recibos_emitidos', `${pendientes.length} recibos de ${mes} · ${money(total)}`);
       commit(`${pendientes.length === 1 ? '1 recibo emitido' : `${pendientes.length} recibos emitidos`} · ${S.money(total)}`);
     });
 
@@ -3022,11 +3023,16 @@
         metodo: values.metodo,
         cobradoEl: S.today(),
       });
+      // El dinero deja rastro: quién cobró, a quién, cuánto y cómo. Va al
+      // registro encadenado, así que borrarlo después se nota.
+      Store.logAction('recibo_cobrado', `${Views.alumnoName(recibo.alumnoId)} · ${money(values.importe)} · ${values.metodo}`);
       commit(`Cobrado ${S.money(values.importe)}`);
     });
 
     S.action('recibos:delete', async ({ id }) => {
+      const recibo = Store.bucket().recibos.find((r) => r.id === id);
       if (!(await confirmDelete('este recibo'))) return;
+      Store.logAction('recibo_borrado', recibo ? `${Views.alumnoName(recibo.alumnoId)} · ${money(recibo.importe)}${recibo.estado === 'cobrado' ? ' · estaba cobrado' : ''}` : id);
       removeFrom('recibos', id);
       commit('Recibo eliminado');
     });
