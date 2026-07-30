@@ -497,6 +497,19 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   position: relative;
 }
 .nav-item:hover { background: var(--surface); color: var(--text); }
+
+/* «Ver todo». No es una sección, así que no compite con ellas: va más
+   apagada, más pequeña y separada por una línea. */
+.nav-item--mas {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius) var(--radius);
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+.nav-item--mas:hover { background: transparent; color: var(--text-muted); }
+.nav-item--mas .nav-item__icon { font-size: 12px; }
 .nav-item.is-active {
   color: var(--text);
   font-weight: 600;

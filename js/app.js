@@ -161,8 +161,17 @@
 
   const MOBILE_NAV_SLOTS = 5;
 
+  /**
+   * El menú arranca corto. Las secciones que no hacen falta el primer día
+   * quedan detrás de «Ver todo», y la elección se recuerda por dispositivo:
+   * quien las quiere siempre a la vista las pone una vez y ya está.
+   */
+  const menuCompleto = () => Store.getPrefs().menuCompleto === true;
+
   function buildNavigation() {
-    const views = Views.available();
+    const todo = menuCompleto();
+    const views = Views.available({ todo, incluir: currentView });
+    const escondidas = todo ? 0 : Views.cuantasAvanzadas();
 
     $('#sidebar-nav').innerHTML = views
       .map(
@@ -172,10 +181,19 @@
         <span class="nav-item__label">${esc(view.label)}</span>
       </button>`
       )
-      .join('');
+      .join('') +
+      (escondidas || todo
+        ? `<button class="nav-item nav-item--mas" data-action="ui:menu-todo">
+             <span class="nav-item__icon" aria-hidden="true">${todo ? '▴' : '▾'}</span>
+             <span class="nav-item__label">${todo ? 'Ver menos' : `Ver todo (${escondidas})`}</span>
+           </button>`
+        : '');
 
     const primary = views.slice(0, MOBILE_NAV_SLOTS);
-    const overflow = views.slice(MOBILE_NAV_SLOTS);
+    // En la barra de abajo, «Más» se decide con TODAS las secciones, no con
+    // las que se estén viendo: en el móvil no hay un «Ver todo», así que las
+    // avanzadas tienen que seguir alcanzándose desde ahí.
+    const overflow = Views.available().slice(MOBILE_NAV_SLOTS);
 
     $('#bottom-nav').innerHTML =
       primary
@@ -419,11 +437,20 @@
     /* — Navegación — */
     S.action('nav:go', ({ view }) => navigate(view));
     S.action('nav:more', showMoreMenu);
-    for (const shortcut of ['inicio', 'agenda', 'pos', 'ventas', 'inventario', 'tareas', 'equipo', 'soporte', 'clientes', 'vehiculos', 'licencias', 'facturacion', 'contratosSynkra', 'crm', 'alertas', 'negocios']) {
+    for (const shortcut of ['inicio', 'agenda', 'pos', 'ventas', 'inventario', 'tareas', 'equipo', 'soporte', 'clientes', 'vehiculos', 'asistencia', 'alumnos', 'notas', 'recibos', 'licencias', 'facturacion', 'contratosSynkra', 'crm', 'alertas', 'negocios']) {
       S.action(`nav:${shortcut}`, () => navigate(shortcut));
     }
 
     S.action('ui:toggle-sidebar', () => document.body.classList.toggle('sidebar-collapsed'));
+
+    S.action('ui:menu-todo', () => {
+      Store.setPref('menuCompleto', !menuCompleto());
+      buildNavigation();
+      // Se vuelve a marcar la sección activa, que se pierde al repintar.
+      for (const node of S.$$('[data-view]')) {
+        node.classList.toggle('is-active', node.dataset.view === currentView);
+      }
+    });
 
     /* — Filtros y búsquedas genéricos — */
     for (const name of Object.keys(Views.ui.filters)) {

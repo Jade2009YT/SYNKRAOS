@@ -231,6 +231,40 @@ const Views = (() => {
         value: String(agenda.length), sub: `${pendientes.length} por atender`,
       });
     }
+    /* Un colegio no vende ni tiene citas, así que se quedaba con una sola
+       tarjeta: «equipo fichado». La primera pantalla que ve la dirección
+       tiene que decirle lo suyo, no lo de una tienda. */
+    const matriculados = data.alumnos.filter((a) => a.estado !== 'baja');
+    if (Store.hasModule('students')) {
+      stats.push({
+        icon: '🎓', label: 'Alumnos', value: String(matriculados.length),
+        sub: `${data.clases.length} ${data.clases.length === 1 ? 'clase' : 'clases'}`,
+      });
+    }
+    if (Store.hasModule('attendance')) {
+      const listaHoy = data.asistencias.filter((a) => a.fecha === today);
+      const yaMarcados = new Set(listaHoy.map((a) => a.alumnoId));
+      const sinPasar = matriculados.filter((a) => !yaMarcados.has(a.id)).length;
+      const faltas = listaHoy.filter((a) => a.estado === 'falta').length;
+      stats.push({
+        icon: '📋', label: 'Sin pasar lista', value: String(sinPasar),
+        sub: sinPasar
+          ? `de ${matriculados.length} alumnos`
+          : faltas ? `${faltas} ${faltas === 1 ? 'falta' : 'faltas'} hoy` : 'Lista completa',
+        tone: sinPasar ? 'warn' : 'ok',
+      });
+    }
+    if (Store.hasModule('tuition')) {
+      const mes = today.slice(0, 7);
+      const sinCobrar = data.recibos.filter((r) => r.mes === mes && r.estado !== 'cobrado');
+      const importe = sinCobrar.reduce((sum, r) => sum + (Number(r.importe) || 0), 0);
+      stats.push({
+        icon: '🧾', label: 'Cuotas sin cobrar', value: String(sinCobrar.length),
+        sub: sinCobrar.length ? money(importe) : 'Todo cobrado este mes',
+        tone: sinCobrar.length ? 'warn' : 'ok',
+      });
+    }
+
     if (Store.hasModule('employees')) {
       stats.push({ icon: '👥', label: 'Equipo fichado', value: `${fichados.size}/${equipo.length}`, sub: 'Ahora mismo' });
     }
@@ -247,6 +281,9 @@ const Views = (() => {
       Store.hasModule('pos') && { icon: '🖥️', label: 'Abrir TPV', action: 'nav:pos' },
       Store.hasModule('sales') && { icon: '💰', label: 'Registrar venta', action: 'ventas:new' },
       Store.hasModule('inventory') && { icon: '📦', label: 'Añadir producto', action: 'inventario:new' },
+      Store.hasModule('attendance') && { icon: '📋', label: 'Pasar lista', action: 'nav:asistencia' },
+      Store.hasModule('students') && { icon: '🎓', label: 'Matricular alumno', action: 'alumnos:new' },
+      Store.hasModule('tuition') && { icon: '🧾', label: 'Emitir recibos', action: 'recibos:emitir' },
     ].filter(Boolean);
 
     const proximas = agenda
@@ -3252,16 +3289,48 @@ const Views = (() => {
   };
 
   /** Vistas disponibles para el usuario actual, en orden de menú. */
-  function available() {
+  /**
+   * Secciones que no hacen falta el primer día.
+   *
+   * Un colegio abría la aplicación y se encontraba catorce apartados en la
+   * barra: inicio, alumnos, asistencia, notas, recibos, equipo, turnos,
+   * tareas, ausencias, nóminas, mensajes, contratos, soporte y ajustes. Eso
+   * no se lee como «completo», se lee como «complicado», y lo que parece
+   * complicado no se compra.
+   *
+   * Estas se guardan detrás de «Ver todo». No se quitan: siguen ahí, a un
+   * toque, y en el móvil siguen saliendo en «Más».
+   */
+  const AVANZADAS = new Set([
+    'ventas', 'servicios', 'clientes', 'delivery',
+    'equipo', 'turnos', 'tareas', 'ausencias', 'nominasAdmin', 'nominas',
+    'bandeja', 'contratos', 'documentos', 'vacaciones', 'mensajes',
+    // Soporte también: la administración ya tiene el botón flotante de
+    // «Habla con Synkra», y es el único perfil que ve esta sección. Tenerla
+    // dos veces en pantalla no ayuda a nadie.
+    'soporte',
+  ]);
+
+  /**
+   * @param {{ todo?: boolean, incluir?: string }} opciones
+   *   `todo` trae también las avanzadas. `incluir` fuerza una sección aunque
+   *   sea avanzada: hace falta para no dejar al usuario en una pantalla que
+   *   no aparece en su propio menú.
+   */
+  function available({ todo = true, incluir = null } = {}) {
     const role = Store.isSynkraAdmin() ? 'synkra' : Store.isBusinessAdmin() ? 'admin' : 'empleado';
     return MENU_ORDER[role]
       .map((id) => ({ id, ...registry[id] }))
       .filter((view) => view.roles && view.roles.includes(role))
-      .filter((view) => !view.module || Store.hasModule(view.module));
+      .filter((view) => !view.module || Store.hasModule(view.module))
+      .filter((view) => todo || !AVANZADAS.has(view.id) || view.id === incluir);
   }
 
+  /** Cuántas quedan escondidas, para poder decirlo en el botón. */
+  const cuantasAvanzadas = () => available().length - available({ todo: false }).length;
+
   return {
-    registry, available, ui,
+    registry, available, cuantasAvanzadas, ui,
     stateBadge, emptyState, listRow, section,
     staffName, openFichaje, openDescanso, workedMinutesToday, agendaItems, isRestaurant,
     monthMinutes, monthExtraMinutes, EXTRA_RATE,
