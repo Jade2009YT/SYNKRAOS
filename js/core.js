@@ -971,7 +971,11 @@ const S = (() => {
   async function readFileSmart(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const utf8 = new TextDecoder('utf-8').decode(bytes);
-    if (!utf8.includes('�')) return utf8;
+    // \uFFFD escrito con su código y no con el carácter: el carácter literal
+    // atraviesa varias tuberías (empaquetado, minificado, subida) y en alguna
+    // se recodifica y deja de coincidir. Aquí lo que se compara es exactamente
+    // lo que el decodificador pone cuando no entiende un byte.
+    if (!utf8.includes('\uFFFD')) return utf8;
     try {
       return new TextDecoder('windows-1252').decode(bytes);
     } catch (_) {
