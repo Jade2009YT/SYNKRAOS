@@ -807,7 +807,7 @@ const S = (() => {
    * da a atrás sin querer, al volver a abrir el mismo formulario está todo
    * como se dejó. Se borra al guardar o al cancelar, y caduca en un día.
    */
-  function formModal({ title, subtitle, fields, values = {}, submitLabel = 'Guardar', size = 'md', onValidate, borrador = true }) {
+  function formModal({ title, subtitle, fields, values = {}, submitLabel = 'Guardar', size = 'md', onValidate, borrador = true, dismissable = true }) {
     const clave = borrador ? claveBorrador(title, values) : null;
     const guardado = clave ? leerBorrador(clave) : null;
     const inicio = guardado ? { ...values, ...guardado } : values;
@@ -816,6 +816,9 @@ const S = (() => {
       title,
       subtitle,
       size,
+      // El asistente de primera vez no se puede cerrar sin rellenarlo: sin
+      // negocio no hay nada detrás.
+      dismissible: dismissable,
       build: (api) => {
         const form = el('form', { class: 'modal__body form', novalidate: 'novalidate' });
         const controls = new Map();

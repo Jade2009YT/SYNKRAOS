@@ -324,6 +324,14 @@ const Auth = (() => {
     const container = $('#demo-accounts');
     if (!container) return;
 
+    // En producción no hay cuentas de ejemplo que ofrecer: se quita el bloque
+    // entero para no enseñar botones de demostración a un cliente de verdad.
+    const esProduccion = window.SYNKRA_CONFIG && window.SYNKRA_CONFIG.modo === 'produccion';
+    if (esProduccion) {
+      container.closest('.auth__demo')?.remove();
+      return;
+    }
+
     const existe = (email) =>
       findBusinessUsers(email).length || Store.data.synkraUsers.some((u) => u.email === email);
 

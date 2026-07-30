@@ -32,7 +32,12 @@
     if (!Store.pedirTurno()) avisarSegundaVentana();
     Store.alPerderTurno(avisarSegundaVentana);
     window.addEventListener('pagehide', () => Store.soltarTurno());
-    if (!Store.data.synkraUsers.length && !Store.data.businesses.length) {
+
+    // Primer arranque. En demo se siembra el colegio de ejemplo y las cuentas
+    // de prueba; en producción se arranca limpio y se guía al dueño para crear
+    // su negocio. `modoDemo` lo decide js/config.js (o `build.mjs --produccion`).
+    const vacio = !Store.data.synkraUsers.length && !Store.data.businesses.length;
+    if (vacio && modoDemo()) {
       await Store.seedDemoData();
     }
 
@@ -58,6 +63,18 @@
 
     Auth.init({ onAuthenticated: enterApp });
 
+    // Producción recién instalada, sin ningún negocio: el asistente de primera
+    // vez. Hasta que no se cree el negocio no hay nada que hacer en la app.
+    if (vacio && !modoDemo()) {
+      // El splash se quita ANTES del asistente: si no, tapa el formulario
+      // (el asistente espera a que se rellene, así que nada de después corre).
+      hideSplash();
+      await asistentePrimeraVez();
+      startClock();
+      registerServiceWorker();
+      return;
+    }
+
     // El bloqueo del aparato va ANTES que nada: si esta tablet está bloqueada
     // por huella o cara, no se enseña ni la pantalla de acceso hasta que se
     // desbloquee. Es lo que protege una tablet robada.
@@ -73,6 +90,104 @@
     vigilarInactividad();
     hideSplash();
     registerServiceWorker();
+  }
+
+  /** ¿Esta instalación es la de pruebas (con datos de ejemplo)? */
+  const modoDemo = () => (window.SYNKRA_CONFIG ? window.SYNKRA_CONFIG.modo : 'demo') !== 'produccion';
+
+  /* --------------------------------------------- PRIMERA VEZ ---- */
+
+  /**
+   * Asistente de primer arranque en producción.
+   *
+   * Cuatro datos y el negocio queda montado: nombre, sector, y la cuenta del
+   * dueño. Nada de datos de ejemplo. Al terminar, el dueño entra directamente.
+   */
+  async function asistentePrimeraVez() {
+    $('#auth-screen').hidden = true;
+    $('#app').hidden = true;
+
+    let values = null;
+    while (!values) {
+      values = await S.formModal({
+        title: 'Bienvenido a SynkraOS',
+        subtitle: 'Vamos a configurar tu negocio. Solo se hace una vez.',
+        size: 'lg',
+        dismissable: false,
+        fields: [
+          { name: 'name', label: 'Nombre del negocio', type: 'text', required: true, placeholder: 'Ej. Colegio Santa Isabel' },
+          {
+            name: 'type', label: '¿A qué se dedica?', type: 'select', required: true,
+            options: Object.entries(Store.BUSINESS_TYPES).map(([value, meta]) => ({ value, label: `${meta.icon} ${meta.label}` })),
+          },
+          { name: 'address', label: 'Dirección', type: 'text', placeholder: 'Ciudad, país' },
+          { name: 'phone', label: 'Teléfono', type: 'tel', width: 'half' },
+          { name: 'adminName', label: 'Tu nombre (dueño)', type: 'text', required: true, width: 'half', placeholder: 'Ej. Álvaro' },
+          { name: 'email', label: 'Tu correo (será tu usuario)', type: 'email', required: true },
+          { name: 'password', label: 'Contraseña', type: 'password', required: true, hint: 'Mínimo 6 caracteres' },
+          { name: 'password2', label: 'Repite la contraseña', type: 'password', required: true },
+        ],
+        values: { type: 'colegio' },
+        submitLabel: 'Crear mi negocio',
+        onValidate: (d) => {
+          if (String(d.password).length < 6) return { password: 'Mínimo 6 caracteres' };
+          if (d.password !== d.password2) return { password2: 'Las contraseñas no coinciden' };
+          return null;
+        },
+      });
+    }
+
+    const modules = Store.BUSINESS_PRESETS[values.type] || [];
+    const code = Store.nextBusinessCode(values.type);
+    const business = Store.normalizeBusiness({
+      id: code,
+      code,
+      name: values.name,
+      type: values.type,
+      address: values.address || '',
+      phone: values.phone || '',
+      email: values.email,
+      modules,
+      createdAt: new Date().toISOString(),
+    });
+    Store.data.businesses.push(business);
+    Store.ensureBusinessData(code);
+
+    const { salt, hash } = await Store.hashPassword(values.password);
+    const admin = {
+      id: S.uid('usr'),
+      businessId: code,
+      name: values.adminName,
+      email: values.email,
+      role: 'admin',
+      position: 'Dueño',
+      phone: values.phone || '',
+      salary: 0,
+      status: 'activo',
+      salt,
+      passwordHash: hash,
+      createdAt: new Date().toISOString(),
+    };
+    Store.data.users.push(admin);
+
+    Store.user = admin;
+    Store.business = business;
+    Store.grant = License.grantOf(null);
+    Store.logAction('primer_arranque', `${values.name} (${code})`);
+    Store.saveSession();
+    await Store.guardarYa();
+
+    S.toast(`¡Listo! ${values.name} está montado. Este es tu panel.`, 'success', 6000);
+    enterApp();
+
+    // Sugerir el bloqueo por huella nada más entrar: es una tablet nueva.
+    setTimeout(() => {
+      Seguridad.biometriaDisponible().then((hay) => {
+        if (hay && !Seguridad.bloqueoActivo()) {
+          S.toast('Protege esta tablet: ve a Ajustes → Bloqueo del aparato y registra tu huella o cara.', 'info', 9000);
+        }
+      });
+    }, 3000);
   }
 
   /* ----------------------------------------------------- BLOQUEO ---- */

@@ -16,6 +16,7 @@
 import { readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync, cpSync } from 'fs';
 
 const ORDEN_SCRIPTS = [
+  'js/config.js',
   'js/core.js',
   'js/license.js',
   'js/store.js',
@@ -53,11 +54,19 @@ console.log(`Tipografías incrustadas: ${FUENTES.length} · hoja de estilos ${kb
 
 /* ---------------------------------------------------------------- JS --- */
 
+// `node build.mjs --produccion` empaqueta la versión de lanzamiento: arranca
+// limpia, sin el colegio de ejemplo ni las 14 cuentas de demostración.
+const PRODUCCION = process.argv.includes('--produccion');
+
 const js = ORDEN_SCRIPTS.map((archivo) => {
-  const codigo = readFileSync(archivo, 'utf8');
+  let codigo = readFileSync(archivo, 'utf8');
+  if (archivo === 'js/config.js' && PRODUCCION) {
+    codigo = codigo.replace(/modo: 'demo'/, "modo: 'produccion'");
+  }
   console.log(`  ${archivo.padEnd(18)} ${kb(codigo).padStart(7)}`);
   return `/* ===== ${archivo} ===== */\n${codigo}`;
 }).join('\n\n');
+console.log(`  Modo: ${PRODUCCION ? 'PRODUCCIÓN (limpio)' : 'demo (con datos de ejemplo)'}`);
 
 /* -------------------------------------------------------------- HTML --- */
 
@@ -115,8 +124,11 @@ const completo = [
 const soloContenido = [estilos, marcado, codigo, ''].join('\n');
 
 mkdirSync('dist', { recursive: true });
-writeFileSync('dist/synkraos.html', completo);
-writeFileSync('dist/embed.html', soloContenido);
+// La demo y la de producción conviven: la de pruebas mantiene el nombre de
+// siempre; la de lanzamiento lleva su sufijo para no pisarla.
+const sufijo = PRODUCCION ? '-produccion' : '';
+writeFileSync(`dist/synkraos${sufijo}.html`, completo);
+if (!PRODUCCION) writeFileSync('dist/embed.html', soloContenido);
 
 /* ------------------------------------------------- COMPROBACIONES ------ */
 
@@ -146,7 +158,13 @@ for (const archivo of ['index.html', 'manifest.json', 'sw.js']) {
 for (const carpeta of ['css', 'js', 'assets']) {
   cpSync(carpeta, `www/${carpeta}`, { recursive: true });
 }
-console.log('www/ preparado para empaquetar como aplicación');
+// El .apk/.exe que se entrega a un cliente va en modo producción: se parchea
+// la copia de config.js dentro de www/, sin tocar la fuente.
+if (PRODUCCION) {
+  const cfg = readFileSync('www/js/config.js', 'utf8').replace(/modo: 'demo'/, "modo: 'produccion'");
+  writeFileSync('www/js/config.js', cfg);
+}
+console.log(`www/ preparado para empaquetar como aplicación (${PRODUCCION ? 'producción' : 'demo'})`);
 
 console.log('');
 const comunes = {
