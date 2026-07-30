@@ -156,6 +156,10 @@ body {
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+  /* Sin esto el navegador espera ~300 ms por si el toque va a ser un doble
+     toque para ampliar. En una tablet se nota en cada botón, y pasando lista
+     se nota trescientas sesenta veces al día. */
+  touch-action: manipulation;
   overscroll-behavior: none;
 }
 
@@ -788,6 +792,20 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 
 .list { display: grid; gap: 8px; }
 
+/* `content-visibility` deja que el navegador se salte el trabajo de las filas
+   que no se ven. Una lista de 360 alumnos tardaba 146 ms en aparecer en una
+   tablet barata porque calculaba y pintaba las 360; así solo se ocupa de la
+   docena que cabe en pantalla y del resto se acuerda cuando lleguen.
+
+   `contain-intrinsic-size` es la altura que se le supone a una fila que aún no
+   se ha medido, y tiene que ser la de verdad (104 px, medido): si se queda
+   corta, el navegador cree que la lista es más baja de lo que es y la posición
+   del scroll baila al bajar. El `auto` hace que, una vez medida, use la buena.
+
+   Deliberadamente NO se pone en las filas de pasar lista (`.roll__row`): ahí
+   la lista es una clase, treinta alumnos, y lo que se gana es poco al lado de
+   lo que se arriesga, que es que la lista se mueva bajo el dedo mientras se va
+   marcando de arriba abajo. */
 .row {
   display: flex;
   align-items: center;
@@ -797,6 +815,8 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   border: 1px solid var(--border);
   border-radius: var(--radius);
   transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 104px;
 }
 .row:hover { border-color: var(--border-strong); background: var(--surface-3); }
 
@@ -2043,6 +2063,9 @@ body.tv-mode .view { padding: 0; gap: 0; }
   transition: border-color 0.15s var(--ease), background-color 0.15s var(--ease), color 0.15s var(--ease);
 }
 .mark:hover { border-color: var(--border-strong); color: var(--text); }
+/* Responde al dedo antes de que le dé tiempo a levantarse: el botón se hunde
+   en el momento del toque, sin esperar a que se guarde nada. */
+.mark:active { transform: scale(0.94); }
 
 .mark--ok.is-on { color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
 .mark--warn.is-on { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }

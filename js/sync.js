@@ -299,7 +299,7 @@ const Sync = (() => {
       // que el servidor confirmó.
       if (paquete.length) Store.markSynced(hastaSeq);
 
-      if (bajados) Store.save();
+      if (bajados) Store.guardarYa();
 
       ultimo = {
         at: new Date().toISOString(),

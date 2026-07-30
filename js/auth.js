@@ -30,7 +30,7 @@ const Auth = (() => {
       user.salt = salt;
       user.passwordHash = hash;
       delete user.legacyPassword;
-      Store.save();
+      Store.guardarYa();
       return true;
     }
     return false;
@@ -93,7 +93,7 @@ const Auth = (() => {
         Store.business = null;
         Store.saveSession();
         Store.logAction('login', 'Acceso de administrador Synkra');
-        Store.save();
+        Store.guardarYa();
         onAuthenticated();
         return;
       }
@@ -165,7 +165,7 @@ const Auth = (() => {
       Store.ensureBusinessData(business.id);
       Store.saveSession();
       Store.logAction('login', `Acceso a ${business.name}`);
-      Store.save();
+      Store.guardarYa();
 
       if (licencia.daysLeft !== null && licencia.daysLeft !== undefined && licencia.daysLeft <= 15) {
         S.toast(`Tu licencia caduca en ${licencia.daysLeft} días. Contacta con Synkra para renovarla.`, 'warning', 8000);
@@ -227,7 +227,7 @@ const Auth = (() => {
     Store.business = business;
     Store.ensureBusinessData(business.id);
     Store.logAction('password_set', `Contraseña establecida para ${user.email}`);
-    Store.save();
+    Store.guardarYa();
     Store.saveSession();
 
     hideSetPasswordForm();
@@ -423,7 +423,9 @@ const Auth = (() => {
       });
       if (!confirmed) return;
       Store.logAction('logout', 'Cierre de sesión');
-      Store.save();
+      // Recargar corta cualquier escritura a medias, así que aquí se espera a
+      // que esté todo en el disco antes de irse.
+      await Store.vaciarPendiente();
       Store.clearSession();
       window.location.reload();
     });

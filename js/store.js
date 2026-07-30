@@ -706,6 +706,7 @@ const Store = (() => {
     data = previous;
 
     next.schemaVersion = SCHEMA_VERSION;
+    olvidarResumen();
     return next;
   }
 
@@ -771,7 +772,48 @@ const Store = (() => {
     return data;
   }
 
+  /*
+     Guardar de verdad cuesta caro, y se llamaba en cada toque.
+
+     `JSON.stringify` del almacén entero de un colegio de 360 alumnos son
+     104 ms medidos en una tablet barata, y `save()` completo 141. Pasar lista
+     son 360 toques: 50 segundos de tablet parada solo reescribiendo cosas que
+     no habían cambiado, y con la pantalla bloqueada mientras tanto, porque
+     `stringify` es síncrono.
+
+     Ahora `save()` apunta que hay que guardar y devuelve. El guardado real
+     ocurre una vez, cuando la mano deja de tocar. Diez marcas seguidas
+     escriben una vez, no diez.
+
+     Lo que NO se toca: si el aparato se apaga entre el toque y el guardado se
+     perdería ese último cambio. Por eso el retraso es de 400 ms (menos que lo
+     que se tarda en levantar el dedo y mirar la pantalla), se fuerza el
+     guardado al ocultarse la pestaña y `guardarYa()` sigue existiendo para lo
+     que no puede esperar: cerrar sesión, exportar, cobrar.
+  */
+  const RETRASO_GUARDADO_MS = 400;
+  let guardadoPendiente = null;
+  let ultimoResultado = true;
+
   function save() {
+    clearTimeout(guardadoPendiente);
+    guardadoPendiente = setTimeout(() => {
+      guardadoPendiente = null;
+      guardarYa();
+    }, RETRASO_GUARDADO_MS);
+    // Lo que devuelve es si el guardado anterior fue bien. Quien necesite la
+    // respuesta de verdad tiene que llamar a `guardarYa()`.
+    return ultimoResultado;
+  }
+
+  function guardarYa() {
+    clearTimeout(guardadoPendiente);
+    guardadoPendiente = null;
+    ultimoResultado = escribirAhora();
+    return ultimoResultado;
+  }
+
+  function escribirAhora() {
     try {
       const payload = JSON.stringify(data);
 
@@ -819,14 +861,26 @@ const Store = (() => {
     }
   }
 
-  /** Deja escrito lo que quede en la cola. Se llama al cerrar la pestaña. */
-  const vaciarPendiente = () => S.almacen.vaciado();
+  /**
+   * Deja escrito todo: lo que estaba esperando su turno y lo que ya iba camino
+   * del disco. Se llama al ocultarse la pestaña y antes de cualquier cosa que
+   * no admita perder el último cambio.
+   */
+  async function vaciarPendiente() {
+    if (guardadoPendiente) guardarYa();
+    await S.almacen.vaciado();
+  }
 
   /**
    * Borra los datos de SynkraOS de los dos almacenes. Solo las claves de la
    * aplicación: en un navegador puede haber otras cosas del mismo dominio.
    */
   async function borrarTodo() {
+    // Si quedaba un guardado esperando su turno, saltaría después de borrar y
+    // devolvería a la vida justo lo que se acaba de tirar.
+    clearTimeout(guardadoPendiente);
+    guardadoPendiente = null;
+
     for (const clave of ['synkraos_data', 'synkraos_session', 'synkraos_prefs']) {
       S.storage.remove(clave);
     }
@@ -1129,6 +1183,7 @@ const Store = (() => {
     hoja.at = new Date().toISOString();
     hoja.by = currentUser ? currentUser.id : null;
     touch('asistencias', hoja);
+    olvidarResumen();
     return hoja;
   }
 
@@ -1160,7 +1215,25 @@ const Store = (() => {
    * Pedirlo alumno por alumno recorría el curso completo una vez por cada
    * uno, y con 200 alumnos eso se nota al desplazar la lista.
    */
+  /*
+     El resultado se guarda hasta que la asistencia cambie.
+
+     Recorrer un curso entero son 180 hojas × 360 alumnos = 64.800 entradas, y
+     medido en una tablet barata eran 50 ms. La lista de alumnos lo pedía en
+     cada repintado, y repintar pasa en cada toque. Como la asistencia solo
+     cambia cuando alguien marca, con recalcular entonces basta.
+  */
+  let resumenGuardado = null;
+  let resumenDe = null;
+
+  const olvidarResumen = () => {
+    resumenGuardado = null;
+    resumenDe = null;
+  };
+
   function asistenciaResumen(bucket) {
+    if (resumenGuardado && resumenDe === bucket) return resumenGuardado;
+
     const lista = Array.isArray(bucket?.asistencias) ? bucket.asistencias : [];
     const mapa = new Map();
     for (const hoja of lista) {
@@ -1177,6 +1250,8 @@ const Store = (() => {
         cuenta.dias += 1;
       }
     }
+    resumenGuardado = mapa;
+    resumenDe = bucket;
     return mapa;
   }
 
@@ -1227,6 +1302,7 @@ const Store = (() => {
     const indice = bucket.asistencias.findIndex((hoja) => hoja && hoja.fecha === suya.fecha && !hoja.alumnoId);
     if (indice < 0) bucket.asistencias.push(suya);
     else bucket.asistencias[indice] = fusionarAsistencia(bucket.asistencias[indice], suya);
+    olvidarResumen();
     return true;
   }
 
@@ -1881,7 +1957,7 @@ const Store = (() => {
     get tarifa() { return data.tarifa; },
 
     // Ciclo de vida
-    cargar, save, seedDemoData, normalizeData, normalizeBusiness, ensureBusinessData,
+    cargar, save, guardarYa, seedDemoData, normalizeData, normalizeBusiness, ensureBusinessData,
     vaciarPendiente, medirCapacidad, borrarTodo,
     installSalesKit,
 

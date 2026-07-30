@@ -235,15 +235,30 @@
         : '');
   }
 
-  function navigate(viewId) {
+  /**
+   * Dibuja una vista.
+   *
+   * `conservarSitio` es lo que separa cambiar de pantalla de repintar la que
+   * ya estás mirando. Antes se ponía el scroll a cero siempre, también al
+   * repintar: pasar lista al alumno número veinte te devolvía arriba del todo
+   * en cada marca, y había que volver a bajar con el dedo treinta veces por
+   * clase. Al repintar hay que quedarse donde estabas.
+   */
+  function navigate(viewId, { conservarSitio = false } = {}) {
     const view = Views.registry[viewId];
     if (!view) {
       S.toast('Esa sección no está disponible.', 'warning');
       return;
     }
     currentView = viewId;
+
+    const lienzo = $('#view');
+    const sitio = conservarSitio ? lienzo.scrollTop : 0;
+    const foco = conservarSitio ? recordarFoco() : null;
+
     S.render('#view', view.render());
-    $('#view').scrollTop = 0;
+    lienzo.scrollTop = sitio;
+    if (foco) devolverFoco(foco);
 
     for (const node of S.$$('[data-view]')) {
       node.classList.toggle('is-active', node.dataset.view === viewId);
@@ -305,7 +320,59 @@
     chip.setAttribute('aria-label', `Sincronización: ${texto}. ${detalle}`);
   }
 
-  const refresh = () => navigate(currentView);
+  /**
+   * Repinta la vista actual sin moverte de sitio ni quitarte el teclado.
+   *
+   * Al rehacer el HTML el navegador tira el elemento que tenía el foco, así
+   * que escribir en un buscador perdía el cursor a cada letra. Se apunta quién
+   * lo tenía y por dónde iba, y se le devuelve.
+   */
+  const refresh = () => navigate(currentView, { conservarSitio: true });
+
+  /**
+   * Los buscadores de las listas.
+   *
+   * Antes cada uno repetía lo mismo: guardar el texto, repintar y volver a
+   * poner el cursor a mano, porque repintar se llevaba el foco por delante.
+   * Eso ya lo hace `refresh`. Lo que queda es la espera: repintar a cada letra
+   * costaba 44 ms por pulsación en una tablet barata, y escribir se sentía
+   * pegajoso. Se espera a que la mano pare 140 ms —menos de lo que se tarda en
+   * teclear la siguiente letra— y así escribir «Nchama» repinta una vez en vez
+   * de seis.
+   */
+  const ESPERA_BUSQUEDA_MS = 140;
+  let temporizadorBusqueda = null;
+
+  function buscador(clave) {
+    return (_, input) => {
+      Views.ui.search[clave] = input.value;
+      clearTimeout(temporizadorBusqueda);
+      temporizadorBusqueda = setTimeout(refresh, ESPERA_BUSQUEDA_MS);
+    };
+  }
+
+  function recordarFoco() {
+    const activo = document.activeElement;
+    if (!activo || !activo.dataset || !activo.dataset.input) return null;
+    return {
+      input: activo.dataset.input,
+      inicio: activo.selectionStart,
+      fin: activo.selectionEnd,
+    };
+  }
+
+  function devolverFoco(foco) {
+    const campo = $(`[data-input="${foco.input}"]`);
+    if (!campo) return;
+    campo.focus();
+    // Los campos de fecha o número no admiten selección; da igual, el foco es
+    // lo que importa.
+    try {
+      if (foco.inicio !== null) campo.setSelectionRange(foco.inicio, foco.fin);
+    } catch (_) {
+      /* tipo de campo sin selección */
+    }
+  }
 
   /** Enlaza los formularios que solo existen dentro de ciertas vistas. */
   function attachViewHandlers(viewId) {
@@ -481,34 +548,10 @@
         refresh();
       });
     }
-    S.action('inventario:search', (_, input) => {
-      Views.ui.search.productos = input.value;
-      refresh();
-      const field = $('[data-input="inventario:search"]');
-      if (field) {
-        field.focus();
-        field.setSelectionRange(field.value.length, field.value.length);
-      }
-    });
-    S.action('equipo:search', (_, input) => {
-      Views.ui.search.equipo = input.value;
-      refresh();
-      const field = $('[data-input="equipo:search"]');
-      if (field) {
-        field.focus();
-        field.setSelectionRange(field.value.length, field.value.length);
-      }
-    });
+    S.action('inventario:search', buscador('productos'));
+    S.action('equipo:search', buscador('equipo'));
 
-    S.action('clientes:search', (_, input) => {
-      Views.ui.search.clientes = input.value;
-      refresh();
-      const field = $('[data-input="clientes:search"]');
-      if (field) {
-        field.focus();
-        field.setSelectionRange(field.value.length, field.value.length);
-      }
-    });
+    S.action('clientes:search', buscador('clientes'));
 
     S.action('chat:read', () => {
       for (const mensaje of Store.bucket().chatMessages) mensaje.leido = true;
@@ -2333,15 +2376,7 @@
       S.toast('Presupuesto descargado', 'success');
     });
 
-    S.action('vehiculos:search', (_, input) => {
-      Views.ui.search.vehiculos = input.value;
-      refresh();
-      const field = $('[data-input="vehiculos:search"]');
-      if (field) {
-        field.focus();
-        field.setSelectionRange(field.value.length, field.value.length);
-      }
-    });
+    S.action('vehiculos:search', buscador('vehiculos'));
   }
 
 
@@ -2721,15 +2756,7 @@
       commit(`${alumno.nombre} dado de baja`);
     });
 
-    S.action('alumnos:search', (_, input) => {
-      Views.ui.search.alumnos = input.value;
-      refresh();
-      const field = $('[data-input="alumnos:search"]');
-      if (field) {
-        field.focus();
-        field.setSelectionRange(field.value.length, field.value.length);
-      }
-    });
+    S.action('alumnos:search', buscador('alumnos'));
 
     /* — Asistencia — */
 
@@ -2738,11 +2765,55 @@
       return Store.marcarAsistencia(fecha, alumnoId, estado);
     }
 
-    S.action('asistencia:mark', ({ id, estado }) => {
+    /**
+     * Marcar a un alumno no repinta la pantalla: cambia los cuatro botones de
+     * su fila y los cuatro contadores de arriba, y nada más.
+     *
+     * Es la acción más repetida de un colegio: trescientas sesenta veces al
+     * día. Repintando entero costaba más de un segundo por toque en una tablet
+     * barata, y encima el dedo perdía el sitio. Aquí no se construye HTML ni se
+     * consulta el almacén: se tocan ocho elementos que ya están en pantalla.
+     */
+    S.action('asistencia:mark', ({ id, estado }, boton) => {
       marcar(id, estado);
       Store.save();
-      refresh();
+
+      const fila = boton.closest('.roll__row');
+      if (!fila) return refresh(); // por si cambia el maquetado algún día
+
+      for (const marca of fila.querySelectorAll('.mark')) {
+        const puesta = marca.dataset.estado === estado;
+        marca.classList.toggle('is-on', puesta);
+        marca.setAttribute('aria-pressed', String(puesta));
+      }
+      recontarLista();
     });
+
+    /** Rehace los cuatro contadores de la cabecera de asistencia. */
+    function recontarLista() {
+      const filas = [...document.querySelectorAll('.roll__row')];
+      const cuenta = (clave) => filas.filter((f) => f.querySelector(`.mark[data-estado="${clave}"].is-on`)).length;
+      const presentes = cuenta('presente') + cuenta('retraso');
+      const faltas = cuenta('falta');
+      const justificadas = cuenta('justificada');
+      const sinPasar = filas.length - presentes - faltas - justificadas;
+
+      const rejilla = $('#view .stat-grid');
+      if (!rejilla) return;
+      const tarjetas = rejilla.querySelectorAll('.stat');
+      const valores = [presentes, faltas, justificadas, sinPasar];
+      tarjetas.forEach((tarjeta, i) => {
+        if (i >= valores.length) return;
+        const hueco = tarjeta.querySelector('.stat__value');
+        if (hueco) hueco.textContent = String(valores[i]);
+        // El color de «Faltas» y «Sin pasar» tiene que seguir al número.
+        if (i === 1) tarjeta.classList.toggle('stat--danger', faltas > 0);
+        if (i === 3) {
+          tarjeta.classList.toggle('stat--warn', sinPasar > 0);
+          tarjeta.classList.toggle('stat--ok', sinPasar === 0);
+        }
+      });
+    }
 
     S.action('asistencia:fecha', (_, input) => {
       Views.ui.listaFecha = input.value || S.today();
@@ -3186,7 +3257,7 @@
       Store.ensureBusinessData(business.id);
       Store.saveSession();
       Store.logAction('impersonate', `Acceso administrativo a ${business.name}`);
-      Store.save();
+      Store.guardarYa();
       enterApp();
     });
 
@@ -4528,15 +4599,7 @@
       commit('Nota eliminada');
     });
 
-    S.action('wiki:search', (_, input) => {
-      Views.ui.search.wiki = input.value;
-      refresh();
-      const field = $('[data-input="wiki:search"]');
-      if (field) {
-        field.focus();
-        field.setSelectionRange(field.value.length, field.value.length);
-      }
-    });
+    S.action('wiki:search', buscador('wiki'));
   }
 
   /* --- Informes -------------------------------------------------------------- */
@@ -4644,12 +4707,14 @@
 
           Store.data = parsed; // el setter normaliza y migra el esquema
           Store.logAction('backup_restore', file.name);
-          Store.save();
+          // Recargar corta cualquier escritura a medio camino, y aquí lo que
+          // estaría a medias es la copia que se acaba de restaurar: se espera
+          // a tenerla en el disco antes de irse, no un tiempo fijo a ver si
+          // llega. Con 28 MB en una tablet lenta, «1,2 segundos» no llegaba.
           S.toast('Copia restaurada. Vuelve a iniciar sesión.', 'success');
-          setTimeout(() => {
-            Store.clearSession();
-            window.location.reload();
-          }, 1200);
+          await Store.vaciarPendiente();
+          Store.clearSession();
+          window.location.reload();
         } catch (error) {
           S.toast(`No se pudo restaurar: ${error.message}`, 'error', 6000);
         }
