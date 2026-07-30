@@ -4,7 +4,9 @@ node_modules/
 dist/
 
 # Generado por `node build.mjs`: es una copia de la app para empaquetarla.
+# `www/` es la de pruebas y `www-produccion/` la de lanzamiento.
 www/
+www-produccion/
 
 # Compilación de las aplicaciones instalables.
 android/build/

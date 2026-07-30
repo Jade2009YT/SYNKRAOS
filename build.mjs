@@ -38,6 +38,30 @@ const FUENTES = [
 
 const kb = (texto) => `${Math.round(Buffer.byteLength(texto) / 1024)} KB`;
 
+/*
+   El service worker tiene que precargar TODOS los módulos.
+
+   Se olvidó una vez —faltaban cuatro— y el síntoma es de los malos: la app
+   funciona perfecta en el taller, se instala en la tablet del cliente, y el
+   día que se queda sin cobertura no arranca. Aquí se compara la lista del
+   service worker con lo que se empaqueta de verdad, y si falta alguno el
+   empaquetado se para en vez de entregar algo roto.
+*/
+function revisarServiceWorker() {
+  const sw = readFileSync('sw.js', 'utf8');
+  const faltan = ORDEN_SCRIPTS.filter((archivo) => !sw.includes(`./${archivo}`));
+  if (faltan.length) {
+    console.error(`\n✗ sw.js no precarga: ${faltan.join(', ')}`);
+    console.error('  Añádelos a SHELL o la app no arrancará sin conexión.\n');
+    process.exit(1);
+  }
+  console.log(`✓ sw.js precarga los ${ORDEN_SCRIPTS.length} módulos`);
+}
+revisarServiceWorker();
+
+// La versión sale de package.json: un solo sitio del que acordarse.
+const VERSION_APP = JSON.parse(readFileSync('package.json', 'utf8')).version;
+
 /* --------------------------------------------------------------- CSS --- */
 
 let css = readFileSync('css/style.css', 'utf8');
@@ -60,13 +84,14 @@ const PRODUCCION = process.argv.includes('--produccion');
 
 const js = ORDEN_SCRIPTS.map((archivo) => {
   let codigo = readFileSync(archivo, 'utf8');
-  if (archivo === 'js/config.js' && PRODUCCION) {
-    codigo = codigo.replace(/modo: 'demo'/, "modo: 'produccion'");
+  if (archivo === 'js/config.js') {
+    codigo = codigo.replace(/version: '[^']*'/, `version: '${VERSION_APP}'`);
+    if (PRODUCCION) codigo = codigo.replace(/modo: 'demo'/, "modo: 'produccion'");
   }
   console.log(`  ${archivo.padEnd(18)} ${kb(codigo).padStart(7)}`);
   return `/* ===== ${archivo} ===== */\n${codigo}`;
 }).join('\n\n');
-console.log(`  Modo: ${PRODUCCION ? 'PRODUCCIÓN (limpio)' : 'demo (con datos de ejemplo)'}`);
+console.log(`  Modo: ${PRODUCCION ? 'PRODUCCIÓN (limpio)' : 'demo (con datos de ejemplo)'} · versión ${VERSION_APP}`);
 
 /* -------------------------------------------------------------- HTML --- */
 
@@ -151,33 +176,40 @@ const revisar = (nombre, texto, esperados) => {
  * la aplicación tal cual: dentro del móvil ya no hay red de la que tirar, así
  * que todo tiene que ir incluido.
  */
-mkdirSync('www', { recursive: true });
+/*
+   Cada modo tiene su carpeta. Antes las dos escribían en `www/`, así que el
+   contenido dependía de cuál había sido el último comando: empaquetabas un
+   .apk creyendo que era la versión de lanzamiento y salía la demo con el
+   colegio de ejemplo y las catorce cuentas. Es el tipo de error que no se ve
+   hasta que el cliente abre la tablet.
+*/
+const destinoWww = PRODUCCION ? 'www-produccion' : 'www';
+mkdirSync(destinoWww, { recursive: true });
 for (const archivo of ['index.html', 'manifest.json', 'sw.js']) {
-  copyFileSync(archivo, `www/${archivo}`);
+  copyFileSync(archivo, `${destinoWww}/${archivo}`);
 }
 for (const carpeta of ['css', 'js', 'assets']) {
-  cpSync(carpeta, `www/${carpeta}`, { recursive: true });
+  cpSync(carpeta, `${destinoWww}/${carpeta}`, { recursive: true });
 }
-// El .apk/.exe que se entrega a un cliente va en modo producción: se parchea
-// la copia de config.js dentro de www/, sin tocar la fuente.
-if (PRODUCCION) {
-  const cfg = readFileSync('www/js/config.js', 'utf8').replace(/modo: 'demo'/, "modo: 'produccion'");
-  writeFileSync('www/js/config.js', cfg);
+{
+  let cfg = readFileSync(`${destinoWww}/js/config.js`, 'utf8').replace(/version: '[^']*'/, `version: '${VERSION_APP}'`);
+  if (PRODUCCION) cfg = cfg.replace(/modo: 'demo'/, "modo: 'produccion'");
+  writeFileSync(`${destinoWww}/js/config.js`, cfg);
 }
-console.log(`www/ preparado para empaquetar como aplicación (${PRODUCCION ? 'producción' : 'demo'})`);
+console.log(`${destinoWww}/ preparado para empaquetar como aplicación (${PRODUCCION ? 'producción' : 'demo'})`);
 
 console.log('');
 const comunes = {
   'el arranque': /DOMContentLoaded/,
-  'los 8 módulos': /js\/sync\.js ===/,
+  'todos los módulos': /js\/app\.js ===/,
   'las tipografías': /data:font\/woff2/,
   'el cierre del código': /\}\)\(\);\s*<\/script>/,
 };
-const ok1 = revisar('dist/synkraos.html', completo, { ...comunes, 'el doctype': /^<!DOCTYPE html>/ });
-const ok2 = revisar('dist/embed.html', soloContenido, comunes);
+const ok1 = revisar(`dist/synkraos${sufijo}.html`, completo, { ...comunes, 'el doctype': /^<!DOCTYPE html>/ });
+const ok2 = PRODUCCION ? true : revisar('dist/embed.html', soloContenido, comunes);
 
 if (!ok1 || !ok2) {
   console.error('\nEl empaquetado no ha salido íntegro.');
   process.exit(1);
 }
-console.log(`\n${(statSync('dist/synkraos.html').size / 1024 / 1024).toFixed(2)} MB · listo`);
+console.log(`\n${(statSync(`dist/synkraos${sufijo}.html`).size / 1024 / 1024).toFixed(2)} MB · listo`);

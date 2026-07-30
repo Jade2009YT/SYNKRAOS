@@ -43,7 +43,20 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Preparar los archivos de la app
-        run: node build.mjs
+        # Una etiqueta de versión (v2.5.0) es un lanzamiento: se empaqueta la
+        # versión de producción, sin datos ni cuentas de ejemplo. Los push del
+        # día a día salen en modo demo, que es con lo que se prueba.
+        # El resultado se deja siempre en www/, que es donde lo buscan
+        # Capacitor y Tauri.
+        run: |
+          if [ "${{ startsWith(github.ref, 'refs/tags/v') }}" = "true" ]; then
+            node build.mjs --produccion
+            rm -rf www && mv www-produccion www
+            echo "Empaquetando la versión de PRODUCCIÓN"
+          else
+            node build.mjs
+            echo "Empaquetando la versión de pruebas (demo)"
+          fi
 
       - name: Sincronizar con el proyecto Android
         run: npx cap sync android
@@ -114,7 +127,20 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Preparar los archivos de la app
-        run: node build.mjs
+        # Una etiqueta de versión (v2.5.0) es un lanzamiento: se empaqueta la
+        # versión de producción, sin datos ni cuentas de ejemplo. Los push del
+        # día a día salen en modo demo, que es con lo que se prueba.
+        # El resultado se deja siempre en www/, que es donde lo buscan
+        # Capacitor y Tauri.
+        run: |
+          if [ "${{ startsWith(github.ref, 'refs/tags/v') }}" = "true" ]; then
+            node build.mjs --produccion
+            rm -rf www && mv www-produccion www
+            echo "Empaquetando la versión de PRODUCCIÓN"
+          else
+            node build.mjs
+            echo "Empaquetando la versión de pruebas (demo)"
+          fi
 
       - name: Instalar Tauri
         run: npm install --no-audit --no-fund -D @tauri-apps/cli@^2
@@ -186,7 +212,20 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Preparar los archivos de la app
-        run: node build.mjs
+        # Una etiqueta de versión (v2.5.0) es un lanzamiento: se empaqueta la
+        # versión de producción, sin datos ni cuentas de ejemplo. Los push del
+        # día a día salen en modo demo, que es con lo que se prueba.
+        # El resultado se deja siempre en www/, que es donde lo buscan
+        # Capacitor y Tauri.
+        run: |
+          if [ "${{ startsWith(github.ref, 'refs/tags/v') }}" = "true" ]; then
+            node build.mjs --produccion
+            rm -rf www && mv www-produccion www
+            echo "Empaquetando la versión de PRODUCCIÓN"
+          else
+            node build.mjs
+            echo "Empaquetando la versión de pruebas (demo)"
+          fi
 
       - name: Sincronizar con el proyecto de iOS
         run: npx cap sync ios

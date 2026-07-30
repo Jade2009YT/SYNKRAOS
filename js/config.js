@@ -9,11 +9,12 @@
                     limpio, sin datos ni cuentas de ejemplo, y guía al dueño
                     para crear su negocio la primera vez.
 
-   `build.mjs --produccion` deja este archivo en modo producción al empaquetar.
-   El index.html de desarrollo se queda en 'demo'.
+   `build.mjs --produccion` deja este archivo en modo producción al empaquetar,
+   y en los dos casos inyecta la versión que diga package.json. El valor que hay
+   escrito aquí es el que se ve al abrir el proyecto sin empaquetar.
    ========================================================================== */
 
 window.SYNKRA_CONFIG = Object.assign(
-  { modo: 'demo', version: '1.0.0' },
+  { modo: 'demo', version: '2.5.0' },
   window.SYNKRA_CONFIG || {}
 );

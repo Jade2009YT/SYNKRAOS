@@ -8,18 +8,33 @@
    - Recursos estáticos → caché primero y actualización en segundo plano.
    ========================================================================== */
 
-const VERSION = 'synkraos-v2.4.0';
+const VERSION = 'synkraos-v2.5.0';
+
+/*
+   Todo lo que hace falta para arrancar sin conexión.
+
+   La lista tiene que llevar TODOS los módulos, y en su día se quedó corta:
+   faltaban sync.js, config.js, seguridad.js y geo.js. Una tablet recién
+   instalada que se quedaba sin cobertura antes de haberlos pedido alguna vez
+   no arrancaba, que es exactamente el caso de Guinea. Ahora `build.mjs`
+   compara esta lista con los módulos que empaqueta y no deja construir si
+   falta alguno.
+*/
 const SHELL = [
   './',
   './index.html',
   './manifest.json',
   './css/style.css',
+  './js/config.js',
   './js/core.js',
   './js/license.js',
   './js/store.js',
   './js/auth.js',
   './js/views.js',
   './js/reports.js',
+  './js/seguridad.js',
+  './js/geo.js',
+  './js/sync.js',
   './js/app.js',
   './assets/icon.svg',
   './assets/icon-192.png',
