@@ -2190,3 +2190,23 @@ body.tv-mode .view { padding: 0; gap: 0; }
 .permiso__estado { margin: 0; font-size: 13px; font-weight: 500; color: var(--text-muted); }
 .permiso__acciones { display: flex; flex-wrap: wrap; gap: 8px; }
 .permiso .sig-thumb { color: var(--text); opacity: 0.85; }
+
+/* Barra de espacio ocupado (Ajustes). El color no es el único aviso: al lado
+   siempre va la cifra y una frase, que es lo que se lee de verdad. */
+.gauge {
+  height: 10px;
+  border-radius: 99px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  margin: 4px 0 12px;
+}
+.gauge__fill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--ok);
+  transition: width 0.3s ease;
+}
+.gauge--warn .gauge__fill { background: var(--warn); }
+.gauge--danger .gauge__fill { background: var(--danger); }

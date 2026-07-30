@@ -172,10 +172,15 @@ const Sync = (() => {
     const bucket = Store.data.businessData[businessId] || {};
     const vistos = new Set();
     const paquete = [];
+    let hastaSeq = 0;
 
     // De atrás hacia delante: de cada registro solo interesa su último estado.
     for (const entrada of [...Store.pendingChanges()].reverse()) {
       if (entrada.businessId !== businessId) continue;
+      // Hasta dónde se ha enviado se decide aquí, no al volver la respuesta:
+      // lo que se anote mientras el envío viaja no se ha enviado, y darlo por
+      // enviado era perderlo.
+      if (entrada.seq > hastaSeq) hastaSeq = entrada.seq;
       const clave = `${entrada.collection}:${entrada.id}`;
       if (vistos.has(clave)) continue;
       vistos.add(clave);
@@ -195,7 +200,7 @@ const Sync = (() => {
       });
     }
 
-    return paquete.reverse();
+    return { paquete: paquete.reverse(), hastaSeq };
   }
 
   /**
@@ -223,6 +228,17 @@ const Sync = (() => {
         continue;
       }
       if (!cambio.record) continue;
+
+      // La asistencia no puede resolverse por «gana el más reciente»: la hoja
+      // del día la comparten todas las clases, así que quedarse solo con la
+      // última versión borraría la lista que otro maestro acaba de pasar. Se
+      // unen las dos. `absorberAsistencia` también entiende los registros de
+      // la versión anterior, uno por alumno, que siguen llegando de las
+      // tablets que aún no se hayan actualizado.
+      if (cambio.collection === 'asistencias') {
+        if (Store.absorberAsistencia(bucket, cambio.record)) aplicados += 1;
+        continue;
+      }
 
       // El que ya está gana si es más reciente: puede haberse editado aquí
       // mientras el cambio viajaba.
@@ -268,7 +284,7 @@ const Sync = (() => {
     const businessId = business.id;
 
     try {
-      const paquete = empaquetar(businessId);
+      const { paquete, hastaSeq } = empaquetar(businessId);
       const respuesta = await pedir('/sync', {
         businessId,
         deviceId: deviceId(),
@@ -279,11 +295,9 @@ const Sync = (() => {
       const bajados = aplicar(businessId, respuesta.cambios || []);
       guardarCursor(businessId, Number(respuesta.seq) || cursor(businessId));
 
-      // Solo se marcan como enviados los cambios que el servidor confirmó.
-      const ultimaSeq = Store.pendingChanges()
-        .filter((e) => e.businessId === businessId)
-        .reduce((maximo, e) => Math.max(maximo, e.seq), 0);
-      if (paquete.length) Store.markSynced(ultimaSeq);
+      // Solo se marcan como enviados los cambios que iban en este paquete y
+      // que el servidor confirmó.
+      if (paquete.length) Store.markSynced(hastaSeq);
 
       if (bajados) Store.save();
 

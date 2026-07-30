@@ -15,7 +15,7 @@ const Store = (() => {
   const SESSION_KEY = 'synkraos_session';
   const PREFS_KEY = 'synkraos_prefs';
 
-  const SCHEMA_VERSION = 2;
+  const SCHEMA_VERSION = 3;
   const SESSION_MAX_AGE_MS = 12 * 60 * 60 * 1000; // 12 h
   const MAX_USERS_PER_BUSINESS = 150;
   const STORAGE_WARN_MB = 4;
@@ -681,7 +681,10 @@ const Store = (() => {
     const previous = data;
     data = next;
     for (const business of next.businesses) ensureBusinessData(business.id);
-    for (const bucket of Object.values(next.businessData)) delete bucket.empleados;
+    for (const bucket of Object.values(next.businessData)) {
+      delete bucket.empleados;
+      migrarAsistencias(bucket);
+    }
     data = previous;
 
     next.schemaVersion = SCHEMA_VERSION;
@@ -849,6 +852,24 @@ const Store = (() => {
    * vida. Por eso los borrados dejan una lápida en el registro de cambios.
    */
   function track(collection, id, op = 'upsert', businessId = currentBusiness?.id || null) {
+    // Pasar lista escribe doscientas veces sobre la misma hoja del día.
+    // Anotar doscientos cambios del mismo registro no aporta nada (al enviar
+    // solo cuenta su último estado) y llena el registro, que tiene tope: un
+    // colegio varios días sin internet acabaría perdiendo cambios de verdad
+    // por culpa de repetidos. Si la última anotación de ese registro sigue
+    // sin enviar, se reaprovecha en lugar de añadir otra.
+    if (op === 'upsert') {
+      for (let i = data.outbox.length - 1; i >= 0; i -= 1) {
+        const anotacion = data.outbox[i];
+        if (anotacion.id !== id || anotacion.collection !== collection || anotacion.businessId !== businessId) continue;
+        // Ya enviada, o por medio hubo un borrado: hace falta una nueva.
+        if (anotacion.syncedAt || anotacion.op !== 'upsert') break;
+        anotacion.at = new Date().toISOString();
+        anotacion.by = currentUser ? currentUser.id : null;
+        return;
+      }
+    }
+
     data.outbox.push({
       seq: data.outbox.length ? data.outbox[data.outbox.length - 1].seq + 1 : 1,
       businessId,
@@ -888,6 +909,245 @@ const Store = (() => {
       if (entry.seq <= untilSeq && !entry.syncedAt) entry.syncedAt = at;
     }
     save();
+  }
+
+  /* ------------------------------------------------------------- ESPACIO -- */
+
+  /**
+   * Cuánto ocupan los datos y cuánto sitio queda.
+   *
+   * El navegador da unos 5 MB por dominio y no avisa de nada: el día que se
+   * llena, la escritura falla y el trabajo de esa mañana se pierde. Con esto
+   * la dirección lo ve venir con semanas de margen, y ve además qué es lo que
+   * ocupa, que es lo que hace falta para decidir qué archivar.
+   */
+  const LIMITE_MB = 5;
+
+  function pesoEnBytes(valor) {
+    try {
+      return new Blob([JSON.stringify(valor)]).size;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  function espacio() {
+    const bytes = pesoEnBytes(data);
+    const mb = bytes / (1024 * 1024);
+
+    const porColeccion = new Map();
+    for (const bucket of Object.values(data.businessData || {})) {
+      for (const [nombre, lista] of Object.entries(bucket)) {
+        if (!Array.isArray(lista) || !lista.length) continue;
+        const previo = porColeccion.get(nombre) || { nombre, bytes: 0, registros: 0 };
+        previo.bytes += pesoEnBytes(lista);
+        previo.registros += lista.length;
+        porColeccion.set(nombre, previo);
+      }
+    }
+
+    return {
+      bytes,
+      mb,
+      limiteMB: LIMITE_MB,
+      avisoMB: STORAGE_WARN_MB,
+      porcentaje: Math.min(100, Math.round((mb / LIMITE_MB) * 100)),
+      mayores: [...porColeccion.values()].sort((a, b) => b.bytes - a.bytes).slice(0, 4),
+    };
+  }
+
+  /* --------------------------------------------------------- ASISTENCIA -- */
+
+  /*
+     La asistencia se guarda como una hoja por día, no como un registro por
+     alumno y día.
+
+     Un colegio de 200 alumnos pasa lista unos 180 días: eso son 36.000
+     registros en un curso, y cada uno repetía la fecha, el identificador del
+     alumno, la hora de la anotación y quién la puso. Medido, ocupaba 6,2 MB,
+     más de lo que el navegador deja guardar (unos 5 MB), así que el colegio
+     se quedaba sin sitio antes de acabar el curso. Con una hoja por día que
+     lleva un mapa `{alumno: estado}` el mismo curso ocupa unas ocho veces
+     menos y caben varios cursos seguidos.
+
+     El estado va en una letra por el mismo motivo. Las letras no salen de
+     aquí: estas funciones aceptan y devuelven siempre los nombres largos.
+  */
+  const ASISTENCIA_CODIGOS = { P: 'presente', R: 'retraso', J: 'justificada', F: 'falta' };
+  const ASISTENCIA_LETRAS = { presente: 'P', retraso: 'R', justificada: 'J', falta: 'F' };
+
+  /**
+   * El identificador sale de la fecha. Dos tablets que pasen lista el mismo
+   * día escriben sobre la misma hoja en lugar de crear una cada una.
+   */
+  const idHojaAsistencia = (fecha) => `asi_${fecha}`;
+
+  /** Hoja de un día, o null. Ignora registros del modelo antiguo. */
+  function hojaAsistencia(bucket, fecha) {
+    const lista = Array.isArray(bucket?.asistencias) ? bucket.asistencias : [];
+    return lista.find((hoja) => hoja && hoja.fecha === fecha && !hoja.alumnoId) || null;
+  }
+
+  /** Anota o corrige el estado de un alumno. Devuelve la hoja del día. */
+  function marcarAsistencia(fecha, alumnoId, estado) {
+    const letra = ASISTENCIA_LETRAS[estado];
+    if (!letra || !fecha || !alumnoId) return null;
+
+    const actual = bucket();
+    if (!Array.isArray(actual.asistencias)) actual.asistencias = [];
+
+    let hoja = hojaAsistencia(actual, fecha);
+    if (!hoja) {
+      hoja = { id: idHojaAsistencia(fecha), fecha, estados: {}, createdAt: new Date().toISOString() };
+      actual.asistencias.push(hoja);
+    }
+    if (!hoja.estados || typeof hoja.estados !== 'object') hoja.estados = {};
+
+    hoja.estados[alumnoId] = letra;
+    hoja.at = new Date().toISOString();
+    hoja.by = currentUser ? currentUser.id : null;
+    touch('asistencias', hoja);
+    return hoja;
+  }
+
+  /** Lo anotado un día: [{ alumnoId, estado }] con el nombre largo. */
+  function asistenciaDelDia(bucket, fecha) {
+    const hoja = hojaAsistencia(bucket, fecha);
+    if (!hoja) return [];
+    return Object.entries(hoja.estados || {})
+      .map(([alumnoId, letra]) => ({ alumnoId, estado: ASISTENCIA_CODIGOS[letra] }))
+      .filter((marca) => marca.estado);
+  }
+
+  /** Todo el curso de un alumno: [{ fecha, estado }] en orden. */
+  function asistenciaDeAlumno(bucket, alumnoId) {
+    const lista = Array.isArray(bucket?.asistencias) ? bucket.asistencias : [];
+    const salida = [];
+    for (const hoja of lista) {
+      if (!hoja || hoja.alumnoId) continue;
+      const estado = ASISTENCIA_CODIGOS[hoja.estados?.[alumnoId]];
+      if (estado) salida.push({ fecha: hoja.fecha, estado });
+    }
+    return salida.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
+  }
+
+  /**
+   * Recuento por alumno de todo el curso, en una sola pasada.
+   *
+   * La lista de alumnos y los boletines lo necesitan para todos a la vez.
+   * Pedirlo alumno por alumno recorría el curso completo una vez por cada
+   * uno, y con 200 alumnos eso se nota al desplazar la lista.
+   */
+  function asistenciaResumen(bucket) {
+    const lista = Array.isArray(bucket?.asistencias) ? bucket.asistencias : [];
+    const mapa = new Map();
+    for (const hoja of lista) {
+      if (!hoja || hoja.alumnoId) continue;
+      for (const [alumnoId, letra] of Object.entries(hoja.estados || {})) {
+        const estado = ASISTENCIA_CODIGOS[letra];
+        if (!estado) continue;
+        let cuenta = mapa.get(alumnoId);
+        if (!cuenta) {
+          cuenta = { presente: 0, retraso: 0, justificada: 0, falta: 0, dias: 0 };
+          mapa.set(alumnoId, cuenta);
+        }
+        cuenta[estado] += 1;
+        cuenta.dias += 1;
+      }
+    }
+    return mapa;
+  }
+
+  /** Recuento de un alumno con ceros, para no comprobar el null en cada uso. */
+  const ASISTENCIA_CERO = { presente: 0, retraso: 0, justificada: 0, falta: 0, dias: 0 };
+
+  /**
+   * Une dos versiones de la misma hoja. Manda la más reciente, pero los
+   * alumnos que solo constan en la otra se conservan: dos maestros pasando
+   * lista de sus clases el mismo día escriben en la misma hoja, y quedarse
+   * solo con la última sería perder la mañana de uno de los dos.
+   *
+   * El precio es que quitar una marca no viaja: si un aparato la borra y otro
+   * todavía la tiene, vuelve. En la aplicación no hay forma de quitar una
+   * marca (solo de cambiarla), así que no llega a pasar.
+   */
+  function fusionarAsistencia(mia, suya) {
+    const miaManda = String(mia.updatedAt || mia.at || '') >= String(suya.updatedAt || suya.at || '');
+    const nueva = miaManda ? mia : suya;
+    const vieja = miaManda ? suya : mia;
+    return { ...nueva, estados: { ...(vieja.estados || {}), ...(nueva.estados || {}) } };
+  }
+
+  /**
+   * Mete en el bucket lo que llega de otro dispositivo, venga en el modelo
+   * nuevo o en el antiguo. Lo usa la sincronización: un aparato que todavía
+   * no se haya actualizado sigue enviando un registro por alumno, y esos no
+   * se pueden tirar.
+   */
+  function absorberAsistencia(bucket, entrante) {
+    if (!entrante || !entrante.fecha) return false;
+    if (!Array.isArray(bucket.asistencias)) bucket.asistencias = [];
+
+    let suya = entrante;
+    if (entrante.alumnoId) {
+      const letra = ASISTENCIA_LETRAS[entrante.estado];
+      if (!letra) return false;
+      suya = {
+        id: idHojaAsistencia(entrante.fecha),
+        fecha: entrante.fecha,
+        estados: { [entrante.alumnoId]: letra },
+        at: entrante.at || entrante.updatedAt || '',
+        by: entrante.by ?? null,
+        updatedAt: entrante.updatedAt || entrante.at || '',
+      };
+    }
+
+    const indice = bucket.asistencias.findIndex((hoja) => hoja && hoja.fecha === suya.fecha && !hoja.alumnoId);
+    if (indice < 0) bucket.asistencias.push(suya);
+    else bucket.asistencias[indice] = fusionarAsistencia(bucket.asistencias[indice], suya);
+    return true;
+  }
+
+  /** v2 → v3: de un registro por alumno y día a una hoja por día. */
+  function migrarAsistencias(bucket) {
+    const lista = Array.isArray(bucket.asistencias) ? bucket.asistencias : [];
+    if (!lista.some((registro) => registro && registro.alumnoId)) return;
+
+    const hojas = new Map();
+    const hojaDe = (fecha) => {
+      let hoja = hojas.get(fecha);
+      if (!hoja) {
+        hoja = { id: idHojaAsistencia(fecha), fecha, estados: {}, at: '', by: null };
+        hojas.set(fecha, hoja);
+      }
+      return hoja;
+    };
+
+    for (const registro of lista) {
+      if (!registro || !registro.fecha) continue;
+      const hoja = hojaDe(registro.fecha);
+
+      if (registro.alumnoId) {
+        const letra = ASISTENCIA_LETRAS[registro.estado];
+        if (!letra) continue;
+        hoja.estados[registro.alumnoId] = letra;
+      } else {
+        Object.assign(hoja.estados, registro.estados || {});
+      }
+
+      // De quién queda la hoja: del último que anotó algo ese día.
+      const cuando = String(registro.at || registro.updatedAt || '');
+      if (cuando > hoja.at) {
+        hoja.at = cuando;
+        hoja.by = registro.by ?? null;
+      }
+    }
+
+    // Sin `updatedAt` la sincronización daría por más reciente cualquier cosa
+    // que llegue de fuera, incluido lo que esta misma hoja acaba de sustituir.
+    for (const hoja of hojas.values()) hoja.updatedAt = hoja.at || new Date().toISOString();
+
+    bucket.asistencias = [...hojas.values()].sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
   }
 
   /* -------------------------------------------------------------- AUDIT -- */
@@ -1345,9 +1605,18 @@ const Store = (() => {
 
     const ayer = enDiasIso(-1);
     cole.asistencias = [
-      { id: S.uid('asi'), alumnoId: cole.alumnos[0].id, fecha: ayer, estado: 'presente', at: iso(1), by: userId('tomas@colegiosantaisabel.gq') },
-      { id: S.uid('asi'), alumnoId: cole.alumnos[1].id, fecha: ayer, estado: 'falta', at: iso(1), by: userId('tomas@colegiosantaisabel.gq') },
-      { id: S.uid('asi'), alumnoId: cole.alumnos[2].id, fecha: ayer, estado: 'retraso', at: iso(1), by: userId('tomas@colegiosantaisabel.gq') },
+      {
+        id: `asi_${ayer}`,
+        fecha: ayer,
+        estados: {
+          [cole.alumnos[0].id]: 'P',
+          [cole.alumnos[1].id]: 'F',
+          [cole.alumnos[2].id]: 'R',
+        },
+        at: iso(1),
+        by: userId('tomas@colegiosantaisabel.gq'),
+        updatedAt: iso(1),
+      },
     ];
 
     cole.calificaciones = [
@@ -1495,6 +1764,13 @@ const Store = (() => {
     // Consultas
     bucket, staff, hasModule, isSynkraAdmin, isBusinessAdmin, nextBusinessCode,
     getGrant, setGrant, quote,
+
+    // Espacio ocupado
+    espacio,
+
+    // Asistencia (una hoja por día; ver el bloque ASISTENCIA)
+    marcarAsistencia, hojaAsistencia, asistenciaDelDia, asistenciaDeAlumno,
+    asistenciaResumen, absorberAsistencia, ASISTENCIA_CERO,
 
     // Sincronización
     track, touch, pendingChanges, markSynced,

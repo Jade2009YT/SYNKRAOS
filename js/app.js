@@ -2627,8 +2627,8 @@
       if (!alumno) return;
       const bucket = Store.bucket();
 
-      const faltas = bucket.asistencias.filter((x) => x.alumnoId === id);
-      const cuenta = (estado) => faltas.filter((x) => x.estado === estado).length;
+      const recuento = Store.asistenciaResumen(bucket).get(id) || Store.ASISTENCIA_CERO;
+      const cuenta = (estado) => recuento[estado];
       const notas = bucket.calificaciones.filter((n) => n.alumnoId === id);
       const recibos = bucket.recibos.filter((r) => r.alumnoId === id);
       const debe = recibos.filter((r) => r.estado !== 'cobrado');
@@ -2653,7 +2653,7 @@
 
             <h4 class="panel__title" style="margin-top:18px">Asistencia</h4>
             <dl class="ficha">
-              ${linea('Días registrados', String(faltas.length))}
+              ${linea('Días registrados', String(recuento.dias))}
               ${linea('Faltas sin justificar', `<strong>${cuenta('falta')}</strong>`)}
               ${linea('Justificadas', String(cuenta('justificada')))}
               ${linea('Retrasos', String(cuenta('retraso')))}
@@ -2713,19 +2713,7 @@
 
     /** Anota o corrige el estado de un alumno en un día. Nunca duplica. */
     function marcar(alumnoId, estado, fecha = Views.ui.listaFecha) {
-      const existente = Store.bucket().asistencias.find((x) => x.alumnoId === alumnoId && x.fecha === fecha);
-      if (existente) {
-        editIn('asistencias', existente, { estado, at: new Date().toISOString(), by: Store.user.id });
-        return existente;
-      }
-      return addTo('asistencias', {
-        id: S.uid('asi'),
-        alumnoId,
-        fecha,
-        estado,
-        at: new Date().toISOString(),
-        by: Store.user.id,
-      });
+      return Store.marcarAsistencia(fecha, alumnoId, estado);
     }
 
     S.action('asistencia:mark', ({ id, estado }) => {

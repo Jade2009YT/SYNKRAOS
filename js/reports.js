@@ -775,6 +775,8 @@ const Reports = (() => {
         (n) => n.alumnoId === alumnoId && n.asignatura === asignatura && n.periodo === periodo
       );
 
+    const recuentos = Store.asistenciaResumen(bucket);
+
     const hojas = alumnos
       .map((alumno, indice) => {
         const suyas = asignaturas.map((m) => notaDe(alumno.id, m));
@@ -783,8 +785,8 @@ const Reports = (() => {
           ? (puestas.reduce((s, n) => s + Number(n.valor || 0), 0) / puestas.length).toFixed(1)
           : '—';
 
-        const asistencia = bucket.asistencias.filter((x) => x.alumnoId === alumno.id);
-        const cuenta = (estado) => asistencia.filter((x) => x.estado === estado).length;
+        const asistencia = recuentos.get(alumno.id) || Store.ASISTENCIA_CERO;
+        const cuenta = (estado) => asistencia[estado];
 
         return `
         <section class="sheet"${indice ? ' style="break-before:page"' : ''}>
@@ -816,7 +818,7 @@ const Reports = (() => {
             { label: 'Faltas', value: String(cuenta('falta')) },
             { label: 'Justificadas', value: String(cuenta('justificada')) },
             { label: 'Retrasos', value: String(cuenta('retraso')) },
-            { label: 'Días registrados', value: String(asistencia.length) },
+            { label: 'Días registrados', value: String(asistencia.dias) },
           ])}
 
           <div class="sig">

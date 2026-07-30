@@ -247,7 +247,7 @@ const Views = (() => {
       });
     }
     if (Store.hasModule('attendance')) {
-      const listaHoy = data.asistencias.filter((a) => a.fecha === today);
+      const listaHoy = Store.asistenciaDelDia(data, today);
       const yaMarcados = new Set(listaHoy.map((a) => a.alumnoId));
       const sinPasar = matriculados.filter((a) => !yaMarcados.has(a.id)).length;
       const faltas = listaHoy.filter((a) => a.estado === 'falta').length;
@@ -1975,6 +1975,10 @@ const Views = (() => {
     const mes = ui.recibosMes;
     const pendientes = bucket().recibos.filter((r) => r.mes === mes && r.estado !== 'cobrado');
 
+    // Una sola pasada por el curso para toda la lista: pedir las faltas de
+    // cada alumno por separado recorría el curso una vez por fila.
+    const recuentos = Store.asistenciaResumen(bucket());
+
     return `
       ${pageHeader({
         title: 'Alumnos',
@@ -2011,7 +2015,7 @@ const Views = (() => {
       ${listOf(
         alumnos,
         (a) => {
-          const faltas = bucket().asistencias.filter((x) => x.alumnoId === a.id && x.estado === 'falta').length;
+          const faltas = recuentos.get(a.id)?.falta || 0;
           return listRow({
             title: a.nombre,
             sub: `${claseName(a.claseId)}${a.fechaNacimiento ? ` · ${edad(a.fechaNacimiento)} años` : ''} · ${a.tutor || 'Sin tutor'}${a.tutorTelefono ? ` · ${a.tutorTelefono}` : ''}`,
@@ -2050,9 +2054,9 @@ const Views = (() => {
   /* --------------------------------------------------------- ASISTENCIA -- */
 
   /**
-   * Pasar lista. Se guarda un registro por alumno y día, así que volver a
-   * pulsar corrige en lugar de duplicar: es lo que pasa de verdad cuando un
-   * alumno llega tarde después de que le hayan puesto falta.
+   * Pasar lista. Cada día tiene una hoja con el estado de cada alumno, así
+   * que volver a pulsar corrige en lugar de duplicar: es lo que pasa de
+   * verdad cuando un alumno llega tarde después de que le hayan puesto falta.
    */
   function renderAsistencia() {
     const clase = claseActiva();
@@ -2072,8 +2076,8 @@ const Views = (() => {
       .alumnos.filter((a) => a.claseId === clase.id && a.estado !== 'baja')
       .sort((a, b) => a.nombre.localeCompare(b.nombre));
 
-    const delDia = bucket().asistencias.filter((x) => x.fecha === fecha);
-    const estadoDe = (alumnoId) => delDia.find((x) => x.alumnoId === alumnoId)?.estado || null;
+    const delDia = new Map(Store.asistenciaDelDia(bucket(), fecha).map((m) => [m.alumnoId, m.estado]));
+    const estadoDe = (alumnoId) => delDia.get(alumnoId) || null;
     const cuenta = (estado) => alumnos.filter((a) => estadoDe(a.id) === estado).length;
     const sinPasar = alumnos.filter((a) => !estadoDe(a.id)).length;
 
@@ -3123,6 +3127,60 @@ const Views = (() => {
     );
   }
 
+  const NOMBRES_COLECCION = {
+    asistencias: 'Asistencia', alumnos: 'Alumnos', clases: 'Clases',
+    calificaciones: 'Notas', recibos: 'Recibos', ventas: 'Ventas',
+    productos: 'Productos', servicios: 'Servicios', citas: 'Citas',
+    reservas: 'Reservas', fichajes: 'Fichajes', turnos: 'Turnos',
+    nominas: 'Nóminas', clientes: 'Clientes', tareas: 'Tareas',
+    contratos: 'Contratos', pedidos: 'Pedidos', mensajes: 'Mensajes',
+    chatMessages: 'Chat', vehiculos: 'Vehículos', ordenes: 'Órdenes de taller',
+    deliveryOrders: 'Reparto', vacaciones: 'Vacaciones', descansos: 'Descansos',
+    mesas: 'Mesas',
+  };
+
+  /**
+   * Espacio ocupado. Se enseña siempre, no solo cuando ya va justo: enterarse
+   * el día que el aparato deja de guardar es enterarse tarde.
+   */
+  function espacioPanel() {
+    const uso = Store.espacio();
+    const tono = uso.mb >= uso.avisoMB ? 'danger' : uso.porcentaje >= 60 ? 'warn' : 'ok';
+    const cifra = (mb) => (mb < 0.1 ? `${Math.round(mb * 1024)} KB` : `${mb.toFixed(2).replace('.', ',')} MB`);
+
+    const consejo =
+      tono === 'danger'
+        ? 'Casi lleno. Exporta una copia y avisa a Synkra para archivar los cursos anteriores antes de seguir.'
+        : tono === 'warn'
+        ? 'Va llenándose. Cuando pase de 4 MB conviene archivar los cursos anteriores.'
+        : 'Espacio de sobra. Un curso completo de un colegio mediano entra sin problema.';
+
+    return section(
+      'Espacio ocupado',
+      `<p class="panel__text">
+         <strong>${esc(cifra(uso.mb))}</strong> de unos ${uso.limiteMB} MB que da este dispositivo · ${uso.porcentaje} %
+       </p>
+       <div class="gauge gauge--${tono}" role="img" aria-label="Ocupado el ${uso.porcentaje} por ciento">
+         <span class="gauge__fill" style="width:${Math.max(uso.porcentaje, 2)}%"></span>
+       </div>
+       <p class="panel__text">${esc(consejo)}</p>
+       ${
+         uso.mayores.length
+           ? `<dl class="details">
+                ${uso.mayores
+                  .map(
+                    (item) => `<div>
+                      <dt>${esc(NOMBRES_COLECCION[item.nombre] || item.nombre)}</dt>
+                      <dd>${esc(cifra(item.bytes / (1024 * 1024)))} · ${item.registros} ${item.registros === 1 ? 'registro' : 'registros'}</dd>
+                    </div>`
+                  )
+                  .join('')}
+              </dl>`
+           : ''
+       }`
+    );
+  }
+
   function renderAjustes() {
     const business = Store.business;
     const prefs = Store.getPrefs();
@@ -3199,6 +3257,7 @@ const Views = (() => {
       )}
       ${businessSections}
       ${syncPanel()}
+      ${espacioPanel()}
       ${section(
         'Copia de seguridad',
         `<p class="panel__text">Los datos viven en este dispositivo. Exporta una copia con regularidad.</p>
