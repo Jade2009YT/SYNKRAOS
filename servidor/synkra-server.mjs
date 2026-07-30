@@ -601,7 +601,12 @@ const servidor = createServer(async (req, res) => {
         `[${new Date().toLocaleTimeString('es-ES')}] ${businessId} · ${deviceId.slice(0, 8)} · ` +
           `subidos ${resultado.aceptados}, descartados ${resultado.rechazados}, bajan ${resultado.cambios.length}`
       );
-      return json(res, 200, resultado);
+      // La hora del servidor viaja en cada respuesta. Es el único reloj fiable
+      // de la red del cliente: las tablets baratas pierden la hora en cuanto
+      // se quedan sin batería, y una tablet con el reloj adelantado envenena
+      // la sincronización, porque «gana el más reciente» le da la razón
+      // siempre. Con esto la tablet se da cuenta y avisa.
+      return json(res, 200, { ...resultado, hora: new Date().toISOString() });
     } catch (error) {
       console.error('[!] Error al sincronizar:', error);
       return json(res, 500, { error: 'No se pudo sincronizar' });

@@ -50,6 +50,98 @@ const Sync = (() => {
     return id;
   }
 
+  /* ----------------------------------------------------------- RELOJ --- */
+
+  /*
+     El problema del reloj, que en Guinea no es teórico.
+
+     «Gana el cambio más reciente» se decide comparando fechas. Una tablet
+     barata que se queda sin batería pierde la hora, y al encenderla puede
+     ponerse en 2035 o en 2010. Si se pone en 2035, TODO lo que escriba gana
+     para siempre: cada vez que sincronice pisará el trabajo bueno de las
+     demás, y nadie entenderá por qué las notas vuelven solas a como estaban.
+
+     Dos defensas:
+
+     1. Nada que llegue con fecha muy por delante de la de aquí se guarda con
+        esa fecha: se le pone la de ahora. Sigue ganando este conflicto (acaba
+        de llegar, es lo razonable), pero deja de ganar los de mañana.
+
+     2. El servidor manda su hora en cada respuesta. Si la tablet va muy
+        desviada, se avisa a quien la está usando, que es el único que puede
+        arreglarlo de verdad: poniendo bien la hora.
+  */
+  const MARGEN_FUTURO_MS = 24 * 60 * 60 * 1000;
+  const DESVIO_AVISO_MS = 10 * 60 * 1000;
+  let avisadoDelReloj = false;
+
+  /*
+     Cuánto se desvía el reloj de esta tablet respecto al del servidor.
+
+     Importa porque la comprobación de «esto viene con fecha del futuro» no
+     puede hacerse contra un reloj que también puede estar roto: si la tablet
+     rota fuera esta, daría por futuro todo lo que llega y rechazaría el
+     trabajo bueno de las demás. El servidor del local es el único reloj que
+     comparten todas, así que es el que manda.
+  */
+  let desfaseServidor = 0;
+
+  const ahoraDeVerdad = () => Date.now() - desfaseServidor;
+
+  /** Si una fecha está tan adelantada que solo puede venir de un reloj roto. */
+  const fechaImposible = (valor) => {
+    const cuando = Date.parse(valor);
+    return !Number.isFinite(cuando) || cuando > ahoraDeVerdad() + MARGEN_FUTURO_MS;
+  };
+
+  /**
+   * Deja la fecha en algo con lo que se pueda comparar.
+   *
+   * Una fecha imposible se sustituye por la de llegada: así el registro entra
+   * (alguien hizo ese cambio y no se tira), pero deja de ser eternamente «el
+   * más reciente» y el siguiente que edite ese dato podrá corregirlo.
+   */
+  function fechaSensata(valor) {
+    if (fechaImposible(valor)) return new Date(ahoraDeVerdad()).toISOString();
+    return new Date(Date.parse(valor)).toISOString();
+  }
+
+  /** Compara el reloj de esta tablet con el del servidor y avisa una vez. */
+  function comprobarReloj(horaServidor) {
+    if (!horaServidor) return;
+    const suya = Date.parse(horaServidor);
+    if (!Number.isFinite(suya)) return;
+
+    const desvio = Date.now() - suya;
+    desfaseServidor = desvio;
+    if (Math.abs(desvio) < DESVIO_AVISO_MS || avisadoDelReloj) return;
+
+    avisadoDelReloj = true;
+    const minutos = Math.round(Math.abs(desvio) / 60000);
+    const cuanto =
+      minutos < 120 ? `${minutos} minutos` : minutos < 2880 ? `${Math.round(minutos / 60)} horas` : `${Math.round(minutos / 1440)} días`;
+    S.toast(
+      `La hora de esta tablet va ${cuanto} ${desvio > 0 ? 'adelantada' : 'atrasada'}. ` +
+        'Corrígela en los ajustes del aparato: si no, sus cambios se mezclarán mal con los de las demás.',
+      'warning',
+      12000
+    );
+  }
+
+  let avisadoDeRegistrosRotos = false;
+
+  /** Avisa una vez de que hay un aparato mandando fechas imposibles. */
+  function avisarDeRelojRoto() {
+    if (avisadoDeRegistrosRotos) return;
+    avisadoDeRegistrosRotos = true;
+    S.toast(
+      'Hay un aparato con la hora mal: sus cambios llegan fechados en el futuro y se han ' +
+        'descartado para no pisar lo que hay aquí. Revisa la hora de las tablets.',
+      'warning',
+      12000
+    );
+  }
+
   /* --------------------------------------------------- CONFIGURACIÓN --- */
 
   /* `clave` es la del servidor del local. Sin ella el servidor no sincroniza,
@@ -215,6 +307,18 @@ const Sync = (() => {
     let aplicados = 0;
 
     for (const cambio of cambios) {
+      // Lo que llega de fuera no se da por bueno. El servidor puede ser una
+      // versión más nueva, más vieja, o estar teniendo un mal día; y entre él
+      // y aquí hay una wifi de local. Un registro mal formado metido en la
+      // lista no revienta al guardarlo: revienta tres pantallas más allá,
+      // cuando alguien abre la ficha de un alumno que resulta ser la cadena
+      // «null».
+      if (!cambio || typeof cambio !== 'object') continue;
+      if (typeof cambio.collection !== 'string' || typeof cambio.id !== 'string' || !cambio.id) continue;
+
+      // `hasOwn` y no `in`: `bucket['constructor']` existe en todo objeto y
+      // no es una colección de nadie.
+      if (!Object.prototype.hasOwnProperty.call(bucket, cambio.collection)) continue;
       const lista = bucket[cambio.collection];
       if (!Array.isArray(lista)) continue; // colección de una versión más nueva
 
@@ -227,7 +331,32 @@ const Sync = (() => {
         }
         continue;
       }
-      if (!cambio.record) continue;
+      // Cualquier operación que no se reconozca se ignora: si una versión más
+      // nueva inventa una, esta no debe adivinar qué significa.
+      if (cambio.op && cambio.op !== 'upsert') continue;
+
+      // El registro tiene que ser un objeto de verdad y ser quien dice ser: un
+      // registro con otro id dentro acabaría guardado bajo un id que no es el
+      // suyo, y a partir de ahí ni se encuentra ni se borra ni se sincroniza.
+      const registro = cambio.record;
+      if (!registro || typeof registro !== 'object' || Array.isArray(registro)) continue;
+      if (registro.id !== cambio.id) continue;
+
+      /*
+         Una tablet con el reloj en 2035 no puede pisar el trabajo bueno.
+
+         Cuando la fecha que trae es imposible, su «yo soy más reciente» no
+         vale nada: sabemos que su reloj miente. Si aquí ya hay algo, se
+         conserva lo de aquí, que es de lo único de lo que tenemos constancia.
+         Si no hay nada, entra igualmente con la fecha de llegada: es un dato
+         que alguien metió y tirarlo sería peor.
+      */
+      const fechaRota = fechaImposible(registro.updatedAt || cambio.at);
+      if (fechaRota && indice >= 0) {
+        avisarDeRelojRoto();
+        continue;
+      }
+      registro.updatedAt = fechaSensata(registro.updatedAt || cambio.at);
 
       // La asistencia no puede resolverse por «gana el más reciente»: la hoja
       // del día la comparten todas las clases, así que quedarse solo con la
@@ -244,11 +373,11 @@ const Sync = (() => {
       // mientras el cambio viajaba.
       if (indice >= 0) {
         const mio = String(lista[indice].updatedAt || '');
-        const suyo = String(cambio.record.updatedAt || cambio.at || '');
+        const suyo = String(registro.updatedAt || '');
         if (mio > suyo) continue;
-        lista[indice] = cambio.record;
+        lista[indice] = registro;
       } else {
-        lista.push(cambio.record);
+        lista.push(registro);
       }
       aplicados += 1;
     }
@@ -292,6 +421,7 @@ const Sync = (() => {
         cambios: paquete,
       });
 
+      comprobarReloj(respuesta.hora);
       const bajados = aplicar(businessId, respuesta.cambios || []);
       guardarCursor(businessId, Number(respuesta.seq) || cursor(businessId));
 

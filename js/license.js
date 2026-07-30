@@ -122,9 +122,22 @@ const License = (() => {
 
   const esCompra = (plan) => plan.modalidad !== 'cuota';
 
-  /** Planes ordenados como se enseñan al cliente: de menor a mayor. */
+  /**
+   * Planes ordenados como se enseñan al cliente: de menor a mayor.
+   *
+   * Nada de esto se da por hecho. Un plan al que le falte el nombre —editado a
+   * mano, traído de una versión anterior— hacía reventar la pantalla de planes
+   * entera, que es justo la que se enseña delante de un cliente.
+   */
   const ladder = (planes) =>
-    [...planes].sort((a, b) => a.orden - b.orden || a.precio - b.precio || a.label.localeCompare(b.label));
+    [...(Array.isArray(planes) ? planes : [])]
+      .filter((plan) => plan && typeof plan === 'object')
+      .sort(
+        (a, b) =>
+          (Number(a.orden) || 0) - (Number(b.orden) || 0) ||
+          (Number(a.precio) || 0) - (Number(b.precio) || 0) ||
+          S.compararTexto(a.label, b.label)
+      );
 
   const subtle = window.crypto && window.crypto.subtle;
   const encoder = new TextEncoder();

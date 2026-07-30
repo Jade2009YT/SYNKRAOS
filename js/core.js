@@ -149,6 +149,19 @@ const S = (() => {
   const normalize = (text) =>
     String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+  /**
+   * Ordena textos sin dar por hecho que lo son.
+   *
+   * `a.nombre.localeCompare(...)` revienta la pantalla entera si `nombre` no
+   * es una cadena, y eso pasa de verdad: un registro incompleto de una versión
+   * anterior, o algo raro llegado por la sincronización. Una lista que no se
+   * puede ordenar no debería ser una lista que no se puede ver.
+   *
+   * Y va en español a propósito: sin decirlo, la ñ y los acentos se ordenan
+   * como al navegador le parezca, que no es como los ordena un colegio.
+   */
+  const compararTexto = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), 'es', { sensitivity: 'base' });
+
   function debounce(fn, wait = 200) {
     let timer;
     return (...args) => {
@@ -1297,7 +1310,7 @@ const S = (() => {
     $, $$, el, esc, render,
     parseCsv, columnaCsv, numeroCsv, readFileSmart, pickFile,
     uid, money, number, today, nowTime, parseDate, formatDate, formatDateLong,
-    minutesBetween, formatDuration, capitalize, normalize, debounce,
+    minutesBetween, formatDuration, capitalize, normalize, compararTexto, debounce,
     storage, almacen, pedirEspacioPermanente, medirEspacio,
     toast, beep, Modal, confirm: confirmDialog, formModal, signatureModal, signatureSvg,
     action, bindDelegation,

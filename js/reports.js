@@ -763,7 +763,7 @@ const Reports = (() => {
     const asignaturas = clase.asignaturas || [];
     const alumnos = bucket.alumnos
       .filter((a) => a.claseId === clase.id && a.estado !== 'baja')
-      .sort((a, b) => a.nombre.localeCompare(b.nombre));
+      .sort((a, b) => S.compararTexto(a.nombre, b.nombre));
 
     if (!alumnos.length) {
       S.toast('No hay alumnos matriculados en esta clase.', 'warning');

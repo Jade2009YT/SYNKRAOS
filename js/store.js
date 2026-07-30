@@ -795,6 +795,85 @@ const Store = (() => {
   let guardadoPendiente = null;
   let ultimoResultado = true;
 
+  /*
+     Dos ventanas de la app abiertas a la vez se pisaban los datos.
+
+     Cada una tiene el almacén entero en memoria y lo escribe entero al
+     guardar. La ventana A matricula a Ana; la ventana B, que cargó antes y no
+     sabe nada de Ana, matricula a Luis y escribe SU copia encima: Ana
+     desaparece sin un mensaje, sin un error, sin nada.
+
+     No se arregla mezclando: mezclar dos copias completas del negocio a ciegas
+     es peor que el problema. Se arregla no dejando que pase. La ventana que
+     llega segunda se declara de solo lectura y lo dice claramente, que es lo
+     que hace cualquier programa que abre un archivo ya abierto.
+
+     El turno se apunta en `localStorage` con la hora, y se refresca cada pocos
+     segundos. Si una ventana se cierra de golpe (o se va la luz), su turno
+     caduca solo y la siguiente lo coge sin que nadie tenga que hacer nada.
+  */
+  const TURNO_KEY = 'synkraos_turno';
+  const TURNO_LATIDO_MS = 3000;
+  const TURNO_CADUCA_MS = 10000;
+
+  const miTurno = `t_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+  let tengoElTurno = true;
+  let latido = null;
+
+  const turnoGuardado = () => {
+    const crudo = S.storage.json(TURNO_KEY, null);
+    if (!crudo || typeof crudo !== 'object') return null;
+    if (!Number.isFinite(crudo.at) || Date.now() - crudo.at > TURNO_CADUCA_MS) return null;
+    return crudo;
+  };
+
+  /**
+   * Pide el turno de escritura. Devuelve true si es nuestro.
+   *
+   * `forzar` es para cuando el usuario decide, sabiendo lo que hace, que la
+   * ventana buena es esta: la otra se dará cuenta en su siguiente latido.
+   */
+  function pedirTurno({ forzar = false } = {}) {
+    const ajeno = turnoGuardado();
+    tengoElTurno = forzar || !ajeno || ajeno.id === miTurno;
+    if (tengoElTurno) {
+      S.storage.set(TURNO_KEY, JSON.stringify({ id: miTurno, at: Date.now() }));
+      clearInterval(latido);
+      latido = setInterval(() => {
+        const actual = turnoGuardado();
+        // Otra ventana ha forzado el turno: esta se calla y deja de escribir.
+        if (actual && actual.id !== miTurno) {
+          tengoElTurno = false;
+          clearInterval(latido);
+          avisarDelTurno();
+          return;
+        }
+        S.storage.set(TURNO_KEY, JSON.stringify({ id: miTurno, at: Date.now() }));
+      }, TURNO_LATIDO_MS);
+    }
+    return tengoElTurno;
+  }
+
+  const tieneTurno = () => tengoElTurno;
+
+  const oyentesTurno = new Set();
+  const alPerderTurno = (fn) => oyentesTurno.add(fn);
+  function avisarDelTurno() {
+    for (const fn of oyentesTurno) {
+      try {
+        fn();
+      } catch (_) {
+        /* un oyente roto no puede tumbar el almacén */
+      }
+    }
+  }
+
+  /** Suelta el turno al cerrar, para que la siguiente ventana no espere. */
+  function soltarTurno() {
+    clearInterval(latido);
+    if (tengoElTurno) S.storage.remove(TURNO_KEY);
+  }
+
   function save() {
     clearTimeout(guardadoPendiente);
     guardadoPendiente = setTimeout(() => {
@@ -814,6 +893,10 @@ const Store = (() => {
   }
 
   function escribirAhora() {
+    // Sin el turno no se escribe. Es lo único que separa «esta ventana no
+    // guarda» de «esta ventana ha borrado el trabajo de la otra».
+    if (!tengoElTurno) return false;
+
     try {
       const payload = JSON.stringify(data);
 
@@ -1957,7 +2040,8 @@ const Store = (() => {
     get tarifa() { return data.tarifa; },
 
     // Ciclo de vida
-    cargar, save, guardarYa, seedDemoData, normalizeData, normalizeBusiness, ensureBusinessData,
+    cargar, save, guardarYa, seedDemoData,
+    pedirTurno, tieneTurno, alPerderTurno, soltarTurno, normalizeData, normalizeBusiness, ensureBusinessData,
     vaciarPendiente, medirCapacidad, borrarTodo,
     installSalesKit,
 

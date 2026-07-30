@@ -25,6 +25,13 @@
     applyTheme(Store.getPrefs().theme || 'dark');
 
     await Store.cargar();
+
+    // Si ya hay otra ventana de SynkraOS abierta, esta no puede escribir: las
+    // dos tienen el almacén entero en memoria y la última en guardar borraría
+    // el trabajo de la otra sin decir nada.
+    if (!Store.pedirTurno()) avisarSegundaVentana();
+    Store.alPerderTurno(avisarSegundaVentana);
+    window.addEventListener('pagehide', () => Store.soltarTurno());
     if (!Store.data.synkraUsers.length && !Store.data.businesses.length) {
       await Store.seedDemoData();
     }
@@ -66,6 +73,55 @@
    * pasa de verdad: se cierra la tapa, entra una llamada, se apaga la
    * pantalla) se termina lo que quede pendiente.
    */
+  /**
+   * Cartel de la ventana que llega segunda.
+   *
+   * No se disimula ni se deja seguir «a ver si suena la flauta»: si escribiera,
+   * borraría lo de la otra. Se dice lo que pasa y se dan las dos salidas
+   * razonables, cerrar esta o quedarse con esta.
+   */
+  function avisarSegundaVentana() {
+    if ($('#segunda-ventana')) return;
+
+    const aviso = S.el('div', { class: 'segunda', id: 'segunda-ventana' }, [
+      S.el('div', { class: 'segunda__caja' }, [
+        S.el('p', { class: 'segunda__titulo', text: 'SynkraOS ya está abierto en otra ventana' }),
+        S.el('p', {
+          class: 'segunda__texto',
+          text:
+            'Solo una ventana puede guardar cambios. Si las dos guardaran, la última ' +
+            'borraría el trabajo de la otra. Aquí puedes mirar, pero no se guardará nada.',
+        }),
+        S.el('div', { class: 'segunda__botones' }, [
+          S.el('button', {
+            class: 'btn btn--primary',
+            type: 'button',
+            text: 'Trabajar en esta ventana',
+            on: {
+              click: async () => {
+                // Se recargan los datos antes de tomar el mando: la otra
+                // ventana puede haber guardado cosas mientras tanto, y
+                // escribir lo que había en memoria las borraría.
+                Store.pedirTurno({ forzar: true });
+                await Store.cargar();
+                aviso.remove();
+                S.toast('Esta ventana pasa a ser la buena. Cierra la otra.', 'success', 6000);
+                if (Store.user) refresh();
+              },
+            },
+          }),
+          S.el('button', {
+            class: 'btn btn--ghost',
+            type: 'button',
+            text: 'Cerrar esta',
+            on: { click: () => window.close() },
+          }),
+        ]),
+      ]),
+    ]);
+    document.body.append(aviso);
+  }
+
   function protegerCierre() {
     const vaciar = () => {
       Store.vaciarPendiente();

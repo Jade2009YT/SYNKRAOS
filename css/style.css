@@ -2236,3 +2236,39 @@ body.tv-mode .view { padding: 0; gap: 0; }
 
 /* Letra secundaria dentro de un panel: matices que no son la frase principal. */
 .panel__text--dim { color: var(--text3); font-size: 13px; }
+
+/* Aviso de «ya hay otra ventana abierta». Tapa la pantalla a propósito: si
+   fuera un mensajito, alguien seguiría trabajando en la ventana que no guarda
+   y perdería la mañana. */
+.segunda {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(6px);
+}
+.segunda__caja {
+  max-width: 460px;
+  padding: 28px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 18px);
+  text-align: center;
+}
+.segunda__titulo { margin: 0 0 10px; font-size: 18px; font-weight: 600; color: var(--text); }
+.segunda__texto { margin: 0 0 20px; font-size: 14px; line-height: 1.55; color: var(--text2); }
+.segunda__botones { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+
+/* Un nombre pegado de 5000 letras no puede estirar la pantalla a lo ancho.
+   `anywhere` parte también las palabras sin espacios, que es exactamente el
+   caso: una ruta larguísima o un pegote de un correo. */
+.row__title,
+.row__sub,
+.row__meta,
+.roll__name,
+.stat__sub {
+  overflow-wrap: anywhere;
+}

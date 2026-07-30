@@ -1638,7 +1638,7 @@ const Views = (() => {
     return `
       <div class="tv">
         <header class="tv__bar">
-          <span class="tv__title">Cocina · ${esc(Store.business.name)}</span>
+          <span class="tv__title">Cocina · ${esc(Store.business?.name || 'SynkraOS')}</span>
           <span class="tv__count">${activos.length} ${activos.length === 1 ? 'comanda' : 'comandas'}</span>
           <span class="tv__clock" id="live-clock">${esc(new Date().toLocaleTimeString('es-ES'))}</span>
           <button class="tv__exit" data-action="cocina:screen-exit" aria-label="Salir del modo pantalla">✕</button>
@@ -1968,7 +1968,7 @@ const Views = (() => {
           S.normalize(claseName(a.claseId)).includes(query)
       );
     }
-    alumnos.sort((a, b) => a.nombre.localeCompare(b.nombre));
+    alumnos.sort((a, b) => S.compararTexto(a.nombre, b.nombre));
 
     const activos = todos.filter((a) => a.estado !== 'baja');
     const conAviso = activos.filter((a) => a.notasMedicas);
@@ -2074,7 +2074,7 @@ const Views = (() => {
 
     const alumnos = bucket()
       .alumnos.filter((a) => a.claseId === clase.id && a.estado !== 'baja')
-      .sort((a, b) => a.nombre.localeCompare(b.nombre));
+      .sort((a, b) => S.compararTexto(a.nombre, b.nombre));
 
     const delDia = new Map(Store.asistenciaDelDia(bucket(), fecha).map((m) => [m.alumnoId, m.estado]));
     const estadoDe = (alumnoId) => delDia.get(alumnoId) || null;
@@ -2152,7 +2152,7 @@ const Views = (() => {
     const asignaturas = clase.asignaturas || [];
     const alumnos = bucket()
       .alumnos.filter((a) => a.claseId === clase.id && a.estado !== 'baja')
-      .sort((a, b) => a.nombre.localeCompare(b.nombre));
+      .sort((a, b) => S.compararTexto(a.nombre, b.nombre));
     const notas = bucket().calificaciones.filter((n) => n.claseId === clase.id && n.periodo === periodo);
     const notaDe = (alumnoId, asignatura) =>
       notas.find((n) => n.alumnoId === alumnoId && n.asignatura === asignatura)?.valor;
@@ -2248,7 +2248,7 @@ const Views = (() => {
 
     const recibos = (filtro === 'todos' ? delMes : delMes.filter((r) => r.estado !== 'cobrado'))
       .slice()
-      .sort((a, b) => alumnoName(a.alumnoId).localeCompare(alumnoName(b.alumnoId)));
+      .sort((a, b) => S.compararTexto(alumnoName(a.alumnoId), alumnoName(b.alumnoId)));
 
     const cobrado = delMes.filter((r) => r.estado === 'cobrado');
     const pendiente = delMes.filter((r) => r.estado !== 'cobrado');
@@ -2313,8 +2313,11 @@ const Views = (() => {
 
   function renderNegocios() {
     const negocios = Store.data.businesses;
+    // El `v &&` no sobra: basta un hueco en la lista de ventas de un solo
+    // negocio (una versión anterior, algo llegado por la sincronización) para
+    // que el panel de todos los negocios deje de abrirse.
     const totalVentas = Object.values(Store.data.businessData).reduce(
-      (sum, b) => sum + (b.ventas || []).reduce((acc, v) => acc + Number(v.importe || 0), 0),
+      (sum, b) => sum + (b.ventas || []).reduce((acc, v) => acc + (v ? Number(v.importe || 0) : 0), 0),
       0
     );
 
