@@ -1,5 +1,10 @@
 # El NAS, paso a paso
 
+> **Antes de conectar el NAS a internet, lee `CONECTAR-NAS.md`.**
+> Explica por qué NO hay que abrir puertos en el router, cómo montar la VPN
+> (5 minutos, gratis) y qué IP va en cada sitio. Abrir un puerto al NAS es la
+> forma más rápida de acabar con los 16 TB cifrados por un ransomware.
+
 Esto es la lista de la compra: lo que tienes que hacer tú en el NAS, en orden,
 para que el día que un cliente pierda datos yo pueda devolvérselos.
 

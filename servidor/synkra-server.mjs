@@ -105,6 +105,34 @@ function anotarFallo(ip) {
   }
 }
 
+/*
+   ¿La dirección del respaldo va por un camino privado o por internet abierto?
+
+   Importa porque la clave del respaldo viaja en una cabecera HTTP. Dentro de
+   una VPN (Tailscale, WireGuard) o de la propia red, eso está cifrado por
+   debajo y no lo ve nadie. Apuntando a una IP pública por http:// va en claro:
+   cualquiera en el camino la lee y a partir de ahí puede mandar copias falsas
+   al NAS. Por eso el servidor lo dice al arrancar en vez de dejarlo pasar.
+*/
+function caminoPrivado(url) {
+  let host;
+  try {
+    host = new URL(url).hostname;
+  } catch (_) {
+    return false;
+  }
+  if (/^https:/i.test(url)) return true; // va cifrado de todas formas
+  if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.ts.net')) return true;
+  // Rangos privados: 10.x, 192.168.x, 172.16-31.x, 127.x y el 100.64/10 de Tailscale.
+  const p = host.split('.').map(Number);
+  if (p.length !== 4 || p.some((n) => !Number.isFinite(n))) return false;
+  if (p[0] === 10 || p[0] === 127) return true;
+  if (p[0] === 192 && p[1] === 168) return true;
+  if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;
+  if (p[0] === 100 && p[1] >= 64 && p[1] <= 127) return true;
+  return false;
+}
+
 /** Comparación en tiempo constante: comparar con === filtra la clave. */
 function claveLocalValida(recibida) {
   if (!CLAVE_LOCAL || !recibida) return false;
@@ -478,10 +506,23 @@ const servidor = createServer(async (req, res) => {
 
   // Modo receptor: este equipo (el NAS) guarda copias de otros locales.
   if (req.method === 'POST' && req.url === '/respaldo') {
+    const ipOrigen = req.socket.remoteAddress || 'desconocida';
+
+    /*
+       El freno anti-fuerza-bruta va aquí también, y es MÁS importante que en
+       /sync: /sync solo lo ve la wifi del local, mientras que este es el que
+       se asoma a internet para recibir las copias de los clientes. Estaba
+       exactamente al revés: el endpoint expuesto era el único sin freno, y
+       alguien podía ir probando claves toda la noche sin coste.
+    */
+    if (bloqueada(ipOrigen)) {
+      return json(res, 429, { error: 'Demasiados intentos. Prueba en un rato.' });
+    }
     if (!RESPALDO_CLAVE) {
       return json(res, 403, { error: 'Este servidor no acepta respaldos' });
     }
     if (!claveValida(req.headers['x-synkra-clave'])) {
+      anotarFallo(ipOrigen);
       return json(res, 401, { error: 'Clave incorrecta' });
     }
 
@@ -653,7 +694,25 @@ servidor.listen(PUERTO, '0.0.0.0', () => {
         ? '  Cifrado con DOS claves: hará falta la del cliente para restaurar'
         : '  Cifrado solo con la clave de Synkra'
     );
-    console.log(`  Si un envío falla, se reintenta a los ${REINTENTO_MIN} min\n`);
+    console.log(`  Si un envío falla, se reintenta a los ${REINTENTO_MIN} min`);
+    if (caminoPrivado(RESPALDO_URL)) {
+      console.log('  Camino privado (VPN o red local): la clave viaja cifrada\n');
+    } else {
+      console.error('');
+      console.error('  ┌───────────────────────────────────────────────────────────────┐');
+      console.error('  │  EL RESPALDO VA POR INTERNET ABIERTO Y SIN CIFRAR             │');
+      console.error('  │                                                               │');
+      console.error('  │  La clave del respaldo viaja en claro en cada envío: quien     │');
+      console.error('  │  esté en el camino la lee y podrá mandar copias falsas al NAS. │');
+      console.error('  │                                                               │');
+      console.error('  │  Arréglalo de una de estas dos formas:                         │');
+      console.error('  │   1 · (recomendado) VPN entre el local y el NAS, y apunta      │');
+      console.error('  │       RESPALDO_URL a la dirección de la VPN. Sin abrir puertos.│');
+      console.error('  │   2 · Pon el NAS detrás de https:// con certificado.           │');
+      console.error('  │                                                               │');
+      console.error('  │  Cómo hacerlo, paso a paso: servidor/CONECTAR-NAS.md           │');
+      console.error('  └───────────────────────────────────────────────────────────────┘\n');
+    }
     programarRespaldo(20 / 60); // el primero, a los 20 segundos de arrancar
   } else if (RESPALDO_CLAVE) {
     console.log('  Modo receptor de respaldos: activo\n');
