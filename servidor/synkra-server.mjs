@@ -132,6 +132,7 @@ const SECCIONES = {
   equipo: ['fichajes', 'descansos', 'vacaciones', 'turnos', 'nominas', 'tareas', 'contratos'],
   clientes: ['clientes'],
   mensajes: ['chatMessages', 'mensajes'],
+  aparatos: ['dispositivos'],
 };
 
 /** A qué sección pertenece una colección. Lo no listado va a «otros». */

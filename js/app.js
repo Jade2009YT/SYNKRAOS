@@ -58,13 +58,140 @@
 
     Auth.init({ onAuthenticated: enterApp });
 
+    // El bloqueo del aparato va ANTES que nada: si esta tablet está bloqueada
+    // por huella o cara, no se enseña ni la pantalla de acceso hasta que se
+    // desbloquee. Es lo que protege una tablet robada.
+    if (Seguridad.bloqueoActivo()) {
+      await pantallaBloqueo();
+    }
+
     const sesion = await resumeSession();
     if (sesion === 'ok') enterApp();
     else if (sesion === 'none') Auth.show(); // 'blocked' ya muestra la licencia
 
     startClock();
+    vigilarInactividad();
     hideSplash();
     registerServiceWorker();
+  }
+
+  /* ----------------------------------------------------- BLOQUEO ---- */
+
+  let bloqueada = false;
+
+  /**
+   * Pantalla de bloqueo por huella, cara o PIN. Devuelve una promesa que se
+   * resuelve cuando se desbloquea. Tapa todo lo demás.
+   */
+  function pantallaBloqueo() {
+    if (bloqueada) return Promise.resolve();
+    bloqueada = true;
+
+    return new Promise((resolver) => {
+      const hayBio = Seguridad.credenciales().length > 0;
+      const hayPin = Seguridad.tienePin();
+      const perdido = (() => {
+        try {
+          return Store.user && Geo.estoyPerdido();
+        } catch (_) {
+          return false;
+        }
+      })();
+
+      const pantalla = S.el('div', { class: 'bloqueo', id: 'pantalla-bloqueo' });
+      const caja = S.el('div', { class: 'bloqueo__caja' });
+      caja.innerHTML = `
+        <div class="bloqueo__logo">🔒</div>
+        <p class="bloqueo__titulo">SynkraOS bloqueado</p>
+        <p class="bloqueo__texto">${
+          perdido
+            ? 'Este aparato está marcado como perdido. Si no eres de Synkra, devuélvelo.'
+            : 'Desbloquea con tu huella o tu cara para continuar.'
+        }</p>
+        <div class="bloqueo__error" id="bloqueo-error"></div>
+      `;
+
+      const errorEl = () => caja.querySelector('#bloqueo-error');
+      const fallar = (msg) => {
+        const e = errorEl();
+        if (e) e.textContent = msg;
+      };
+
+      const desbloquear = (comoQuien) => {
+        pantalla.remove();
+        bloqueada = false;
+        if (comoQuien) S.toast(`Desbloqueado${comoQuien.etiqueta ? ` · ${comoQuien.etiqueta}` : ''}`, 'success', 2500);
+        resolver();
+      };
+
+      if (hayBio) {
+        const btn = S.el('button', { class: 'btn btn--primary bloqueo__btn', type: 'button', text: '👆 Huella o cara' });
+        btn.addEventListener('click', async () => {
+          fallar('');
+          btn.disabled = true;
+          btn.textContent = 'Acerca el dedo o mira a la cámara…';
+          try {
+            const quien = await Seguridad.abrirConBiometria();
+            desbloquear(quien);
+          } catch (error) {
+            fallar(error.message || 'No se pudo desbloquear.');
+            btn.disabled = false;
+            btn.textContent = '👆 Huella o cara';
+          }
+        });
+        caja.append(btn);
+      }
+
+      if (hayPin) {
+        const form = S.el('form', { class: 'bloqueo__pin' });
+        form.innerHTML = `
+          <input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8"
+                 class="bloqueo__pininput" placeholder="PIN" aria-label="PIN de desbloqueo">
+          <button class="btn btn--ghost" type="submit">Entrar con PIN</button>
+        `;
+        form.addEventListener('submit', (ev) => {
+          ev.preventDefault();
+          fallar('');
+          const pin = form.querySelector('input').value;
+          try {
+            if (Seguridad.abrirConPin(pin)) desbloquear(null);
+            else fallar('PIN incorrecto.');
+          } catch (error) {
+            fallar(error.message);
+          }
+        });
+        caja.append(form);
+      }
+
+      pantalla.append(caja);
+      document.body.append(pantalla);
+
+      // Intento automático de biometría al aparecer: es lo natural en una
+      // tablet, acercas el dedo y ya.
+      if (hayBio && !perdido) {
+        setTimeout(() => caja.querySelector('.bloqueo__btn')?.click(), 400);
+      }
+    });
+  }
+
+  /* ------------------------------------------------- INACTIVIDAD ---- */
+
+  let temporizadorInactividad = null;
+
+  /** Vuelve a bloquear la tablet tras un rato sin tocarla. */
+  function vigilarInactividad() {
+    const reiniciar = () => {
+      clearTimeout(temporizadorInactividad);
+      if (!Seguridad.bloqueoActivo()) return;
+      const min = Number(Seguridad.config().inactividadMin) || 5;
+      temporizadorInactividad = setTimeout(() => {
+        if (!bloqueada) pantallaBloqueo();
+      }, min * 60000);
+    };
+    for (const ev of ['pointerdown', 'keydown', 'touchstart']) {
+      document.addEventListener(ev, reiniciar, { passive: true });
+    }
+    reiniciar();
   }
 
   /**
@@ -210,6 +337,8 @@
         updateSyncChip();
         if (currentView === 'ajustes') refresh();
       });
+      // La tablet apunta dónde está (o insiste, si la marcaron como perdida).
+      Geo.arrancar();
     } else {
       Sync.parar();
     }
@@ -4782,6 +4911,114 @@
         }
       });
       input.click();
+    });
+
+    /* — Seguridad del aparato: huella, cara, PIN — */
+
+    S.action('seguridad:anadir-huella', async () => {
+      if (!(await Seguridad.biometriaDisponible())) {
+        return S.toast('Este aparato no tiene lector de huella ni cámara compatible. Puedes poner un PIN de reserva.', 'warning', 7000);
+      }
+      const values = await S.formModal({
+        title: 'Añadir huella o cara',
+        size: 'sm',
+        fields: [{ name: 'etiqueta', label: '¿De quién es?', type: 'text', required: true, placeholder: 'Ej. Esperanza (directora)' }],
+        submitLabel: 'Registrar',
+      });
+      if (!values) return;
+      try {
+        S.toast('Acerca el dedo o mira a la cámara…', 'info', 4000);
+        await Seguridad.registrarBiometria(values.etiqueta);
+        S.toast('Huella o cara registrada. Esta tablet queda protegida.', 'success', 5000);
+        commit('');
+      } catch (error) {
+        S.toast(error.message || 'No se pudo registrar.', 'error', 6000);
+      }
+    });
+
+    S.action('seguridad:quitar-huella', async ({ id }) => {
+      const creds = Seguridad.credenciales();
+      // No dejar la tablet sin ninguna forma de abrirse por descuido.
+      if (creds.length === 1 && !Seguridad.tienePin()) {
+        const seguir = await S.confirm({
+          title: 'Quitar la última huella',
+          message: 'Es la única forma de desbloqueo de esta tablet. Si la quitas, el bloqueo se desactiva y cualquiera podrá entrar. ¿Seguro?',
+          confirmLabel: 'Quitar de todas formas',
+          tone: 'danger',
+        });
+        if (!seguir) return;
+      }
+      Seguridad.quitarBiometria(id);
+      commit('Huella eliminada');
+    });
+
+    S.action('seguridad:pin', async () => {
+      const values = await S.formModal({
+        title: Seguridad.tienePin() ? 'Cambiar PIN' : 'PIN de reserva',
+        size: 'sm',
+        fields: [
+          { name: 'pin', label: 'PIN (4 a 8 números)', type: 'password', required: true, placeholder: '••••' },
+          { name: 'pin2', label: 'Repite el PIN', type: 'password', required: true, placeholder: '••••' },
+        ],
+        submitLabel: 'Guardar PIN',
+      });
+      if (!values) return;
+      if (values.pin !== values.pin2) return S.toast('Los dos PIN no coinciden.', 'error');
+      try {
+        Seguridad.ponerPin(values.pin);
+        S.toast('PIN guardado.', 'success');
+        commit('');
+      } catch (error) {
+        S.toast(error.message, 'error', 5000);
+      }
+    });
+
+    S.action('seguridad:quitar-pin', async () => {
+      if (!(await S.confirm({ title: 'Quitar PIN', message: 'Se quitará el PIN de reserva.', confirmLabel: 'Quitar' }))) return;
+      Seguridad.quitarPin();
+      commit('PIN quitado');
+    });
+
+    /* — Dispositivos y localización — */
+
+    S.action('dispositivos:nombre', async () => {
+      const values = await S.formModal({
+        title: 'Nombrar esta tablet',
+        size: 'sm',
+        fields: [{ name: 'nombre', label: 'Nombre', type: 'text', required: true, placeholder: 'Ej. Tablet de secretaría' }],
+        values: { nombre: Geo.nombreDispositivo() },
+        submitLabel: 'Guardar',
+      });
+      if (!values) return;
+      Geo.ponerNombre(values.nombre);
+      await Geo.registrarUbicacion('revision');
+      commit('Tablet nombrada');
+    });
+
+    S.action('dispositivos:ubicar', async () => {
+      S.toast('Pidiendo ubicación…', 'info', 3000);
+      const pos = await Geo.registrarUbicacion('revision');
+      if (pos) {
+        S.toast('Ubicación actualizada.', 'success');
+        commit('');
+      } else {
+        S.toast('No se pudo obtener la ubicación. Da permiso de ubicación al navegador.', 'warning', 6000);
+      }
+    });
+
+    S.action('dispositivos:perdido', async ({ id, perdido }) => {
+      const marcar = perdido === '1';
+      if (marcar) {
+        const seguir = await S.confirm({
+          title: 'Marcar tablet como perdida',
+          message: 'La tablet intentará dar su posición en cuanto tenga wifi. Avisa a la policía antes de ir a por ella.',
+          confirmLabel: 'Marcar perdida',
+          tone: 'danger',
+        });
+        if (!seguir) return;
+      }
+      Geo.marcarPerdido(id, marcar);
+      commit(marcar ? 'Tablet marcada como perdida' : 'Tablet recuperada');
     });
 
     S.action('config:reset', async () => {

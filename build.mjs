@@ -22,6 +22,8 @@ const ORDEN_SCRIPTS = [
   'js/auth.js',
   'js/views.js',
   'js/reports.js',
+  'js/seguridad.js',
+  'js/geo.js',
   'js/sync.js',
   'js/app.js',
 ];

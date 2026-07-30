@@ -2284,3 +2284,55 @@ body.tv-mode .view { padding: 0; gap: 0; }
 }
 .sello--ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
 .sello--danger { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+
+/* Pantalla de bloqueo del aparato. Tapa todo: sin desbloquear no se ve nada. */
+.bloqueo {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg, #0b0d10);
+}
+.bloqueo__caja {
+  width: min(360px, 100%);
+  padding: 32px 28px;
+  text-align: center;
+}
+.bloqueo__logo { font-size: 44px; margin-bottom: 12px; }
+.bloqueo__titulo { margin: 0 0 8px; font-size: 20px; font-weight: 600; color: var(--text); }
+.bloqueo__texto { margin: 0 0 22px; font-size: 14px; line-height: 1.5; color: var(--text2); }
+.bloqueo__btn { width: 100%; margin-bottom: 12px; }
+.bloqueo__error { min-height: 20px; margin-top: 10px; font-size: 13px; color: var(--danger); }
+.bloqueo__pin { display: flex; gap: 8px; margin-top: 6px; }
+.bloqueo__pininput {
+  flex: 1;
+  padding: 10px 12px;
+  font: inherit;
+  text-align: center;
+  letter-spacing: 4px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+/* Huellas/caras registradas y dispositivos localizados (Ajustes). */
+.huellas, .aparato + .aparato { margin-top: 8px; }
+.huella, .aparato {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.huella__cara { font-size: 22px; }
+.huella__info, .aparato__info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.huella__nombre, .aparato__nombre { font-weight: 600; color: var(--text); }
+.huella__fecha, .aparato__pos { font-size: 12px; color: var(--text3); }
+.aparato--perdido { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
+.btn--sm { padding: 6px 12px; font-size: 13px; }

@@ -39,6 +39,7 @@ const Store = (() => {
     'mesas', 'pedidos', 'deliveryOrders', 'chatMessages', 'mensajes', 'clientes',
     'vehiculos', 'ordenes',
     'alumnos', 'clases', 'asistencias', 'calificaciones', 'recibos',
+    'dispositivos',
   ];
 
   /**
@@ -2180,5 +2181,6 @@ const Store = (() => {
 
     // Auditoría y preferencias
     logAction, auditoriaIntacta, getPrefs, setPref,
+    semilla: semillaAuditoria,
   };
 })();

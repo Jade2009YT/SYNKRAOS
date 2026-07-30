@@ -3183,6 +3183,112 @@ const Views = (() => {
     );
   }
 
+  /**
+   * Bloqueo del aparato: huellas y caras registradas, PIN de reserva.
+   *
+   * Cualquiera con la tablet en la mano puede llegar aquí, así que este panel
+   * no esconde nada peligroso: registrar una huella exige pasar el chip del
+   * aparato, y quitarla también.
+   */
+  function seguridadPanel() {
+    const creds = Seguridad.credenciales();
+    const hayPin = Seguridad.tienePin();
+    const activo = Seguridad.bloqueoActivo();
+
+    const lista = creds.length
+      ? `<div class="huellas">
+           ${creds
+             .map(
+               (c) => `
+             <div class="huella">
+               <span class="huella__cara">👤</span>
+               <div class="huella__info">
+                 <span class="huella__nombre">${esc(c.etiqueta)}</span>
+                 <span class="huella__fecha">Registrada el ${esc(formatDate(c.createdAt?.slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' }))}</span>
+               </div>
+               <button class="icon-btn icon-btn--danger" data-action="seguridad:quitar-huella" data-id="${esc(c.id)}" title="Quitar" aria-label="Quitar">🗑️</button>
+             </div>`
+             )
+             .join('')}
+         </div>`
+      : `<p class="panel__text panel__text--dim">Todavía no hay ninguna huella ni cara registrada en esta tablet.</p>`;
+
+    return section(
+      'Bloqueo del aparato',
+      `<p class="panel__text">
+         ${
+           activo
+             ? '<span class="sello sello--ok">🔒 Activo</span> Esta tablet pide huella, cara o PIN para abrirse.'
+             : '<span class="sello sello--danger">🔓 Sin bloqueo</span> Cualquiera que coja esta tablet entra sin más. Registra una huella o cara.'
+         }
+       </p>
+       ${lista}
+       <div class="panel__actions">
+         <button class="btn btn--primary" data-action="seguridad:anadir-huella">👆 Añadir huella o cara</button>
+         <button class="btn btn--ghost" data-action="seguridad:pin">${hayPin ? 'Cambiar PIN' : 'Poner PIN de reserva'}</button>
+         ${hayPin ? '<button class="btn btn--ghost" data-action="seguridad:quitar-pin">Quitar PIN</button>' : ''}
+       </div>
+       <p class="panel__text panel__text--dim">
+         La huella y la cara las guarda el chip seguro del aparato, no SynkraOS: ni nosotros ni nadie
+         puede sacarlas de aquí. Caben varias, una por empleado.
+       </p>`
+    );
+  }
+
+  /**
+   * Dispositivos del negocio y dónde están. Solo para quien manda: es para
+   * encontrar una tablet perdida o robada.
+   */
+  function dispositivosPanel() {
+    if (!Store.isBusinessAdmin() && !Store.isSynkraAdmin()) return '';
+    const aparatos = Geo.dispositivos();
+    const esteId = (() => {
+      try {
+        return Sync.deviceId();
+      } catch (_) {
+        return '';
+      }
+    })();
+
+    const filas = aparatos.length
+      ? aparatos
+          .map((d) => {
+            const u = d.ultima;
+            const cuando = u ? formatDate(u.at?.slice(0, 10), { day: 'numeric', month: 'short' }) : '—';
+            const mapa = u ? `https://www.openstreetmap.org/?mlat=${u.lat}&mlon=${u.lon}#map=17/${u.lat}/${u.lon}` : null;
+            return `
+            <div class="aparato ${d.perdido ? 'aparato--perdido' : ''}">
+              <div class="aparato__info">
+                <span class="aparato__nombre">${esc(d.nombre)}${d.id === esteId ? ' · <em>este</em>' : ''}</span>
+                <span class="aparato__pos">${
+                  u
+                    ? `Visto el ${esc(cuando)} · ${mapa ? `<a href="${esc(mapa)}" target="_blank" rel="noopener">ver en el mapa</a> · ±${u.precision} m` : ''}`
+                    : 'Sin ubicación todavía'
+                }</span>
+              </div>
+              <button class="btn ${d.perdido ? 'btn--primary' : 'btn--ghost'} btn--sm"
+                      data-action="dispositivos:perdido" data-id="${esc(d.id)}" data-perdido="${d.perdido ? '0' : '1'}">
+                ${d.perdido ? 'Recuperado' : 'Marcar perdido'}
+              </button>
+            </div>`;
+          })
+          .join('')
+      : `<p class="panel__text panel__text--dim">Aún no hay ubicaciones. Se registran al desbloquear cada tablet, si das permiso de ubicación.</p>`;
+
+    return section(
+      'Dispositivos y localización',
+      `${filas}
+       <div class="panel__actions">
+         <button class="btn btn--ghost" data-action="dispositivos:nombre">Nombrar esta tablet</button>
+         <button class="btn btn--ghost" data-action="dispositivos:ubicar">Actualizar mi ubicación</button>
+       </div>
+       <p class="panel__text panel__text--dim">
+         Marca una tablet como perdida y, en cuanto se encienda con wifi, dejará su posición aquí.
+         Combínalo con el bloqueo por huella: quien la robe no puede leer los datos ni quitar el rastreo sin desbloquearla.
+       </p>`
+    );
+  }
+
   function espacioPanel() {
     const uso = Store.espacio();
     const tono = uso.mb >= uso.avisoMB ? 'danger' : uso.porcentaje >= 60 ? 'warn' : 'ok';
@@ -3311,6 +3417,8 @@ const Views = (() => {
       )}
       ${businessSections}
       ${syncPanel()}
+      ${seguridadPanel()}
+      ${dispositivosPanel()}
       ${espacioPanel()}
       ${integridadPanel()}
       ${section(
