@@ -957,10 +957,140 @@ const S = (() => {
     });
   }
 
+  /* ---------------------------------------------------------------- CSV -- */
+
+  /**
+   * Lee un archivo de texto adivinando la codificación.
+   *
+   * Excel en Windows y en español guarda los CSV en Windows-1252, no en UTF-8.
+   * Si se lee como UTF-8, «José Nchama» llega como «JosÃ© Nchama» y el cliente
+   * se encuentra la lista entera con la ñ y los acentos destrozados. Se lee en
+   * UTF-8 y, si aparece el carácter de sustitución, se vuelve a leer en
+   * Windows-1252, que es de donde venía.
+   */
+  async function readFileSmart(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const utf8 = new TextDecoder('utf-8').decode(bytes);
+    if (!utf8.includes('�')) return utf8;
+    try {
+      return new TextDecoder('windows-1252').decode(bytes);
+    } catch (_) {
+      return utf8;
+    }
+  }
+
+  /**
+   * Convierte un CSV en cabeceras y filas.
+   *
+   * Adivina el separador porque no hay uno solo: Excel en español usa punto y
+   * coma, Excel en inglés la coma, y a veces llega con tabuladores desde una
+   * hoja de cálculo pegada a mano. Y respeta las comillas, porque un nombre
+   * como «Nchama, Lucía» lleva coma dentro.
+   */
+  function parseCsv(texto) {
+    let t = String(texto || '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+    if (!t.trim()) return { cabeceras: [], filas: [] };
+
+    // El separador se decide en la primera línea, contando solo lo que está
+    // fuera de comillas.
+    const primera = t.slice(0, t.indexOf('\n') === -1 ? undefined : t.indexOf('\n'));
+    const contar = (sep) => {
+      let n = 0;
+      let dentro = false;
+      for (let i = 0; i < primera.length; i += 1) {
+        if (primera[i] === '"') dentro = !dentro;
+        else if (!dentro && primera[i] === sep) n += 1;
+      }
+      return n;
+    };
+    const sep = [';', ',', '\t'].reduce((mejor, s) => (contar(s) > contar(mejor) ? s : mejor), ';');
+
+    const filas = [];
+    let campo = '';
+    let fila = [];
+    let dentro = false;
+    for (let i = 0; i < t.length; i += 1) {
+      const c = t[i];
+      if (dentro) {
+        if (c === '"' && t[i + 1] === '"') { campo += '"'; i += 1; }
+        else if (c === '"') dentro = false;
+        else campo += c;
+        continue;
+      }
+      if (c === '"') dentro = true;
+      else if (c === sep) { fila.push(campo); campo = ''; }
+      else if (c === '\n') { fila.push(campo); filas.push(fila); fila = []; campo = ''; }
+      else campo += c;
+    }
+    if (campo !== '' || fila.length) { fila.push(campo); filas.push(fila); }
+
+    const limpiar = (v) => String(v ?? '').trim();
+    const cabeceras = (filas.shift() || []).map(limpiar);
+    return {
+      separador: sep,
+      cabeceras,
+      filas: filas
+        .map((f) => f.map(limpiar))
+        .filter((f) => f.some((v) => v !== '')),
+    };
+  }
+
+  /**
+   * Busca una columna por varios nombres posibles.
+   * Compara sin acentos ni mayúsculas: «Teléfono», «TELEFONO» y «telefono» son
+   * la misma columna, y nadie va a escribir la cabecera como la esperamos.
+   */
+  function columnaCsv(cabeceras, nombres) {
+    const limpio = (s) => normalize(String(s || '')).replace(/[^a-z0-9]/g, '');
+    const buscadas = nombres.map(limpio);
+    for (let i = 0; i < cabeceras.length; i += 1) {
+      const c = limpio(cabeceras[i]);
+      if (buscadas.some((b) => c === b)) return i;
+    }
+    // Segunda pasada, más blanda: que la cabecera contenga el nombre.
+    for (let i = 0; i < cabeceras.length; i += 1) {
+      const c = limpio(cabeceras[i]);
+      if (buscadas.some((b) => b && c.includes(b))) return i;
+    }
+    return -1;
+  }
+
+  /** Número escrito a la española: «38,50 €» → 38.5 */
+  function numeroCsv(valor) {
+    const t = String(valor || '').replace(/[^\d,.-]/g, '').trim();
+    if (!t) return null;
+    // Si hay coma y punto, el último que aparece es el decimal.
+    const coma = t.lastIndexOf(',');
+    const punto = t.lastIndexOf('.');
+    let n;
+    if (coma > punto) n = Number(t.replace(/\./g, '').replace(',', '.'));
+    else n = Number(t.replace(/,/g, ''));
+    return Number.isFinite(n) ? n : null;
+  }
+
+  /** Pide un archivo al usuario sin dejar un input colgado en el documento. */
+  function pickFile(accept = '.csv,.txt') {
+    return new Promise((resolve) => {
+      const input = el('input', { type: 'file', accept, style: 'position:fixed;left:-9999px' });
+      document.body.append(input);
+      input.addEventListener('change', () => {
+        const file = input.files && input.files[0];
+        input.remove();
+        resolve(file || null);
+      });
+      // Si se cancela, el evento `change` no llega nunca. `cancel` sí, en los
+      // navegadores que lo traen; en los que no, el input se queda pero está
+      // fuera de pantalla y no molesta.
+      input.addEventListener('cancel', () => { input.remove(); resolve(null); });
+      input.click();
+    });
+  }
+
   /* ------------------------------------------------------------- PÚBLICO -- */
 
   return {
     $, $$, el, esc, render,
+    parseCsv, columnaCsv, numeroCsv, readFileSmart, pickFile,
     uid, money, number, today, nowTime, parseDate, formatDate, formatDateLong,
     minutesBetween, formatDuration, capitalize, normalize, debounce,
     storage, toast, beep, Modal, confirm: confirmDialog, formModal, signatureModal, signatureSvg,

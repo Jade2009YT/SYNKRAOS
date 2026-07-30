@@ -60,13 +60,18 @@ const Views = (() => {
       </div>`;
   }
 
-  function emptyState({ icon = '📭', title, text = '', action }) {
+  function emptyState({ icon = '📭', title, text = '', action, secondary }) {
     return `
       <div class="empty">
         <span class="empty__icon" aria-hidden="true">${icon}</span>
         <p class="empty__title">${esc(title)}</p>
         ${text ? `<p class="empty__text">${esc(text)}</p>` : ''}
-        ${action ? `<button class="btn btn--primary" data-action="${esc(action.action)}">${esc(action.label)}</button>` : ''}
+        ${action || secondary
+          ? `<div class="empty__actions">
+              ${action ? `<button class="btn btn--primary" data-action="${esc(action.action)}">${esc(action.label)}</button>` : ''}
+              ${secondary ? `<button class="btn btn--ghost" data-action="${esc(secondary.action)}">${esc(secondary.label)}</button>` : ''}
+             </div>`
+          : ''}
       </div>`;
   }
 
@@ -1976,6 +1981,7 @@ const Views = (() => {
         subtitle: `${activos.length} matriculados en ${bucket().clases.length} clases`,
         actions: [
           { label: 'Matricular alumno', action: 'alumnos:new', icon: '＋' },
+          { label: 'Importar lista', action: 'alumnos:importar', icon: '📄' },
           { label: 'Nueva clase', action: 'clases:new', icon: '🏫' },
         ],
       })}

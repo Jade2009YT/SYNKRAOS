@@ -52,7 +52,9 @@ const Sync = (() => {
 
   /* --------------------------------------------------- CONFIGURACIÓN --- */
 
-  const configDefecto = { url: '', activo: false, cursores: {} };
+  /* `clave` es la del servidor del local. Sin ella el servidor no sincroniza,
+     y así nadie que esté en la misma wifi puede pedir los datos del negocio. */
+  const configDefecto = { url: '', clave: '', activo: false, cursores: {} };
 
   function config() {
     const guardada = S.storage.json(CONFIG_KEY, null);
@@ -86,7 +88,7 @@ const Sync = (() => {
 
   /* ------------------------------------------------------- CONEXIÓN --- */
 
-  async function pedir(ruta, cuerpo, url = config().url) {
+  async function pedir(ruta, cuerpo, url = config().url, clave = config().clave) {
     if (!url) throw new Error('No hay servidor configurado');
 
     // Sin límite de tiempo, una tablet fuera de cobertura se quedaría
@@ -97,10 +99,24 @@ const Sync = (() => {
     try {
       const respuesta = await fetch(`${url}${ruta}`, {
         method: cuerpo ? 'POST' : 'GET',
-        headers: cuerpo ? { 'Content-Type': 'application/json' } : undefined,
+        headers: {
+          ...(cuerpo ? { 'Content-Type': 'application/json' } : {}),
+          ...(clave ? { 'x-synkra-local': clave } : {}),
+        },
         body: cuerpo ? JSON.stringify(cuerpo) : undefined,
         signal: corte.signal,
       });
+      // Estos tres tienen arreglo conocido, así que se dice cuál en lugar de
+      // soltar un número que no ayuda a nadie.
+      if (respuesta.status === 401) {
+        throw new Error('La clave del servidor no es correcta. Revísala en Ajustes.');
+      }
+      if (respuesta.status === 429) {
+        throw new Error('Demasiados intentos con clave equivocada. Espera un cuarto de hora.');
+      }
+      if (respuesta.status === 503) {
+        throw new Error('El servidor del local no tiene clave configurada. Avisa a Synkra.');
+      }
       if (!respuesta.ok) throw new Error(`El servidor respondió ${respuesta.status}`);
       return await respuesta.json();
     } catch (error) {
@@ -118,12 +134,29 @@ const Sync = (() => {
   }
 
   /** Comprueba que hay un servidor de SynkraOS al otro lado. */
-  async function probar(url) {
-    const datos = await pedir('/salud', null, normalizarUrl(url));
+  async function probar(url, clave) {
+    const datos = await pedir('/salud', null, normalizarUrl(url), clave);
     if (!datos || datos.servicio !== 'SynkraOS') {
       throw new Error('Ahí hay algo, pero no es un servidor de SynkraOS');
     }
     return datos;
+  }
+
+  /**
+   * Comprueba la clave del local sin tocar nada.
+   *
+   * Se manda una sincronización vacía: si la clave está mal, el servidor
+   * contesta 401 y se sabe al configurar, no dos días después cuando alguien
+   * se da cuenta de que su tablet no sube nada.
+   */
+  async function probarClave(url, clave) {
+    await pedir(
+      '/sync',
+      { businessId: Store.business ? Store.business.id : 'prueba', deviceId: deviceId(), desde: 0, cambios: [] },
+      normalizarUrl(url),
+      clave
+    );
+    return true;
   }
 
   /* --------------------------------------------------------- ENVÍO --- */
@@ -322,7 +355,7 @@ const Sync = (() => {
   };
 
   return {
-    estado, config, guardarConfig, normalizarUrl, probar,
+    estado, config, guardarConfig, normalizarUrl, probar, probarClave,
     ahora, arrancar, parar, alCambiar, deviceId,
   };
 })();

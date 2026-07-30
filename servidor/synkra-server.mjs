@@ -53,6 +53,57 @@ const RESPALDO_CADA_MIN = Number(process.env.RESPALDO_CADA) || 1440;
 const ORIGEN = process.env.ORIGEN || 'sin-nombre';
 
 /**
+ * Clave del local. La piden las tablets para sincronizar.
+ *
+ * Sin esto, cualquiera conectado a la wifi del negocio podía pedir «dame todo
+ * lo que tengas desde el registro cero» y llevarse los nombres de los alumnos,
+ * los teléfonos de las familias, las notas médicas y las nóminas. La wifi de un
+ * colegio la conoce medio barrio.
+ *
+ * Va aparte de la clave de los respaldos a propósito: esta se queda en el
+ * local y la conoce el cliente; la de los respaldos es solo de Synkra. Si un
+ * empleado se lleva la del local, no se lleva las copias.
+ *
+ * Si no está puesta, el servidor arranca pero NO sincroniza: es mejor que la
+ * instalación no funcione y se llame por teléfono que dejar los datos al aire
+ * sin que nadie se entere.
+ */
+const CLAVE_LOCAL = process.env.CLAVE_LOCAL || '';
+
+/** Intentos fallidos por IP, para que no se pueda ir probando claves. */
+const FALLOS_MAX = 10;
+const CASTIGO_MS = 15 * 60_000;
+const fallos = new Map();
+
+function bloqueada(ip) {
+  const f = fallos.get(ip);
+  if (!f) return false;
+  if (Date.now() > f.hasta) {
+    fallos.delete(ip);
+    return false;
+  }
+  return f.intentos >= FALLOS_MAX;
+}
+
+function anotarFallo(ip) {
+  const f = fallos.get(ip) || { intentos: 0, hasta: 0 };
+  f.intentos += 1;
+  f.hasta = Date.now() + CASTIGO_MS;
+  fallos.set(ip, f);
+  if (f.intentos === FALLOS_MAX) {
+    console.error(`[!] ${ip}: ${FALLOS_MAX} claves falladas. Bloqueada ${CASTIGO_MS / 60000} min.`);
+  }
+}
+
+/** Comparación en tiempo constante: comparar con === filtra la clave. */
+function claveLocalValida(recibida) {
+  if (!CLAVE_LOCAL || !recibida) return false;
+  const a = Buffer.from(String(recibida));
+  const b = Buffer.from(CLAVE_LOCAL);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
  * El respaldo no se guarda como un bloque único, sino troceado por secciones,
  * igual que está organizada la aplicación.
  *
@@ -422,6 +473,22 @@ const servidor = createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && req.url === '/sync') {
+    const ip = req.socket.remoteAddress || 'desconocida';
+
+    if (bloqueada(ip)) {
+      return json(res, 429, { error: 'Demasiados intentos. Prueba en un rato.' });
+    }
+    if (!CLAVE_LOCAL) {
+      console.error('[!] Rechazada una sincronización: falta CLAVE_LOCAL. Ver LEEME.md');
+      return json(res, 503, {
+        error: 'Este servidor no tiene clave configurada y no puede sincronizar. Avisa a Synkra.',
+      });
+    }
+    if (!claveLocalValida(req.headers['x-synkra-local'])) {
+      anotarFallo(ip);
+      return json(res, 401, { error: 'Clave del servidor incorrecta.' });
+    }
+
     let cuerpo;
     try {
       cuerpo = await leerCuerpo(req);
@@ -466,6 +533,22 @@ servidor.listen(PUERTO, '0.0.0.0', () => {
     }
   }
   console.log(`    http://localhost:${PUERTO}   (solo este equipo)\n`);
+
+  if (CLAVE_LOCAL) {
+    console.log('  Clave del local: configurada. Las tablets tienen que llevarla.\n');
+  } else {
+    console.error('  ┌───────────────────────────────────────────────────────────────┐');
+    console.error('  │  FALTA LA CLAVE DEL LOCAL · no se puede sincronizar           │');
+    console.error('  │                                                               │');
+    console.error('  │  Sin ella, cualquiera en esta wifi podría pedir todos los      │');
+    console.error('  │  datos del negocio. El servidor rechaza las peticiones.        │');
+    console.error('  │                                                               │');
+    console.error('  │  Arráncalo con una clave, por ejemplo:                         │');
+    console.error(`  │    CLAVE_LOCAL="${randomBytes(9).toString('base64url')}" node synkra-server.mjs`.padEnd(68) + '│');
+    console.error('  │                                                               │');
+    console.error('  │  Y ponla en cada tablet: Ajustes → Sincronización.             │');
+    console.error('  └───────────────────────────────────────────────────────────────┘\n');
+  }
   if (RESPALDO_URL && RESPALDO_CLAVE) {
     console.log(`  Respaldo remoto: ${RESPALDO_URL} cada ${RESPALDO_CADA_MIN} min`);
     console.log(

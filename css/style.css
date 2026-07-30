@@ -837,6 +837,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 }
 .empty__icon { font-size: 32px; opacity: 0.65; }
 .empty__title { font-size: 15px; font-weight: 600; }
+.empty__actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .empty__text { font-size: 13.5px; color: var(--text-muted); max-width: 42ch; }
 .empty .btn { margin-top: 8px; }
 

@@ -17,11 +17,31 @@ Raspberry Pi valen de sobra.
 
 ## Ponerlo en marcha
 
-Hace falta Node 18 o superior.
+Hace falta Node 18 o superior, y **una clave para el local**.
 
 ```bash
-node synkra-server.mjs
+CLAVE_LOCAL="la-clave-de-este-negocio" node synkra-server.mjs
 ```
+
+Sin `CLAVE_LOCAL` el servidor arranca pero **no sincroniza**, y avisa por
+pantalla. Es a propósito: sin clave, cualquiera conectado a la wifi del negocio
+podría pedir «dame todo lo que tengas» y llevarse los nombres de los alumnos,
+los teléfonos de las familias, las notas médicas y las nóminas. La wifi de un
+colegio la conoce medio barrio.
+
+Genera una así y guárdala con las del negocio:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(12).toString('base64url'))"
+```
+
+Esa misma clave se pone en cada tablet: **Ajustes → Sincronización**. Es
+distinta de la de los respaldos a propósito: la del local la conoce el cliente,
+la de los respaldos es solo de Synkra. Si un empleado se lleva la del local, no
+se lleva las copias.
+
+Tras diez intentos con clave equivocada, esa dirección queda bloqueada quince
+minutos, para que no se pueda ir probando.
 
 Al arrancar imprime las direcciones que hay que poner en las tablets:
 

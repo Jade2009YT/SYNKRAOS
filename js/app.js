@@ -2433,6 +2433,143 @@
       },
     ];
 
+    /**
+     * Importar alumnos desde una hoja de cálculo.
+     *
+     * Un colegio tiene doscientos alumnos y nadie los va a teclear a mano: sin
+     * esto, la instalación se atasca el primer día. Y en una reunión, soltar el
+     * Excel de matrícula y ver sus propios alumnos en pantalla a los treinta
+     * segundos vende más que cualquier explicación.
+     *
+     * Se acepta CSV porque es lo que Excel exporta con «Guardar como», y
+     * leerlo no depende de ninguna biblioteca externa ni de que el archivo
+     * venga de una versión concreta de Excel.
+     */
+    S.action('alumnos:importar', async () => {
+      const file = await S.pickFile('.csv,.txt');
+      if (!file) return;
+
+      let hoja;
+      try {
+        hoja = S.parseCsv(await S.readFileSmart(file));
+      } catch (_) {
+        return S.toast('No se pudo leer el archivo.', 'error');
+      }
+      if (!hoja.filas.length) {
+        return S.toast('El archivo no tiene filas con datos.', 'warning', 5000);
+      }
+
+      // Las cabeceras las escribe el colegio, no nosotros, así que se aceptan
+      // los nombres que de verdad usa la gente.
+      const col = (...nombres) => S.columnaCsv(hoja.cabeceras, nombres);
+      const iNombre = col('nombre', 'alumno', 'nombrecompleto', 'nombreyapellidos', 'apellidosynombre');
+      const iClase = col('clase', 'curso', 'grupo', 'aula');
+      const iTutor = col('tutor', 'familia', 'padre', 'madre', 'responsable', 'contacto');
+      const iTel = col('telefono', 'tel', 'movil', 'contactotelefono', 'telefonotutor');
+      const iEmail = col('email', 'correo', 'correoelectronico');
+      const iCuota = col('cuota', 'mensualidad', 'importe');
+      const iNac = col('fechanacimiento', 'nacimiento', 'fnac', 'fechadenacimiento');
+      const iMed = col('notasmedicas', 'alergias', 'medico', 'observacionesmedicas', 'salud');
+
+      if (iNombre === -1) {
+        return S.toast(
+          `No encuentro la columna del nombre. Las columnas del archivo son: ${hoja.cabeceras.join(', ')}`,
+          'error', 9000
+        );
+      }
+
+      const dato = (fila, i) => (i === -1 ? '' : String(fila[i] || '').trim());
+      const existentes = new Map(
+        Store.bucket().alumnos.map((a) => [S.normalize(a.nombre), a])
+      );
+      const clasesPorNombre = new Map(
+        Store.bucket().clases.map((c) => [S.normalize(c.nombre), c])
+      );
+
+      const nuevos = [];
+      const repetidos = [];
+      const clasesNuevas = new Set();
+      for (const fila of hoja.filas) {
+        const nombre = dato(fila, iNombre);
+        if (!nombre) continue;
+        if (existentes.has(S.normalize(nombre))) { repetidos.push(nombre); continue; }
+        const clase = dato(fila, iClase);
+        if (clase && !clasesPorNombre.has(S.normalize(clase))) clasesNuevas.add(clase);
+        nuevos.push({
+          nombre,
+          clase,
+          tutor: dato(fila, iTutor),
+          tutorTelefono: dato(fila, iTel),
+          tutorEmail: dato(fila, iEmail),
+          cuota: S.numeroCsv(dato(fila, iCuota)),
+          fechaNacimiento: dato(fila, iNac),
+          notasMedicas: dato(fila, iMed),
+        });
+      }
+
+      if (!nuevos.length) {
+        return S.toast(
+          repetidos.length
+            ? `Ya estaban los ${repetidos.length} alumnos del archivo. No se ha creado ninguno.`
+            : 'No he encontrado ningún alumno con nombre en el archivo.',
+          'info', 7000
+        );
+      }
+
+      // Antes de tocar nada se enseña lo que va a pasar: importar a ciegas una
+      // lista de doscientos nombres y descubrir después que la columna estaba
+      // mal es un desastre difícil de deshacer.
+      const muestra = nuevos.slice(0, 5)
+        .map((a) => `· ${a.nombre}${a.clase ? ` — ${a.clase}` : ''}${a.tutor ? ` — ${a.tutor}` : ''}`)
+        .join('\n');
+      const confirmed = await S.confirm({
+        title: `Importar ${nuevos.length} ${nuevos.length === 1 ? 'alumno' : 'alumnos'}`,
+        message:
+          `${muestra}${nuevos.length > 5 ? `\n… y ${nuevos.length - 5} más` : ''}\n\n` +
+          `${clasesNuevas.size
+            ? `${clasesNuevas.size === 1 ? 'Se creará la clase' : `Se crearán ${clasesNuevas.size} clases:`} ${[...clasesNuevas].join(', ')}.\n`
+            : ''}` +
+          `${repetidos.length
+            ? `${repetidos.length === 1 ? 'Uno ya estaba y no se toca.' : `${repetidos.length} ya estaban y no se tocan.`}\n`
+            : ''}` +
+          `Columna del nombre: «${hoja.cabeceras[iNombre]}».`,
+        confirmLabel: 'Importar',
+      });
+      if (!confirmed) return;
+
+      for (const nombre of clasesNuevas) {
+        const clase = addTo('clases', {
+          id: S.uid('cla'), nombre, curso: '', tutorId: null,
+          asignaturas: [], createdAt: new Date().toISOString(),
+        });
+        clasesPorNombre.set(S.normalize(nombre), clase);
+      }
+
+      const porDefecto = Store.business?.config?.cuotaAlumno;
+      for (const a of nuevos) {
+        addTo('alumnos', {
+          id: S.uid('alu'),
+          nombre: a.nombre,
+          claseId: a.clase ? clasesPorNombre.get(S.normalize(a.clase))?.id || null : null,
+          fechaNacimiento: a.fechaNacimiento,
+          tutor: a.tutor,
+          tutorTelefono: a.tutorTelefono,
+          tutorEmail: a.tutorEmail,
+          cuota: a.cuota ?? Number(porDefecto) ?? 0,
+          notasMedicas: a.notasMedicas,
+          estado: 'activo',
+          createdAt: new Date().toISOString(),
+        });
+      }
+
+      Store.logAction('alumnos_importados', `${nuevos.length} desde ${file.name}`);
+      commit(
+        `${nuevos.length} ${nuevos.length === 1 ? 'alumno importado' : 'alumnos importados'}` +
+        `${clasesNuevas.size ? ` y ${clasesNuevas.size} ${clasesNuevas.size === 1 ? 'clase creada' : 'clases creadas'}` : ''}` +
+        `${repetidos.length ? ` · ${repetidos.length} ya estaban` : ''}`
+      );
+    });
+
     S.action('alumnos:new', async () => {
       if (!clases().length) return S.toast('Crea antes una clase.', 'warning');
 
@@ -2774,25 +2911,37 @@
             hint: 'La dirección que sale por pantalla al arrancar el servidor. Si no pones puerto, se usa el 8787.',
           },
           {
+            name: 'clave', label: 'Clave del servidor', type: 'password', required: true,
+            hint: 'La misma con la que se arrancó el servidor. Sin ella no sincroniza: es lo que evita que otro en la misma wifi pueda pedir los datos del negocio.',
+          },
+          {
             name: 'activo', label: 'Sincronizar automáticamente cada minuto', type: 'checkbox', value: true,
           },
         ],
-        values: { url: actual.url, activo: actual.activo || !actual.url },
+        values: { url: actual.url, clave: actual.clave, activo: actual.activo || !actual.url },
         submitLabel: 'Comprobar y guardar',
         onValidate: async (data) => {
           // No se guarda una dirección sin comprobar antes que hay un servidor
           // al otro lado: si no, el fallo aparece días después y sin pistas.
           try {
-            await Sync.probar(data.url);
-            return null;
+            await Sync.probar(data.url, data.clave);
           } catch (error) {
             return { url: error.message };
+          }
+          // La clave se comprueba de verdad, con una sincronización en seco:
+          // /salud no la pide, así que una clave mal escrita habría pasado el
+          // formulario y roto la sincronización horas después.
+          try {
+            await Sync.probarClave(data.url, data.clave);
+            return null;
+          } catch (error) {
+            return { clave: error.message };
           }
         },
       });
       if (!values) return;
 
-      Sync.guardarConfig({ url: Sync.normalizarUrl(values.url), activo: values.activo });
+      Sync.guardarConfig({ url: Sync.normalizarUrl(values.url), clave: values.clave, activo: values.activo });
       Sync.arrancar();
       Store.logAction('sync_config', Sync.normalizarUrl(values.url));
       commit('Servidor configurado. Se sincronizará en unos segundos.');
