@@ -98,7 +98,31 @@ const Store = (() => {
    * Los importes que no dependen del plan. Es lo que hace que el precio final
    * «dependa de lo que quieran»: se parte del plan y se suman los extras.
    */
+  /*
+     Tarifa vigente, decidida por dirección.
+
+       Licencia permanente · 3.500 € una vez. Es del cliente para siempre.
+       Licencia anual      ·   750 €/año.
+
+     El soporte NO es opcional: sin él no hay respaldo en el servidor, ni
+     versiones nuevas, ni nadie a quien llamar, y el sistema se queda solo en
+     la tablet del cliente. Va obligatorio mientras dure la licencia; con la
+     permanente, un mínimo de tres años.
+
+       Soporte obligatorio ·    50 €/mes los primeros 3 años. Incluye la
+                                 garantía, que en esos tres años no se cobra
+                                 aparte.
+       Ampliación          ·    75 €/mes a partir del cuarto año, para quien
+                                 quiera seguir cubierto.
+
+     Se puede pagar al mes, al año, o junto con la licencia de una vez.
+  */
   const DEFAULT_TARIFA = {
+    licenciaPermanente: 3500,
+    licenciaAnual: 750,
+    soporteMensual: 50,
+    soporteAmpliadoMensual: 75,
+    soporteObligatorioAnios: 3,
     dispositivoExtra: 40, // por cada dispositivo por encima de los del plan
     moduloExtra: 90, // añadir un módulo suelto a un plan que no lo trae
     instalacion: 120, // desplazamiento y puesta en marcha en el local
@@ -703,6 +727,20 @@ const Store = (() => {
     next.synkraUsers.forEach((user) => {
       user.id = String(user.id);
     });
+
+    /*
+       v3 → v4: la figura de propietario.
+
+       Una instalación anterior no tiene a nadie marcado. Si se dejara así,
+       NADIE podría dar de alta ni de baja administradores y el panel quedaría
+       congelado. Se marca al más antiguo, que es quien montó la instalación.
+    */
+    if (next.synkraUsers.length && !next.synkraUsers.some((u) => u.propietario === true)) {
+      const fundador = [...next.synkraUsers].sort((a, b) =>
+        String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
+      )[0];
+      if (fundador) fundador.propietario = true;
+    }
 
     // Todo negocio debe tener su bucket, aunque nunca se haya usado.
     const previous = data;
@@ -1679,6 +1717,24 @@ const Store = (() => {
     return Boolean(currentUser && currentUser.role === 'synkra_admin');
   }
 
+  /**
+   * El propietario: quien fundó todo esto.
+   *
+   * Por encima de los administradores de Synkra hay una sola persona. La
+   * diferencia práctica es quién puede tocar el control: dar de alta o de baja
+   * administradores. Un administrador gestiona clientes, licencias y soporte;
+   * el propietario, además, decide quién es administrador.
+   *
+   * Está así y no como «el primero de la lista» porque el primero de la lista
+   * cambia: se borra una cuenta, se restaura una copia y de repente manda otro.
+   */
+  function esPropietario() {
+    return Boolean(currentUser && currentUser.role === 'synkra_admin' && currentUser.propietario === true);
+  }
+
+  /** ¿Es la cuenta del propietario? Esa no se toca. */
+  const cuentaPropietaria = (usuario) => Boolean(usuario && usuario.propietario === true);
+
   function isBusinessAdmin() {
     return Boolean(currentUser && currentUser.role === 'admin');
   }
@@ -1727,7 +1783,7 @@ const Store = (() => {
     data = emptyData();
 
     data.synkraUsers = [
-      await make('Álvaro Rodrigo', 'alvaro@synkra.es', 'admin123', 'synkra_admin'),
+      { ...(await make('Álvaro Rodrigo', 'alvaro@synkra.es', 'admin123', 'synkra_admin')), propietario: true },
       await make('Santiago López', 'santiago@synkra.es', 'santiago123', 'synkra_admin'),
       await make('Nerea Ortiz', 'nerea@synkra.es', 'nerea123', 'synkra_admin'),
     ];
@@ -2165,7 +2221,7 @@ const Store = (() => {
     loginBlockedMinutes, recordLoginAttempt,
 
     // Consultas
-    bucket, staff, hasModule, isSynkraAdmin, isBusinessAdmin, nextBusinessCode,
+    bucket, staff, hasModule, isSynkraAdmin, isBusinessAdmin, esPropietario, cuentaPropietaria, nextBusinessCode,
     getGrant, setGrant, quote,
 
     // Espacio ocupado

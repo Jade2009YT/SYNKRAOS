@@ -35,7 +35,19 @@ const License = (() => {
    *   2 · el plan lleva firmados sus módulos y sus dispositivos
    * Las del formato 1 se siguen verificando para no invalidar lo ya emitido.
    */
-  const FORMAT = 2;
+/*
+   Formato 3: la licencia y el soporte son dos cosas distintas.
+
+   La licencia se compra una vez y es del cliente para siempre. El soporte
+   —arreglos, versiones nuevas y el respaldo al NAS— es un servicio que se paga
+   por años. Antes iban pegados: si la licencia era perpetua, no había forma de
+   decir «este dejó de pagar el mantenimiento». Ahora `soporteHasta` va DENTRO
+   de lo firmado, así que no se puede alargar editando el archivo.
+
+   Las licencias del formato 2 siguen valiendo tal cual: se leen como
+   «perpetua, sin soporte declarado», que es lo que eran.
+*/
+  const FORMAT = 3;
 
   /**
    * Catálogo de planes que se instala la primera vez. A partir de ahí es
@@ -229,18 +241,34 @@ const License = (() => {
         expiresAt: license.expiresAt,
       });
     }
+    if (Number(license.format) === 2) {
+      return JSON.stringify({
+        format: 2,
+        businessId: license.businessId,
+        businessName: license.businessName,
+        plan: license.plan,
+        planLabel: license.planLabel,
+        // Ordenados: así el mismo conjunto de módulos produce siempre la misma
+        // firma, sin depender de en qué orden se marcaron las casillas.
+        modules: license.modules === null ? null : [...license.modules].sort(),
+        devices: license.devices,
+        issuedAt: license.issuedAt,
+        expiresAt: license.expiresAt,
+      });
+    }
     return JSON.stringify({
-      format: 2,
+      format: 3,
       businessId: license.businessId,
       businessName: license.businessName,
       plan: license.plan,
       planLabel: license.planLabel,
-      // Ordenados: así el mismo conjunto de módulos produce siempre la misma
-      // firma, sin depender de en qué orden se marcaron las casillas.
       modules: license.modules === null ? null : [...license.modules].sort(),
       devices: license.devices,
       issuedAt: license.issuedAt,
       expiresAt: license.expiresAt,
+      // Hasta cuándo tiene pagado el mantenimiento. Va firmado para que no se
+      // pueda alargar a mano.
+      soporteHasta: license.soporteHasta || null,
     });
   }
 
@@ -250,6 +278,30 @@ const License = (() => {
    *   days  · número de días desde hoy; 0 o menos = perpetua
    * La fecha manda sobre los días cuando llegan las dos.
    */
+  /** Fecha dentro de N meses, al final del día. Para el mantenimiento anual. */
+  function mesesDesdeHoy(meses) {
+    const fin = new Date();
+    fin.setMonth(fin.getMonth() + Number(meses));
+    fin.setHours(23, 59, 59, 999);
+    return fin.toISOString();
+  }
+
+  /**
+   * Estado del mantenimiento de una licencia.
+   *
+   * Tres respuestas posibles, y las tres se enseñan distinto:
+   *   'sin_declarar' · licencia antigua (formato 2). No se molesta a nadie.
+   *   'al_dia'       · pagado. `dias` dice cuántos quedan.
+   *   'caducado'     · dejó de pagar: sin versiones nuevas ni respaldo al NAS.
+   */
+  function estadoSoporte(license) {
+    if (!license || !license.soporteHasta) return { estado: 'sin_declarar', dias: null, hasta: null };
+    const fin = Date.parse(license.soporteHasta);
+    if (!Number.isFinite(fin)) return { estado: 'sin_declarar', dias: null, hasta: null };
+    const dias = Math.ceil((fin - Date.now()) / 86400000);
+    return { estado: dias < 0 ? 'caducado' : 'al_dia', dias, hasta: license.soporteHasta };
+  }
+
   function expiryFrom({ days = 365, until = null } = {}) {
     if (until) {
       const end = new Date(`${until}T23:59:59`);
@@ -273,6 +325,7 @@ const License = (() => {
     businessId, businessName,
     plan = 'completo', planLabel = null, modules = null,
     days = 365, until = null, devices = 3, notes = '',
+    soporteMeses = null, soporteHasta = null,
   }) {
     if (!subtle) throw new Error('Se necesita HTTPS (o localhost) para firmar licencias.');
     const privateJwk = getSigningKey();
@@ -288,6 +341,7 @@ const License = (() => {
       devices: Math.max(1, Number(devices) || 1),
       issuedAt: new Date().toISOString(),
       expiresAt: expiryFrom({ days, until }),
+      soporteHasta: soporteHasta || (soporteMeses ? mesesDesdeHoy(soporteMeses) : null),
     };
 
     const key = await importPrivateKey(privateJwk);
@@ -354,6 +408,7 @@ const License = (() => {
       planLabel: license.planLabel || license.plan || null,
       modules: conLimite ? [...license.modules] : null,
       devices: Math.max(1, Number(license.devices) || 1),
+      soporte: estadoSoporte(license),
     };
   }
 
@@ -390,6 +445,7 @@ const License = (() => {
 
   return {
     FORMAT, PLAN_PRESETS, normalizePlan, ladder, esCompra, expiryFrom,
+    mesesDesdeHoy, estadoSoporte,
     generateKeyPair, hasSigningKey, getSigningKey, installSigningKey, getPublicKey,
     issue, verify, status, grantOf,
     getInstalled, install, uninstall,

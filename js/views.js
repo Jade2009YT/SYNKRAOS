@@ -427,7 +427,12 @@ const Views = (() => {
         <div class="ticket-line">
           <div class="ticket-line__info">
             <p class="ticket-line__name">${esc(item.nombre)}</p>
-            <p class="ticket-line__unit">${esc(money(item.precio))} · unidad</p>
+            ${
+              item.nota
+                ? `<button class="ticket-line__nota" data-action="pos:nota" data-id="${esc(item.productId)}"
+                           title="Cambiar la nota">📝 ${esc(item.nota)}</button>`
+                : `<button class="ticket-line__unit ticket-line__addnota" data-action="pos:nota" data-id="${esc(item.productId)}">${esc(money(item.precio))} · añadir nota</button>`
+            }
           </div>
           <div class="qty">
             <button class="qty__btn" data-action="pos:dec" data-id="${esc(item.productId)}" aria-label="Quitar una unidad">−</button>
@@ -770,7 +775,7 @@ const Views = (() => {
                 (p) =>
                   listRow({
                     title: `Mesa ${p.mesaNumero}`,
-                    sub: p.items.map((i) => `${i.cantidad}× ${i.nombre}`).join(', '),
+                    sub: p.items.map((i) => `${i.cantidad}× ${i.nombre}${i.nota ? ` (${i.nota})` : ''}`).join(', '),
                     meta: `${p.hora} · ${money(p.total)}${p.notas ? ' · ' + p.notas : ''}`,
                     badge: stateBadge(p.estado),
                     actions: [{ icon: '✅', label: 'Marcar servido', action: 'mesas:served', id: p.id, tone: 'ok' }],
@@ -1589,7 +1594,7 @@ const Views = (() => {
                   <span class="ticket-card__time">${esc(p.hora)}</span>
                 </header>
                 <ul class="ticket-card__items">
-                  ${p.items.map((i) => `<li><b>${esc(i.cantidad)}×</b> ${esc(i.nombre)}</li>`).join('')}
+                  ${p.items.map((i) => lineaComanda(i)).join('')}
                 </ul>
                 ${p.notas ? `<p class="ticket-card__note">📝 ${esc(p.notas)}</p>` : ''}
                 ${
@@ -1657,7 +1662,7 @@ const Views = (() => {
                       <span class="tv__wait">${esc(min)}′</span>
                     </header>
                     <ul class="tv__items">
-                      ${p.items.map((i) => `<li><b>${esc(i.cantidad)}</b> ${esc(i.nombre)}</li>`).join('')}
+                      ${p.items.map((i) => lineaComanda(i, '')).join('')}
                     </ul>
                     ${p.notas ? `<p class="tv__note">${esc(p.notas)}</p>` : ''}
                     <footer class="tv__state">${p.estado === 'preparando' ? '🔥 En preparación' : '🕐 Pendiente'}</footer>
@@ -2309,6 +2314,101 @@ const Views = (() => {
       )}`;
   }
 
+  /* --- Parque de dispositivos (Synkra) ------------------------------------ */
+
+  /**
+   * Todas las tablets de todos los clientes, en una sola pantalla.
+   *
+   * Es el cuaderno que hoy se lleva a mano: qué aparato tiene cada negocio, con
+   * su número de serie para la garantía, cuándo se vio por última vez y si
+   * alguno está dado por perdido. Cada tablet se da de alta sola en cuanto
+   * abre la aplicación, así que la lista se mantiene sin trabajo de nadie.
+   */
+  function renderParque() {
+    const porNegocio = Store.data.businesses
+      .map((negocio) => ({
+        negocio,
+        aparatos: (Store.data.businessData[negocio.id]?.dispositivos || []).filter((d) => d && d.id),
+      }))
+      .filter((x) => x.aparatos.length);
+
+    const total = porNegocio.reduce((n, x) => n + x.aparatos.length, 0);
+    const perdidos = porNegocio.reduce((n, x) => n + x.aparatos.filter((d) => d.perdido).length, 0);
+    const sinSerie = porNegocio.reduce((n, x) => n + x.aparatos.filter((d) => !d.serie).length, 0);
+
+    const hace = (iso) => {
+      if (!iso) return 'nunca';
+      const dias = Math.floor((Date.now() - Date.parse(iso)) / 86400000);
+      if (!Number.isFinite(dias)) return 'nunca';
+      return dias <= 0 ? 'hoy' : dias === 1 ? 'ayer' : `hace ${dias} días`;
+    };
+
+    return `
+      ${pageHeader({ title: 'Dispositivos', subtitle: 'Todas las tablets entregadas, por negocio' })}
+      ${statGrid([
+        { icon: '📱', label: 'Tablets dadas de alta', value: String(total) },
+        { icon: '🏢', label: 'Negocios con aparatos', value: String(porNegocio.length) },
+        {
+          icon: '🔖', label: 'Sin número de serie', value: String(sinSerie),
+          sub: sinSerie ? 'Apúntalos para la garantía' : 'Todos apuntados',
+          tone: sinSerie ? 'warn' : 'ok',
+        },
+        {
+          icon: '🚨', label: 'Dadas por perdidas', value: String(perdidos),
+          tone: perdidos ? 'danger' : 'ok',
+        },
+      ])}
+      ${
+        porNegocio.length
+          ? porNegocio
+              .map(
+                ({ negocio, aparatos }) => `
+          <section class="panel">
+            <h3 class="panel__title">${esc(negocio.name)} <span class="panel__hint">${esc(negocio.code)}</span></h3>
+            ${listOf(
+              aparatos,
+              (d) =>
+                listRow({
+                  title: d.nombre || 'Tablet sin nombre',
+                  sub: [d.modelo, d.sistema, d.pantalla].filter(Boolean).join(' · ') || 'Sin ficha técnica',
+                  meta: `${d.serie ? `N.º de serie ${d.serie}` : '⚠️ sin número de serie'} · visto ${hace(d.vistoEl || d.ultima?.at)}${
+                    d.appVersion ? ` · v${d.appVersion}` : ''
+                  }`,
+                  badge: d.perdido ? '<span class="badge badge--danger">Perdida</span>' : '',
+                  actions: [
+                    d.ultima && {
+                      icon: '📍', label: 'Ver en el mapa', action: 'parque:mapa', id: d.id,
+                    },
+                  ].filter(Boolean),
+                }),
+              { icon: '📱', title: 'Sin aparatos', text: '' }
+            )}
+          </section>`
+              )
+              .join('')
+          : emptyState({
+              icon: '📱',
+              title: 'Todavía no hay tablets dadas de alta',
+              text: 'Cada tablet aparece aquí sola en cuanto abre SynkraOS con el negocio configurado.',
+            })
+      }`;
+  }
+
+  /**
+   * Una línea de comanda tal y como la lee el cocinero.
+   *
+   * La nota va en su propia línea y resaltada, no entre paréntesis detrás del
+   * nombre: en una pantalla colgada a dos metros, «Hamburguesa (sin tomate)»
+   * se lee como «Hamburguesa» y el plato sale mal.
+   */
+  function lineaComanda(item, etiqueta = '×') {
+    const cuantos = item.cantidad ?? item.quantity ?? 1;
+    return `<li>
+      <b>${esc(cuantos)}${etiqueta}</b> ${esc(item.nombre)}
+      ${item.nota ? `<span class="comanda__nota">${esc(item.nota)}</span>` : ''}
+    </li>`;
+  }
+
   /* --- Panel Synkra ------------------------------------------------------- */
 
   function renderNegocios() {
@@ -2356,16 +2456,27 @@ const Views = (() => {
         'Equipo Synkra',
         listOf(
           Store.data.synkraUsers,
-          (u) =>
-            listRow({
+          (u) => {
+            const esDueno = Store.cuentaPropietaria(u);
+            return listRow({
               title: `${u.name}${u.id === Store.user.id ? ' (tú)' : ''}`,
               sub: u.email,
-              badge: '<span class="badge badge--info">Admin Synkra</span>',
-              actions: [u.id !== Store.user.id && { icon: '🗑️', label: 'Eliminar', action: 'synkra:delete-user', id: u.id, tone: 'danger' }],
-            }),
+              badge: esDueno
+                ? '<span class="badge badge--ok">Propietario</span>'
+                : '<span class="badge badge--info">Admin Synkra</span>',
+              // Solo el propietario da de baja, y su propia cuenta no se toca.
+              actions: [
+                Store.esPropietario() &&
+                  !esDueno &&
+                  u.id !== Store.user.id && { icon: '🗑️', label: 'Eliminar', action: 'synkra:delete-user', id: u.id, tone: 'danger' },
+              ],
+            });
+          },
           { icon: '🛡️', title: 'Sin administradores' }
         ),
-        `<button class="btn btn--ghost btn--sm" data-action="synkra:new-user">＋ Nuevo admin</button>`
+        Store.esPropietario()
+          ? `<button class="btn btn--ghost btn--sm" data-action="synkra:new-user">＋ Nuevo admin</button>`
+          : `<p class="panel__text panel__text--dim">Dar de alta o de baja administradores es cosa del propietario.</p>`
       )}`;
   }
 
@@ -2490,7 +2601,8 @@ const Views = (() => {
         «Guardar como PDF» está ahí mismo: sirve tanto para papel como para mandarlo por correo.
       </p>
       <div class="panel__actions">
-        <button class="btn btn--primary btn--sm" data-action="tarifa:print">📋 Tarifa y comparativa</button>
+        <button class="btn btn--primary btn--sm" data-action="tarifa:cartel">💶 Cartel de precios</button>
+        <button class="btn btn--ghost btn--sm" data-action="tarifa:print">📋 Tarifa y comparativa</button>
         <button class="btn btn--ghost btn--sm" data-action="propuesta:new">💼 Propuesta para un negocio</button>
         <button class="btn btn--ghost btn--sm" data-action="contrato:print">✍️ Contrato para firmar</button>
         <button class="btn btn--ghost btn--sm" data-action="permiso:pedir">🔓 Pedir permiso por el chat</button>
@@ -3244,42 +3356,21 @@ const Views = (() => {
     const aparatos = Geo.dispositivos();
     const esteId = (() => {
       try {
-        return Sync.deviceId();
+        return Geo.idDispositivo();
       } catch (_) {
         return '';
       }
     })();
 
     const filas = aparatos.length
-      ? aparatos
-          .map((d) => {
-            const u = d.ultima;
-            const cuando = u ? formatDate(u.at?.slice(0, 10), { day: 'numeric', month: 'short' }) : '—';
-            const mapa = u ? `https://www.openstreetmap.org/?mlat=${u.lat}&mlon=${u.lon}#map=17/${u.lat}/${u.lon}` : null;
-            return `
-            <div class="aparato ${d.perdido ? 'aparato--perdido' : ''}">
-              <div class="aparato__info">
-                <span class="aparato__nombre">${esc(d.nombre)}${d.id === esteId ? ' · <em>este</em>' : ''}</span>
-                <span class="aparato__pos">${
-                  u
-                    ? `Visto el ${esc(cuando)} · ${mapa ? `<a href="${esc(mapa)}" target="_blank" rel="noopener">ver en el mapa</a> · ±${u.precision} m` : ''}`
-                    : 'Sin ubicación todavía'
-                }</span>
-              </div>
-              <button class="btn ${d.perdido ? 'btn--primary' : 'btn--ghost'} btn--sm"
-                      data-action="dispositivos:perdido" data-id="${esc(d.id)}" data-perdido="${d.perdido ? '0' : '1'}">
-                ${d.perdido ? 'Recuperado' : 'Marcar perdido'}
-              </button>
-            </div>`;
-          })
-          .join('')
-      : `<p class="panel__text panel__text--dim">Aún no hay ubicaciones. Se registran al desbloquear cada tablet, si das permiso de ubicación.</p>`;
+      ? aparatos.map((d) => fichaAparato(d, esteId)).join('')
+      : `<p class="panel__text panel__text--dim">Aún no hay tablets dadas de alta. Cada una aparece aquí sola en cuanto se abre la aplicación.</p>`;
 
     return section(
       'Dispositivos y localización',
       `${filas}
        <div class="panel__actions">
-         <button class="btn btn--ghost" data-action="dispositivos:nombre">Nombrar esta tablet</button>
+         <button class="btn btn--ghost" data-action="dispositivos:ficha">Datos de esta tablet</button>
          <button class="btn btn--ghost" data-action="dispositivos:ubicar">Actualizar mi ubicación</button>
        </div>
        <p class="panel__text panel__text--dim">
@@ -3287,6 +3378,44 @@ const Views = (() => {
          Combínalo con el bloqueo por huella: quien la robe no puede leer los datos ni quitar el rastreo sin desbloquearla.
        </p>`
     );
+  }
+
+  /**
+   * Ficha de una tablet: lo que hace falta para saber cuál es, de quién y si
+   * está donde debería. El número de serie es lo que se apunta para la
+   * garantía, así que se enseña grande y se puede copiar.
+   */
+  function fichaAparato(d, esteId) {
+    const u = d.ultima;
+    const cuando = u ? formatDate(u.at?.slice(0, 10), { day: 'numeric', month: 'short' }) : null;
+    const mapa = u ? `https://www.openstreetmap.org/?mlat=${u.lat}&mlon=${u.lon}#map=17/${u.lat}/${u.lon}` : null;
+    const ficha = [d.modelo, d.sistema, d.pantalla, d.envoltorio].filter(Boolean).join(' · ');
+
+    return `
+      <div class="aparato ${d.perdido ? 'aparato--perdido' : ''}">
+        <div class="aparato__info">
+          <span class="aparato__nombre">
+            ${esc(d.nombre || 'Tablet sin nombre')}${d.id === esteId ? ' <em>· esta</em>' : ''}
+            ${d.perdido ? '<span class="sello sello--danger">Perdida</span>' : ''}
+          </span>
+          ${d.serie
+            ? `<span class="aparato__serie">N.º de serie <code>${esc(d.serie)}</code></span>`
+            : `<span class="aparato__serie aparato__serie--falta">Sin número de serie apuntado</span>`}
+          ${ficha ? `<span class="aparato__pos">${esc(ficha)}</span>` : ''}
+          <span class="aparato__pos">${
+            u
+              ? `Visto el ${esc(cuando)} · <a href="${esc(mapa)}" target="_blank" rel="noopener">ver en el mapa</a> · ±${u.precision} m`
+              : 'Sin ubicación todavía'
+          }</span>
+        </div>
+        <div class="aparato__acciones">
+          <button class="btn btn--ghost btn--sm" data-action="dispositivos:editar" data-id="${esc(d.id)}">Editar</button>
+          <button class="btn ${d.perdido ? 'btn--primary' : 'btn--ghost'} btn--sm"
+                  data-action="dispositivos:perdido" data-id="${esc(d.id)}" data-perdido="${d.perdido ? '0' : '1'}">
+            ${d.perdido ? 'Recuperada' : 'Marcar perdida'}
+          </button>
+        </div>
+      </div>`;
   }
 
   function espacioPanel() {
@@ -3481,6 +3610,7 @@ const Views = (() => {
 
     panel:            { label: 'Panel', icon: '📊', roles: ['synkra'], render: renderPanelSynkra },
     negocios:         { label: 'Negocios', icon: '🏢', roles: ['synkra'], render: renderNegocios },
+    parque:           { label: 'Dispositivos', icon: '📱', roles: ['synkra'], render: renderParque },
     crm:              { label: 'CRM', icon: '🎯', roles: ['synkra'], render: renderCrm },
     facturacion:      { label: 'Facturación', icon: '🧾', roles: ['synkra'], render: renderFacturacion },
     contratosSynkra:  { label: 'Contratos', icon: '📄', roles: ['synkra'], render: renderContratosSynkra },
@@ -3511,7 +3641,7 @@ const Views = (() => {
       'clientes', 'tareas', 'vacaciones', 'nominas', 'documentos', 'mensajes', 'ajustes',
     ],
     synkra: [
-      'panel', 'negocios', 'crm', 'facturacion', 'contratosSynkra', 'licencias',
+      'panel', 'negocios', 'parque', 'crm', 'facturacion', 'contratosSynkra', 'licencias',
       'referidos', 'nominasSynkra', 'alertas', 'wiki', 'actividad', 'ajustes',
     ],
   };

@@ -2336,3 +2336,39 @@ body.tv-mode .view { padding: 0; gap: 0; }
 .huella__fecha, .aparato__pos { font-size: 12px; color: var(--text3); }
 .aparato--perdido { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
 .btn--sm { padding: 6px 12px; font-size: 13px; }
+
+/* Nota de una línea de comanda («sin tomate»). En la pantalla de cocina, que
+   está colgada a dos metros, tiene que verse a la primera: por eso va en su
+   propia línea y con color, no entre paréntesis detrás del nombre. */
+.comanda__nota {
+  display: block;
+  margin-top: 2px;
+  padding: 2px 8px;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  border-radius: 6px;
+  width: fit-content;
+}
+.ticket-line__nota {
+  display: block;
+  margin-top: 3px;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+}
+.ticket-line__addnota { background: none; border: none; cursor: pointer; text-align: left; padding: 0; }
+.ticket-line__addnota:hover { color: var(--text); text-decoration: underline; }
+.aparato__acciones { display: flex; gap: 6px; flex-shrink: 0; }
+.aparato__serie { font-size: 12px; color: var(--text2); }
+.aparato__serie code { font-family: ui-monospace, monospace; font-size: 12px; }
+.aparato__serie--falta { color: var(--warn); }
+.panel__hint { font-weight: 400; font-size: 13px; color: var(--text3); }

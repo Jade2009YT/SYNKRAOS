@@ -14,6 +14,183 @@ const Reports = (() => {
 
   const { esc, money, formatDate, formatDuration } = S;
 
+  /**
+   * El logo, incrustado.
+   *
+   * Va como SVG dentro del propio documento y no como <img src="...">: estos
+   * documentos se abren en una ventana nueva, se guardan en PDF y se mandan
+   * por correo. Un logo enlazado a un archivo se ve roto en cuanto el PDF sale
+   * del equipo, que es justo cuando lo mira el cliente.
+   */
+  const LOGO = (alto = 34) => `
+    <svg width="${alto}" height="${alto}" viewBox="0 0 512 512" aria-label="SynkraOS" style="vertical-align:middle">
+      <defs>
+        <linearGradient id="lg${alto}" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#12181c"/><stop offset="1" stop-color="#06090b"/>
+        </linearGradient>
+        <linearGradient id="lm${alto}" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#2ee6a8"/><stop offset="1" stop-color="#0e9268"/>
+        </linearGradient>
+      </defs>
+      <rect width="512" height="512" rx="112" fill="url(#lg${alto})"/>
+      <path d="M330 168c-16-24-45-38-79-38-46 0-79 25-79 62 0 34 25 51 72 62l22 5c47 11 72 28 72 62 0 37-33 62-79 62-34 0-63-14-79-38"
+            fill="none" stroke="url(#lm${alto})" stroke-width="34" stroke-linecap="round"/>
+      <circle cx="256" cy="256" r="17" fill="#06090b"/>
+    </svg>`;
+
+
+  /* ------------------------------------------------------ CARTEL DE PRECIOS */
+
+  /**
+   * Cartel comercial de una hoja: las tres formas de contratar, de un vistazo.
+   *
+   * Es lo que se deja encima de la mesa al salir de una visita, o lo que se
+   * manda por correo antes de ir. Por eso cabe en un A4, se lee de lejos y no
+   * tiene letra pequeña que obligue a preguntar.
+   *
+   * Los precios salen de la tarifa del almacén, no del código: si dirección
+   * los cambia en Ajustes, el cartel sale con los nuevos sin tocar nada.
+   */
+  function priceSheet() {
+    const t = Store.tarifa || {};
+    const permanente = Number(t.licenciaPermanente) || 3500;
+    const anual = Number(t.licenciaAnual) || 750;
+    const soporte = Number(t.soporteMensual) || 50;
+    const ampliado = Number(t.soporteAmpliadoMensual) || 75;
+    const anios = Number(t.soporteObligatorioAnios) || 3;
+
+    /*
+       `useGrouping: 'always'` no sobra: el formateador español, por defecto, no
+       separa los miles hasta cinco cifras, así que 3500 salía «3500 €». En un
+       cartel comercial «3.500 €» se lee de un golpe y lo otro no.
+    */
+    const redondo = (n) =>
+      `${new Intl.NumberFormat('es-ES', { useGrouping: 'always' }).format(Math.round(n))} €`;
+    const soporteAnual = soporte * 12;
+    const primerPago = permanente + soporteAnual;
+    const totalTresAnios = permanente + soporteAnual * anios;
+
+    /* Lo que de verdad cubre el soporte. Es donde está el valor, así que se
+       enumera entero en vez de dejarlo en «soporte y garantía». */
+    const incluye = [
+      ['🖥️', 'Servidor en su local', 'Instalado y mantenido por nosotros. Es lo que hace que todo funcione sin internet.'],
+      ['☁️', 'Copia diaria en nuestro servidor', 'Cifrada, fuera del negocio y con histórico. Si se inunda el local, los datos siguen.'],
+      ['🔄', 'Versiones nuevas', 'Todo lo que se añada al sistema, incluido. Sin pagar de nuevo.'],
+      ['🛠️', 'Arreglos y averías', 'Si algo falla, lo arreglamos. Sin factura por cada visita.'],
+      ['🛡️', `Garantía del sistema`, `Sin coste durante los primeros ${anios} años. Cubre cualquier fallo nuestro.`],
+      ['📞', 'Atención directa', 'Nos llama a nosotros, no a una centralita.'],
+      ['🔐', 'Seguridad al día', 'Bloqueo por huella, cifrado y localización de aparatos.'],
+      ['🎓', 'Formación del equipo', 'Cada vez que entre alguien nuevo, se le enseña.'],
+    ];
+
+    const body = `
+      <p class="lead">
+        SynkraOS sustituye los cuadernos, los Excel sueltos y los mensajes de WhatsApp por un
+        sistema que funciona <strong>sin depender de internet</strong>: los datos viven en el
+        propio negocio y siguen ahí aunque se caiga la línea o la luz.
+      </p>
+
+      <h2>1 · Elija cómo quiere la licencia</h2>
+      <div class="tarifas">
+        <div class="tarifa tarifa--destacada">
+          <div class="tarifa__cinta">Recomendada</div>
+          <div class="tarifa__nombre">Licencia permanente</div>
+          <div class="tarifa__precio">${esc(redondo(permanente))}<span class="tarifa__unidad"> pago único</span></div>
+          <div class="tarifa__para">Es suya para siempre. No caduca ni hay que renovarla.</div>
+          <ul class="tarifa__lista">
+            <li>Todos los módulos de su sector</li>
+            <li>Instalación y puesta en marcha</li>
+            <li>Formación inicial del equipo</li>
+            <li>Sin cuota de licencia, nunca más</li>
+          </ul>
+        </div>
+        <div class="tarifa">
+          <div class="tarifa__nombre">Licencia anual</div>
+          <div class="tarifa__precio">${esc(redondo(anual))}<span class="tarifa__unidad"> / año</span></div>
+          <div class="tarifa__para">Para empezar sin un desembolso grande.</div>
+          <ul class="tarifa__lista">
+            <li>Exactamente las mismas funciones</li>
+            <li>Se renueva cada año</li>
+            <li>A partir del año ${Math.ceil(permanente / anual)} sale más cara</li>
+            <li>Puede pasar a permanente cuando quiera</li>
+          </ul>
+        </div>
+      </div>
+
+      <h2>2 · El soporte va incluido en el contrato</h2>
+      <div class="soporte">
+        <div class="soporte__cabecera">
+          <div>
+            <div class="soporte__titulo">Soporte, servidor y garantía</div>
+            <div class="soporte__nota">
+              Obligatorio mientras dure la licencia. Con la licencia permanente,
+              un mínimo de <strong>${anios} años</strong>.
+            </div>
+          </div>
+          <div class="soporte__precios">
+            <div class="soporte__precio">${esc(redondo(soporte))}<span class="tarifa__unidad"> / mes</span></div>
+            <div class="soporte__desde">los primeros ${anios} años</div>
+          </div>
+        </div>
+
+        <div class="incluye">
+          ${incluye
+            .map(
+              ([icono, titulo, texto]) => `
+            <div class="incluye__item">
+              <div class="incluye__icono">${icono}</div>
+              <div>
+                <div class="incluye__titulo">${esc(titulo)}</div>
+                <div class="incluye__texto">${esc(texto)}</div>
+              </div>
+            </div>`
+            )
+            .join('')}
+        </div>
+
+        <div class="soporte__pie">
+          <strong>Pasados los ${anios} años</strong>, si quiere seguir cubierto, la renovación es de
+          <strong>${esc(redondo(ampliado))}/mes</strong>. Si no la renueva, el sistema sigue siendo suyo y sigue
+          funcionando, pero deja de recibir versiones nuevas, copias en nuestro servidor y asistencia.
+        </div>
+      </div>
+
+      <h2>3 · Cómo se paga</h2>
+      <table>
+        <thead><tr><th>Forma de pago</th><th class="num">Al contratar</th><th class="num">Después</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>Mensual</strong> · lo más cómodo</td>
+            <td class="num">${esc(redondo(permanente))}</td>
+            <td class="num">${esc(redondo(soporte))} / mes</td>
+          </tr>
+          <tr>
+            <td><strong>Anual</strong> · un solo recibo al año</td>
+            <td class="num">${esc(redondo(primerPago))}</td>
+            <td class="num">${esc(redondo(soporteAnual))} / año</td>
+          </tr>
+          <tr>
+            <td><strong>Todo de una vez</strong> · licencia y los ${anios} años de soporte</td>
+            <td class="num">${esc(redondo(totalTresAnios))}</td>
+            <td class="num">Nada hasta el año ${anios + 1}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="pitch">
+        <strong>Los dispositivos no van incluidos.</strong>
+        Le configuramos el que elija y no le cobramos nada por encima del precio de la tienda.
+        La garantía del aparato es la de su fabricante; la del sistema, nuestra.
+      </div>
+
+      <p class="fine">
+        Precios sin IVA. La instalación fuera de la ciudad puede llevar gastos de desplazamiento,
+        que se comunican siempre por adelantado. Documento informativo; no constituye oferta vinculante.
+      </p>`;
+
+    return open('Tarifa', body, { emisor: SYNKRA, autoPrint: false });
+  }
+
   /* ------------------------------------------------------------ PLANTILLA */
 
   /** Estilos del documento. Van embebidos: la ventana de impresión es aislada. */
@@ -27,6 +204,8 @@ const Reports = (() => {
     }
     header.doc { display: flex; justify-content: space-between; align-items: flex-start;
       gap: 20px; padding-bottom: 14px; border-bottom: 2px solid #111; margin-bottom: 22px; }
+    .doc__left { display: flex; align-items: center; gap: 12px; }
+    .doc__logo { line-height: 0; flex-shrink: 0; }
     .doc__biz { font-size: 16pt; font-weight: 700; letter-spacing: -0.02em; }
     .doc__meta { font-size: 9pt; color: #555; margin-top: 3px; line-height: 1.45; }
     .doc__title { font-size: 13pt; font-weight: 700; text-align: right; }
@@ -58,6 +237,42 @@ const Reports = (() => {
     tr, .card { break-inside: avoid; }
     .sheet { break-inside: avoid-page; }
     .sheet + .sheet { margin-top: 34px; padding-top: 26px; border-top: 2px dashed #bbb; }
+
+    /* --- Cartel de precios --- */
+    .tarifas { display: flex; gap: 12px; margin: 4px 0 8px; }
+    .tarifa { flex: 1; position: relative; padding: 16px 14px; border: 1px solid #ddd;
+      border-radius: 10px; break-inside: avoid; }
+    .tarifa--destacada { border: 2px solid #0e9268; background: #f6fffb; padding-top: 30px; }
+    .tarifa__cinta { position: absolute; top: 0; left: 0; right: 0;
+      background: #0e9268; color: #fff; font-size: 7.5pt; font-weight: 700; letter-spacing: 0.08em;
+      text-transform: uppercase; padding: 4px 0; text-align: center; border-radius: 8px 8px 0 0; }
+    .tarifa__nombre { font-size: 10pt; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.05em; color: #555; }
+    .tarifa__precio { font-size: 22pt; font-weight: 700; margin: 6px 0 2px;
+      font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+    .tarifa__unidad { font-size: 9pt; font-weight: 400; color: #666; letter-spacing: 0; }
+    .tarifa__para { font-size: 9pt; color: #555; margin-bottom: 8px; min-height: 2.6em; }
+    .tarifa__lista { list-style: none; font-size: 9pt; line-height: 1.75; }
+    .tarifa__lista li::before { content: '✓ '; color: #0e9268; font-weight: 700; }
+
+    /* --- Bloque de soporte obligatorio --- */
+    .soporte { border: 1px solid #ddd; border-radius: 10px; overflow: hidden; break-inside: avoid; }
+    .soporte__cabecera { display: flex; justify-content: space-between; align-items: center; gap: 16px;
+      padding: 12px 16px; background: #111; color: #fff; }
+    .soporte__titulo { font-size: 12pt; font-weight: 700; }
+    .soporte__nota { font-size: 8.5pt; color: #cfd8d4; margin-top: 2px; }
+    .soporte__nota strong { color: #6ee7b7; }
+    .soporte__precios { text-align: right; white-space: nowrap; }
+    .soporte__precio { font-size: 19pt; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+    .soporte__precio .tarifa__unidad { color: #cfd8d4; }
+    .soporte__desde { font-size: 8pt; color: #cfd8d4; }
+    .incluye { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 18px; padding: 12px 16px; }
+    .incluye__item { display: flex; gap: 8px; padding: 5px 0; break-inside: avoid; }
+    .incluye__icono { font-size: 11pt; line-height: 1.3; }
+    .incluye__titulo { font-size: 9.5pt; font-weight: 700; }
+    .incluye__texto { font-size: 8.5pt; color: #555; line-height: 1.45; }
+    .soporte__pie { padding: 10px 16px; background: #fafafa; border-top: 1px solid #eee;
+      font-size: 9pt; line-height: 1.55; color: #333; }
 
     /* --- Documentos comerciales --- */
     .lead { font-size: 11pt; line-height: 1.6; margin-bottom: 6px; }
@@ -139,9 +354,12 @@ const Reports = (() => {
         <button class="alt" onclick="window.close()">Cerrar</button>
       </div>
       <header class="doc">
-        <div>
-          <div class="doc__biz">${esc(emisor.nombre)}</div>
-          <div class="doc__meta">${emisor.meta || ''}</div>
+        <div class="doc__left">
+          ${emisor.logo ? `<div class="doc__logo">${LOGO(46)}</div>` : ''}
+          <div>
+            <div class="doc__biz">${esc(emisor.nombre)}</div>
+            <div class="doc__meta">${emisor.meta || ''}</div>
+          </div>
         </div>
         <div>
           <div class="doc__title">${esc(title)}</div>
@@ -165,10 +383,16 @@ const Reports = (() => {
   }
 
   /** Cabecera de los documentos que emite Synkra, no un negocio cliente. */
+  /*
+     Cabecera de todo lo que emite Synkra (tarifa, propuesta, contrato,
+     factura), con el logo. `logo: true` es lo que lo separa de la cabecera de
+     un cliente, que lleva el nombre de su negocio y no el nuestro.
+  */
   const SYNKRA = {
     nombre: 'Synkra',
     meta: 'rodri@synkra.es · synkraos.es',
     pie: 'Synkra',
+    logo: true,
   };
 
   /* ------------------------------------------------------------ UTILIDADES */
@@ -586,9 +810,20 @@ const Reports = (() => {
    * No se abre el diálogo de impresión automáticamente: primero se rellena.
    */
   function contract({ business, plan, presupuesto, inicio, notas = '' }) {
+    if (!business || !plan) {
+      S.toast('Faltan el negocio o el plan para redactar el contrato.', 'warning');
+      return null;
+    }
     const compra = License.esCompra(plan);
     const t = Store.data.tarifa;
-    const { total, recurrente, devices } = presupuesto;
+    // Sin presupuesto se redacta igual, con los importes del plan: un contrato
+    // a medio hacer es más útil que una pantalla en blanco, y los huecos se
+    // rellenan a mano antes de imprimir, que es como se usa este documento.
+    const { total, recurrente, devices } = presupuesto || {
+      total: Number(plan.precio) || 0,
+      recurrente: { importe: Number(plan.soporte) || 0, desde: t.soporteIncluidoMeses },
+      devices: plan.devices,
+    };
 
     const finSoporte = (() => {
       const d = new Date(`${inicio}T00:00:00`);
@@ -918,5 +1153,5 @@ const Reports = (() => {
     });
   }
 
-  return { daily, monthly, invoice, planSheet, proposal, contract, boletines, accessAuth, open };
+  return { daily, monthly, invoice, planSheet, priceSheet, proposal, contract, boletines, accessAuth, open };
 })();

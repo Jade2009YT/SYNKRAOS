@@ -1116,6 +1116,40 @@
       if (line.quantity <= 0) Views.ui.posTicket = ticket().filter((item) => item.productId !== id);
       refresh();
     });
+    /**
+     * Nota de una línea del ticket: «sin tomate», «poco hecho», «para llevar».
+     *
+     * Va por línea y no por comanda entera porque es lo que pasa de verdad en
+     * una mesa: uno pide la hamburguesa sin tomate y el resto normal. Con una
+     * nota suelta al final, en cocina no se sabe de qué plato hablaba.
+     */
+    S.action('pos:nota', async ({ id }) => {
+      const line = ticket().find((item) => item.productId === id);
+      if (!line) return;
+
+      const values = await S.formModal({
+        title: line.nombre,
+        subtitle: 'Lo que se pinta en la pantalla de cocina',
+        size: 'sm',
+        borrador: false,
+        fields: [
+          {
+            name: 'nota', label: 'Nota para cocina', type: 'text',
+            placeholder: 'Sin tomate, poco hecho, sin gluten…',
+            hint: 'Déjalo vacío para quitar la nota',
+          },
+        ],
+        values: { nota: line.nota || '' },
+        submitLabel: 'Guardar nota',
+      });
+      if (!values) return;
+
+      const nota = String(values.nota || '').trim();
+      if (nota) line.nota = nota;
+      else delete line.nota;
+      refresh();
+    });
+
     S.action('pos:remove', ({ id }) => {
       Views.ui.posTicket = ticket().filter((item) => item.productId !== id);
       refresh();
@@ -3479,6 +3513,33 @@
 
   /* --- Panel Synkra --------------------------------------------------------- */
 
+  /** Emite el JSON firmado y lo descarga listo para copiar en la tablet. */
+  async function emitir(business, plan, { days, until, devices, notes, soporteMeses }) {
+    const licencia = await License.issue({
+      businessId: business.id,
+      businessName: business.name,
+      plan: plan.id,
+      planLabel: plan.label,
+      modules: plan.modules,
+      days,
+      until,
+      devices,
+      notes,
+      // Los planes de pago llevan el primer año de mantenimiento incluido;
+      // los gratuitos (prueba, beta) van con el suyo propio o sin ninguno.
+      soporteMeses: soporteMeses ?? (plan.precio > 0 ? 12 : null),
+    });
+    const registro = { id: S.uid('lic'), ...licencia };
+    Store.data.licencias.push(registro);
+    S.downloadFile(JSON.stringify(licencia, null, 2), `licencia_${business.code}.json`);
+    Store.logAction(
+      'license_issue',
+      `${business.name} · ${plan.label} · ${licencia.expiresAt ? `hasta ${licencia.expiresAt.slice(0, 10)}` : 'perpetua'}` +
+        (licencia.soporteHasta ? ` · soporte hasta ${licencia.soporteHasta.slice(0, 10)}` : '')
+    );
+    return registro;
+  }
+
   function registerSynkraActions() {
     S.action('negocios:new', async () => {
       const values = await S.formModal({
@@ -3532,6 +3593,64 @@
       });
 
       Store.logAction('business_create', `${values.name} (${code})`);
+
+      /*
+         La licencia sale sola al crear el negocio.
+
+         Antes eran dos trabajos separados y era fácil olvidarse del segundo:
+         negocio creado, tablet entregada, y el cliente sin licencia. Un negocio
+         sin licencia no es un caso de uso, es un descuido. Así que aquí se
+         elige el plan y se emite en el mismo gesto.
+      */
+      const planes = License.ladder(Store.data.planes || []);
+      if (planes.length) {
+        const eleccion = await S.formModal({
+          title: `Licencia de ${values.name}`,
+          subtitle: 'Se emite ahora y se descarga lista para instalar en su tablet',
+          size: 'sm',
+          fields: [
+            {
+              name: 'plan', label: 'Plan contratado', type: 'select', required: true,
+              options: planes.map((p) => ({
+                value: p.id,
+                label: `${p.icon} ${p.label} · ${p.days > 0 ? `${p.days} días` : 'perpetua'} · ${p.devices} disp.${p.precio ? ` · ${S.money(p.precio)}` : ''}`,
+              })),
+            },
+            {
+              name: 'soporteMeses', label: 'Mantenimiento pagado', type: 'select',
+              hint: 'Arreglos, versiones nuevas y respaldo al NAS',
+              options: [
+                { value: '12', label: '1 año' },
+                { value: '24', label: '2 años' },
+                { value: '36', label: '3 años' },
+                { value: '0', label: 'Sin mantenimiento' },
+              ],
+            },
+            { name: 'notes', label: 'Nota interna', type: 'text', placeholder: 'Pagado por transferencia, cliente de Santi…' },
+          ],
+          values: { plan: planes.find((p) => p.precio > 0)?.id || planes[0].id, soporteMeses: '12' },
+          submitLabel: 'Emitir licencia',
+        });
+
+        if (eleccion) {
+          const plan = planes.find((p) => p.id === eleccion.plan);
+          try {
+            await emitir(business, plan, {
+              days: plan.days,
+              until: null,
+              devices: plan.devices,
+              notes: eleccion.notes || '',
+              soporteMeses: Number(eleccion.soporteMeses) || null,
+            });
+            S.toast(`Licencia ${plan.label} emitida y descargada.`, 'success', 6000);
+          } catch (error) {
+            S.toast(`Negocio creado, pero la licencia falló: ${error.message}`, 'warning', 9000);
+          }
+        } else {
+          S.toast('Negocio creado SIN licencia. Emítela desde Licencias antes de entregar la tablet.', 'warning', 9000);
+        }
+      }
+
       commit(`Negocio creado con código ${code}. El administrador creará su contraseña al entrar con ${values.email}.`);
     });
 
@@ -3600,6 +3719,11 @@
     });
 
     S.action('synkra:new-user', async () => {
+      // Dar de alta administradores es del propietario. Un administrador
+      // gestiona clientes y licencias; quién manda lo decide el que fundó esto.
+      if (!Store.esPropietario()) {
+        return S.toast('Solo el propietario puede dar de alta administradores.', 'error', 6000);
+      }
       const values = await S.formModal({
         title: 'Nuevo administrador Synkra',
         fields: [
@@ -3635,11 +3759,22 @@
     });
 
     S.action('synkra:delete-user', async ({ id }) => {
+      if (!Store.esPropietario()) {
+        return S.toast('Solo el propietario puede dar de baja administradores.', 'error', 6000);
+      }
       if (id === Store.user.id) return S.toast('No puedes eliminar tu propia cuenta.', 'error');
+
+      const usuario = Store.data.synkraUsers.find((u) => u.id === id);
+      // La cuenta del propietario no la borra nadie, ni siquiera él desde otra
+      // sesión: es la que garantiza que siempre queda alguien al mando.
+      if (Store.cuentaPropietaria(usuario)) {
+        return S.toast('La cuenta del propietario no se puede eliminar.', 'error', 6000);
+      }
       if (Store.data.synkraUsers.length <= 1) return S.toast('Debe quedar al menos un administrador.', 'error');
       if (!(await confirmDelete('este administrador'))) return;
 
       Store.data.synkraUsers = Store.data.synkraUsers.filter((user) => user.id !== id);
+      Store.logAction('synkra_user_delete', usuario ? usuario.email : id);
       commit('Administrador eliminado');
     });
 
@@ -3970,28 +4105,6 @@
 
     /* --- Emisión ------------------------------------------------------------ */
 
-    /** Emite el JSON firmado y lo descarga listo para copiar en la tablet. */
-    async function emitir(business, plan, { days, until, devices, notes }) {
-      const licencia = await License.issue({
-        businessId: business.id,
-        businessName: business.name,
-        plan: plan.id,
-        planLabel: plan.label,
-        modules: plan.modules,
-        days,
-        until,
-        devices,
-        notes,
-      });
-      const registro = { id: S.uid('lic'), ...licencia };
-      Store.data.licencias.push(registro);
-      S.downloadFile(JSON.stringify(licencia, null, 2), `licencia_${business.code}.json`);
-      Store.logAction(
-        'license_issue',
-        `${business.name} · ${plan.label} · ${licencia.expiresAt ? `hasta ${licencia.expiresAt.slice(0, 10)}` : 'perpetua'}`
-      );
-      return registro;
-    }
 
     /**
      * Segundo paso de la emisión: vigencia y dispositivos, ya con los valores
@@ -4140,13 +4253,23 @@
       Reports.planSheet(Store.data.planes);
     });
 
+    /** El cartel de una hoja que se deja encima de la mesa al salir. */
+    S.action('tarifa:cartel', () => {
+      Reports.priceSheet();
+    });
+
     /** Importes que no dependen del plan y que suman al precio final. */
     S.action('tarifa:edit', async () => {
       const t = Store.data.tarifa;
       const values = await S.formModal({
-        title: 'Extras y condiciones',
-        subtitle: 'Lo que se suma al precio del plan cuando piden más',
+        title: 'Precios y condiciones',
+        subtitle: 'Lo que sale en el cartel y lo que se suma cuando piden más',
+        size: 'lg',
         fields: [
+          // Las tres formas de contratar. Son las que salen en el cartel.
+          { name: 'licenciaPermanente', label: 'Licencia permanente (€)', type: 'number', min: 0, max: 99999, width: 'half', hint: 'Pago único, suya para siempre' },
+          { name: 'licenciaAnual', label: 'Licencia anual (€/año)', type: 'number', min: 0, max: 99999, width: 'half' },
+          { name: 'soporteMensual', label: 'Soporte y garantía (€/mes)', type: 'number', min: 0, max: 9999, width: 'half', hint: 'Arreglos, versiones y respaldo en el NAS' },
           { name: 'dispositivoExtra', label: 'Dispositivo adicional (€)', type: 'number', min: 0, max: 9999, width: 'half' },
           { name: 'moduloExtra', label: 'Módulo suelto añadido (€)', type: 'number', min: 0, max: 9999, width: 'half' },
           { name: 'instalacion', label: 'Instalación en el local (€)', type: 'number', min: 0, max: 9999, width: 'half' },
@@ -5096,18 +5219,78 @@
 
     /* — Dispositivos y localización — */
 
-    S.action('dispositivos:nombre', async () => {
+    /**
+     * Ficha de ESTA tablet: nombre y número de serie.
+     *
+     * El de serie no lo puede leer el navegador (ninguno lo da, por
+     * privacidad), así que se teclea una vez al instalar mirando la pegatina
+     * de detrás. Es lo que se apunta para la garantía del fabricante.
+     */
+    S.action('dispositivos:ficha', async () => {
+      const ficha = Geo.fichaTecnica();
       const values = await S.formModal({
-        title: 'Nombrar esta tablet',
+        title: 'Datos de esta tablet',
+        subtitle: [ficha.modelo, ficha.sistema, ficha.pantalla].filter(Boolean).join(' · '),
         size: 'sm',
-        fields: [{ name: 'nombre', label: 'Nombre', type: 'text', required: true, placeholder: 'Ej. Tablet de secretaría' }],
-        values: { nombre: Geo.nombreDispositivo() },
+        fields: [
+          { name: 'nombre', label: 'Nombre', type: 'text', required: true, placeholder: 'Ej. Tablet de secretaría' },
+          {
+            name: 'serie', label: 'Número de serie', type: 'text',
+            placeholder: 'Mira la pegatina de detrás',
+            hint: 'Se apunta para la garantía del fabricante',
+          },
+        ],
+        values: { nombre: Geo.nombreDispositivo(), serie: Geo.numeroSerie() },
         submitLabel: 'Guardar',
       });
       if (!values) return;
       Geo.ponerNombre(values.nombre);
-      await Geo.registrarUbicacion('revision');
-      commit('Tablet nombrada');
+      Geo.ponerSerie(values.serie);
+      Geo.registrarme();
+      commit('Datos de la tablet guardados');
+    });
+
+    /** Editar el nombre o la serie de cualquier tablet desde el listado. */
+    S.action('dispositivos:editar', async ({ id }) => {
+      const aparato = Geo.dispositivos().find((d) => d.id === id);
+      if (!aparato) return;
+      const esEsta = id === Geo.idDispositivo();
+
+      const values = await S.formModal({
+        title: `Tablet · ${aparato.nombre || 'sin nombre'}`,
+        subtitle: [aparato.modelo, aparato.sistema].filter(Boolean).join(' · ') || undefined,
+        size: 'sm',
+        fields: [
+          { name: 'nombre', label: 'Nombre', type: 'text', required: true },
+          { name: 'serie', label: 'Número de serie', type: 'text', hint: 'Para la garantía del fabricante' },
+        ],
+        values: { nombre: aparato.nombre || '', serie: aparato.serie || '' },
+        submitLabel: 'Guardar',
+      });
+      if (!values) return;
+
+      aparato.nombre = values.nombre;
+      aparato.serie = String(values.serie || '').trim();
+      Store.touch('dispositivos', aparato);
+      // Si es esta misma tablet, que el cambio también quede en el aparato.
+      if (esEsta) {
+        Geo.ponerNombre(values.nombre);
+        Geo.ponerSerie(values.serie);
+      }
+      commit('Tablet actualizada');
+    });
+
+    /** Abre la última posición conocida de una tablet en el mapa. */
+    S.action('parque:mapa', ({ id }) => {
+      for (const negocio of Store.data.businesses) {
+        const aparato = (Store.data.businessData[negocio.id]?.dispositivos || []).find((d) => d && d.id === id);
+        const u = aparato && aparato.ultima;
+        if (u) {
+          window.open(`https://www.openstreetmap.org/?mlat=${u.lat}&mlon=${u.lon}#map=17/${u.lat}/${u.lon}`, '_blank', 'noopener');
+          return;
+        }
+      }
+      S.toast('Esa tablet no ha dado ninguna posición todavía.', 'warning');
     });
 
     S.action('dispositivos:ubicar', async () => {
