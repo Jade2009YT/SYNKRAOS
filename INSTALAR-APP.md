@@ -23,9 +23,25 @@ Para recogerlos:
 > **[FIRMAR-APP.md](FIRMAR-APP.md)**. Es gratis y sin ella no podrás publicar
 > actualizaciones.
 
-Si publicas una etiqueta (`git tag v2.4.0 && git push --tags`), además se
+Si publicas una etiqueta (`git tag v2.5.0 && git push --tags`), además se
 adjuntan a la **Release**, que es un enlace público y estable: se lo mandas al
 cliente por WhatsApp y se lo descarga él.
+
+### Ojo: qué versión sale en cada caso
+
+Esto es lo que más confunde, así que va en grande:
+
+| Lo que subes | Lo que sale |
+|---|---|
+| Un commit normal (rama) | **Demo**: con el colegio de ejemplo y las 14 cuentas de prueba |
+| Una etiqueta `v...` | **Producción**: limpia, sin datos ni cuentas, con el asistente |
+
+Para probar tú, vale el de la rama. **Para entregar a un cliente, etiqueta:**
+
+```bash
+git tag v2.5.0
+git push origin v2.5.0
+```
 
 ---
 
