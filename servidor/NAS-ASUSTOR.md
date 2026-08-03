@@ -108,6 +108,12 @@ así que hay que jubilarla — pero solo **después** de tener otra que funcione
 
 ### 3a · Crear tu usuario
 
+> **¿Ya tienes un usuario tuyo en el NAS?** Entonces úsalo, no crees otro.
+> Sáltate este apartado y ve directo al **3c**: `sudo whoami` te dirá en un
+> segundo si sirve. Solo hay una excepción — si tu usuario se llama
+> literalmente `admin`, ese es el de fábrica y no vale: crea uno con otro
+> nombre siguiendo lo de abajo.
+
 **Access Control → Local Users → Add**
 
 - **Nombre:** `alvaro` (cualquiera menos `admin`, `root` o `nas`)
