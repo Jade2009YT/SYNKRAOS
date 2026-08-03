@@ -39,6 +39,7 @@
     S.bindDelegation();
     registerActions();
     applyTheme(Store.getPrefs().theme || 'dark');
+    aplicarColor(Store.getPrefs().color);
     ponerVersion();
 
     await Store.cargar();
@@ -780,6 +781,19 @@
   }
 
   /* -------------------------------------------------------------- TEMA ---- */
+
+  /**
+   * El color de la marca elegido en este aparato.
+   *
+   * Es un atributo en la raíz y nada más: las paletas completas están en la
+   * hoja de estilos, una por tema. Aquí no se calcula ningún color, que es lo
+   * que evita acabar con un botón cuyo texto no se lee.
+   */
+  function aplicarColor(color) {
+    const raiz = document.documentElement;
+    if (!color || color === 'esmeralda') delete raiz.dataset.color;
+    else raiz.dataset.color = color;
+  }
 
   function applyTheme(theme) {
     const resolved =
@@ -1802,6 +1816,9 @@
 
   function registerRestaurantActions() {
     S.action('mesas:select', ({ id }) => {
+      // Colocando el plano, tocar una mesa es agarrarla, no abrirla: si no, al
+      // soltarla se abría su cuenta encima y había que cerrarla cada vez.
+      if (Views.ui.salaEditando) return;
       Views.ui.selectedMesa = Views.ui.selectedMesa === id ? null : id;
       refresh();
     });
@@ -1814,16 +1831,125 @@
         fields: [
           { name: 'numero', label: 'Número', type: 'number', required: true, min: 1, width: 'half' },
           { name: 'capacidad', label: 'Comensales', type: 'number', required: true, min: 1, max: 20, width: 'half' },
+          {
+            name: 'zona', label: 'Zona', type: 'select', width: 'half',
+            options: [
+              { value: 'interior', label: 'Interior' },
+              { value: 'terraza', label: 'Terraza' },
+              { value: 'barra', label: 'Barra' },
+              { value: 'privado', label: 'Reservado' },
+            ],
+            value: 'interior',
+          },
+          {
+            name: 'forma', label: 'Forma', type: 'select', width: 'half',
+            options: [
+              { value: 'cuadrada', label: 'Cuadrada' },
+              { value: 'redonda', label: 'Redonda' },
+              { value: 'alargada', label: 'Alargada' },
+            ],
+            value: 'cuadrada',
+          },
         ],
-        values: { numero: mesas.length + 1, capacidad: 4 },
+        values: { numero: mesas.length + 1, capacidad: 4, zona: 'interior', forma: 'cuadrada' },
         submitLabel: 'Añadir',
         onValidate: (data) =>
           mesas.some((m) => Number(m.numero) === Number(data.numero)) ? { numero: 'Ya existe una mesa con ese número' } : null,
       });
       if (!values) return;
-      mesas.push({ id: S.uid('msa'), numero: values.numero, capacidad: values.capacidad, estado: 'libre' });
+      mesas.push({
+        id: S.uid('msa'),
+        numero: values.numero,
+        capacidad: values.capacidad,
+        zona: values.zona,
+        forma: values.forma,
+        estado: 'libre',
+      });
       commit('Mesa añadida');
     });
+
+    /* — El plano de la sala — */
+
+    S.action('sala:vista', () => {
+      Views.ui.salaVista = Views.ui.salaVista === 'lista' ? 'plano' : 'lista';
+      // Colocar mesas solo tiene sentido sobre el plano.
+      if (Views.ui.salaVista === 'lista') Views.ui.salaEditando = false;
+      refresh();
+    });
+
+    S.action('sala:editar', () => {
+      Views.ui.salaEditando = !Views.ui.salaEditando;
+      if (Views.ui.salaEditando) Views.ui.salaVista = 'plano';
+      refresh();
+      if (Views.ui.salaEditando) S.toast('Arrastra las mesas hasta dejarlas como en tu local.', 'info', 5000);
+    });
+
+    /**
+     * Arrastrar mesas por el plano.
+     *
+     * Va con eventos de puntero y no de ratón porque esto se usa sobre todo en
+     * una tablet, con el dedo. Las coordenadas se guardan en porcentaje del
+     * contenedor: así el plano se ve igual en el móvil del camarero, en la
+     * tablet de la barra y en la pantalla del despacho, que tienen tres
+     * anchuras distintas.
+     */
+    (function habilitarArrastre() {
+      let arrastrando = null;
+
+      const dentro = (valor) => Math.max(0, Math.min(92, valor));
+
+      document.addEventListener('pointerdown', (evento) => {
+        if (!Views.ui.salaEditando) return;
+        const mesa = evento.target.closest('[data-mesa]');
+        const plano = evento.target.closest('[data-plano]');
+        if (!mesa || !plano) return;
+
+        const caja = plano.getBoundingClientRect();
+        arrastrando = {
+          id: mesa.dataset.id,
+          nodo: mesa,
+          caja,
+          // Se guarda el punto agarrado dentro de la mesa para que no dé un
+          // salto al empezar: se mueve desde donde la tocaste, no centrada.
+          dx: evento.clientX - mesa.getBoundingClientRect().left,
+          dy: evento.clientY - mesa.getBoundingClientRect().top,
+          movida: false,
+        };
+        mesa.setPointerCapture?.(evento.pointerId);
+        mesa.classList.add('is-arrastrando');
+      });
+
+      document.addEventListener('pointermove', (evento) => {
+        if (!arrastrando) return;
+        evento.preventDefault();
+        const { caja, nodo, dx, dy } = arrastrando;
+        const x = dentro(((evento.clientX - dx - caja.left) / caja.width) * 100);
+        const y = dentro(((evento.clientY - dy - caja.top) / caja.height) * 100);
+        nodo.style.left = `${x}%`;
+        nodo.style.top = `${y}%`;
+        arrastrando.x = x;
+        arrastrando.y = y;
+        arrastrando.movida = true;
+      });
+
+      const soltar = () => {
+        if (!arrastrando) return;
+        const { id, nodo, x, y, movida } = arrastrando;
+        nodo.classList.remove('is-arrastrando');
+        arrastrando = null;
+        if (!movida) return;
+
+        const mesa = Store.bucket()?.mesas?.find((m) => m.id === id);
+        if (!mesa) return;
+        mesa.x = Math.round(x * 10) / 10;
+        mesa.y = Math.round(y * 10) / 10;
+        Store.track('mesas', mesa.id);
+        Store.save();
+      };
+
+      document.addEventListener('pointerup', soltar);
+      document.addEventListener('pointercancel', soltar);
+    })();
 
     S.action('mesas:state', ({ id, state }) => {
       const mesa = findIn('mesas', id);
@@ -5316,6 +5442,12 @@
     S.action('config:theme', ({ value }) => {
       Store.setPref('theme', value);
       applyTheme(value);
+      refresh();
+    });
+
+    S.action('config:color', ({ value }) => {
+      Store.setPref('color', value);
+      aplicarColor(value);
       refresh();
     });
 

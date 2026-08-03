@@ -2237,10 +2237,22 @@ const Store = (() => {
       { id: S.uid('prd'), nombre: 'Menú del día', categoria: 'Menús', stock: 40, min: 5, precio: 14.5, coste: 5.2, tiempo: 'segundo', alergenos: ['gluten'], showInPos: true },
       { id: S.uid('prd'), nombre: 'Tarta de queso', categoria: 'Postres', stock: 18, min: 6, precio: 6.5, coste: 1.9, tiempo: 'postre', alergenos: ['lacteos', 'huevos', 'gluten'], showInPos: true },
     ];
-    rest.mesas = Array.from({ length: 8 }, (_, index) => ({
+    // Colocadas como estarían en un local de verdad, no en rejilla: el plano
+    // de la demostración tiene que parecerse a una sala, que es justo lo que
+    // se enseña al cliente.
+    const SALA = [
+      { numero: 1, capacidad: 2, x: 8, y: 10, forma: 'cuadrada', zona: 'interior' },
+      { numero: 2, capacidad: 4, x: 30, y: 10, forma: 'cuadrada', zona: 'interior' },
+      { numero: 3, capacidad: 4, x: 52, y: 10, forma: 'cuadrada', zona: 'interior' },
+      { numero: 4, capacidad: 6, x: 8, y: 44, forma: 'alargada', zona: 'interior' },
+      { numero: 5, capacidad: 2, x: 52, y: 44, forma: 'redonda', zona: 'interior' },
+      { numero: 6, capacidad: 8, x: 8, y: 74, forma: 'alargada', zona: 'privado' },
+      { numero: 7, capacidad: 4, x: 74, y: 44, forma: 'redonda', zona: 'terraza' },
+      { numero: 8, capacidad: 2, x: 74, y: 74, forma: 'cuadrada', zona: 'terraza' },
+    ];
+    rest.mesas = SALA.map((mesa, index) => ({
       id: S.uid('msa'),
-      numero: index + 1,
-      capacidad: [2, 4, 4, 6, 2, 8, 4, 2][index],
+      ...mesa,
       estado: index === 2 ? 'ocupada' : index === 5 ? 'reservada' : 'libre',
     }));
     rest.ventas = [

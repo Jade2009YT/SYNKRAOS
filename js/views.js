@@ -122,13 +122,15 @@ const Views = (() => {
 
   /** Estado efímero de la interfaz (filtros, búsqueda, ticket abierto). */
   const ui = {
-    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all', rentabilidad: '30', ausencias: 'pendiente', ordenes: 'abiertas', crm: 'abiertos', facturas: 'all', alumnos: 'activos', recibos: 'pendientes' },
+    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all', rentabilidad: '30', salaZona: 'todas', ausencias: 'pendiente', ordenes: 'abiertas', crm: 'abiertos', facturas: 'all', alumnos: 'activos', recibos: 'pendientes' },
     search: { productos: '', equipo: '', clientes: '', vehiculos: '', wiki: '', alumnos: '' },
     claseId: null,
     listaFecha: S.today(),
     periodo: '1',
     recibosMes: new Date().toISOString().slice(0, 7),
     posTicket: [],
+    salaVista: 'plano',
+    salaEditando: false,
     selectedMesa: null,
     selectedChat: null,
     calendarDate: new Date(),
@@ -861,17 +863,96 @@ const Views = (() => {
       </div>`;
   }
 
+  /**
+   * Dónde se pinta cada mesa en el plano.
+   *
+   * Una mesa que nunca se ha movido no tiene coordenadas: se le calcula una
+   * posición en rejilla a partir de su sitio en la lista. No se guarda hasta
+   * que alguien la arrastra, así el plano de un local recién dado de alta ya
+   * se ve ordenado sin obligar a colocarlo antes de poder trabajar.
+   */
+  const sitioMesa = (mesa, indice) => ({
+    x: Number.isFinite(Number(mesa.x)) ? Number(mesa.x) : 10 + (indice % 4) * 24,
+    y: Number.isFinite(Number(mesa.y)) ? Number(mesa.y) : 12 + Math.floor(indice / 4) * 26,
+  });
+
+  const ZONAS = { interior: 'Interior', terraza: 'Terraza', barra: 'Barra', privado: 'Reservado' };
+
+  /**
+   * El plano de la sala.
+   *
+   * Una rejilla de botones no es un plano: para saber si la mesa 7 es la del
+   * fondo a la derecha hay que conocerse el local de memoria, y el camarero
+   * nuevo de un sábado no se lo conoce. Aquí cada mesa está donde está de
+   * verdad, y de un vistazo se ve qué mesa lleva más tiempo sentada y cuánto
+   * debe — que es lo que se mira al entrar en la sala.
+   */
+  function planoSala(mesas, zona) {
+    const visibles = mesas
+      .map((mesa, indice) => ({ mesa, ...sitioMesa(mesa, indice) }))
+      .filter(({ mesa }) => zona === 'todas' || (mesa.zona || 'interior') === zona);
+
+    if (!visibles.length) {
+      return emptyState({ icon: '🗺️', title: 'No hay mesas en esta zona', text: 'Cambia de zona o añade una mesa aquí.' });
+    }
+
+    // Desde la marca de tiempo, no desde la hora escrita: `abiertaAt` va en
+    // UTC y `nowTime()` en hora local, y restarlas daba dos horas de más en
+    // España — una mesa recién sentada aparecía marcada como demorada.
+    const sentadaMinutos = (mesa) =>
+      mesa.abiertaAt ? Math.max(0, Math.floor((Date.now() - new Date(mesa.abiertaAt).getTime()) / 60000)) : 0;
+
+    return `
+      <div class="plano ${ui.salaEditando ? 'is-editando' : ''}" data-plano>
+        ${
+          ui.salaEditando
+            ? '<p class="plano__ayuda">Arrastra las mesas para colocarlas como están en tu local.</p>'
+            : ''
+        }
+        ${visibles
+          .map(({ mesa, x, y }) => {
+            const cuenta = mesa.cuentaId ? Store.cuentaMesa(mesa.id) : null;
+            const minutos = sentadaMinutos(mesa);
+            // Una mesa que lleva más de hora y media sentada casi siempre está
+            // esperando la cuenta, no comiendo.
+            const demora = minutos >= 90 ? 'tarde' : minutos >= 60 ? 'rato' : '';
+            return `
+          <button class="plano__mesa plano__mesa--${esc(mesa.estado)} plano__mesa--${esc(mesa.forma || 'cuadrada')}
+                         ${demora ? `plano__mesa--${demora}` : ''} ${mesa.id === ui.selectedMesa ? 'is-selected' : ''}"
+                  style="left:${x}%; top:${y}%"
+                  data-action="mesas:select" data-id="${esc(mesa.id)}" data-mesa
+                  aria-label="Mesa ${esc(mesa.numero)}, ${esc(mesa.capacidad)} comensales, ${esc(mesa.estado)}">
+            <span class="plano__num">${esc(mesa.numero)}</span>
+            <span class="plano__pax">${esc(mesa.capacidad)}p</span>
+            ${cuenta && cuenta.pendiente > 0 ? `<span class="plano__importe">${esc(money(cuenta.pendiente))}</span>` : ''}
+            ${minutos > 0 && mesa.estado === 'ocupada' ? `<span class="plano__tiempo">${esc(minutos)}′</span>` : ''}
+          </button>`;
+          })
+          .join('')}
+      </div>`;
+  }
+
   function renderMesas() {
     const data = bucket();
     const mesas = data.mesas;
     const selected = mesas.find((m) => m.id === ui.selectedMesa) || null;
     const pedidosAbiertos = data.pedidos.filter((p) => p.estado !== 'servido');
+    const zona = ui.filters.salaZona || 'todas';
+
+    // Lo que un encargado quiere saber al entrar: cuánto hay sin cobrar en la
+    // sala ahora mismo.
+    const enSala = mesas.reduce((suma, m) => suma + (m.cuentaId ? Store.cuentaMesa(m.id).pendiente : 0), 0);
+    const zonasUsadas = [...new Set(mesas.map((m) => m.zona || 'interior'))];
 
     return `
       ${pageHeader({
         title: 'Sala',
-        subtitle: `${mesas.filter((m) => m.estado === 'libre').length} mesas libres de ${mesas.length}`,
-        actions: [{ label: 'Añadir mesa', action: 'mesas:new', icon: '＋' }],
+        subtitle: `${mesas.filter((m) => m.estado === 'libre').length} libres de ${mesas.length}${enSala > 0 ? ` · ${money(enSala)} sin cobrar` : ''}`,
+        actions: [
+          { label: ui.salaEditando ? 'Terminar de colocar' : 'Colocar mesas', action: 'sala:editar', icon: ui.salaEditando ? '✓' : '✥', variant: ui.salaEditando ? 'btn--primary' : 'btn--ghost' },
+          { label: ui.salaVista === 'lista' ? 'Ver plano' : 'Ver lista', action: 'sala:vista', icon: ui.salaVista === 'lista' ? '🗺️' : '☰', variant: 'btn--ghost' },
+          { label: 'Añadir mesa', action: 'mesas:new', icon: '＋' },
+        ],
       })}
       <div class="legend">
         <span class="legend__item"><i class="dot dot--ok"></i>Libre</span>
@@ -879,35 +960,61 @@ const Views = (() => {
         <span class="legend__item"><i class="dot dot--warn"></i>Reservada</span>
       </div>
       ${
-        mesas.length
-          ? `<div class="tables">
-              ${mesas
-                .map(
-                  (m) => `
-                <button class="table table--${esc(m.estado)} ${m.id === ui.selectedMesa ? 'is-selected' : ''}"
-                        data-action="mesas:select" data-id="${esc(m.id)}">
-                  <span class="table__number">${esc(m.numero)}</span>
-                  <span class="table__seats">${esc(m.capacidad)} pax</span>
-                </button>`
-                )
-                .join('')}
-            </div>`
-          : emptyState({ icon: '🍽️', title: 'Sin mesas configuradas', text: 'Añade las mesas de tu sala.', action: { label: 'Añadir mesa', action: 'mesas:new' } })
+        zonasUsadas.length > 1
+          ? `<div class="toolbar">${filterBar('salaZona', [
+              { value: 'todas', label: 'Toda la sala' },
+              ...zonasUsadas.map((z) => ({ value: z, label: ZONAS[z] || z })),
+            ], zona)}</div>`
+          : ''
       }
       ${
-        selected
-          ? section(
-              `Mesa ${selected.numero}`,
-              `<p class="panel__text">Capacidad ${esc(selected.capacidad)} personas · estado ${esc(selected.estado)}.</p>
-               ${cuentaDeMesa(selected)}
-               <div class="panel__actions">
-                 <button class="btn btn--primary" data-action="mesas:order" data-id="${esc(selected.id)}">📝 Tomar comanda</button>
-                 <button class="btn btn--ghost" data-action="mesas:state" data-id="${esc(selected.id)}" data-state="reservada">🕒 Marcar reservada</button>
-                 <button class="btn btn--ghost" data-action="mesas:state" data-id="${esc(selected.id)}" data-state="libre">✅ Liberar</button>
-                 <button class="btn btn--danger" data-action="mesas:delete" data-id="${esc(selected.id)}">🗑️ Eliminar mesa</button>
-               </div>`
-            )
-          : ''
+        !mesas.length
+          ? emptyState({ icon: '🍽️', title: 'Sin mesas configuradas', text: 'Añade las mesas de tu sala.', action: { label: 'Añadir mesa', action: 'mesas:new' } })
+          : `<div class="sala ${selected ? 'tiene-seleccion' : ''}">
+              <div class="sala__mapa">
+                ${
+                  ui.salaVista === 'lista'
+                    ? `<div class="tables">
+                        ${mesas
+                          .filter((m) => zona === 'todas' || (m.zona || 'interior') === zona)
+                          .map(
+                            (m) => `
+                          <button class="table table--${esc(m.estado)} ${m.id === ui.selectedMesa ? 'is-selected' : ''}"
+                                  data-action="mesas:select" data-id="${esc(m.id)}">
+                            <span class="table__number">${esc(m.numero)}</span>
+                            <span class="table__seats">${esc(m.capacidad)} pax</span>
+                          </button>`
+                          )
+                          .join('')}
+                      </div>`
+                    : planoSala(mesas, zona)
+                }
+              </div>
+              ${
+                // La cuenta va AL LADO del plano, no debajo. Debajo quedaba
+                // fuera de pantalla: tocabas una mesa, no pasaba nada visible y
+                // había que bajar seiscientos píxeles para cobrar.
+                selected
+                  ? `<aside class="sala__detalle">
+                      <div class="panel">
+                        <div class="panel__head">
+                          <h3 class="panel__title">Mesa ${esc(selected.numero)}</h3>
+                          <button class="btn btn--ghost btn--sm" data-action="mesas:select" data-id="${esc(selected.id)}"
+                                  aria-label="Cerrar el detalle de la mesa">✕</button>
+                        </div>
+                        <p class="panel__text">${esc(selected.capacidad)} personas · ${esc(selected.estado)}${selected.zona ? ` · ${esc(ZONAS[selected.zona] || selected.zona)}` : ''}</p>
+                        ${cuentaDeMesa(selected)}
+                        <div class="panel__actions">
+                          <button class="btn btn--primary" data-action="mesas:order" data-id="${esc(selected.id)}">📝 Tomar comanda</button>
+                          <button class="btn btn--ghost" data-action="mesas:state" data-id="${esc(selected.id)}" data-state="reservada">🕒 Reservada</button>
+                          <button class="btn btn--ghost" data-action="mesas:state" data-id="${esc(selected.id)}" data-state="libre">✅ Liberar</button>
+                          <button class="btn btn--danger" data-action="mesas:delete" data-id="${esc(selected.id)}">🗑️ Eliminar</button>
+                        </div>
+                      </div>
+                    </aside>`
+                  : ''
+              }
+            </div>`
       }
       ${
         pedidosAbiertos.length
@@ -3686,6 +3793,23 @@ const Views = (() => {
     );
   }
 
+  /**
+   * Los colores que se pueden elegir.
+   *
+   * `muestra` y `sobre` son solo para pintar el botón del selector; los
+   * colores que usa la aplicación de verdad viven en la hoja de estilos, una
+   * paleta completa por tema, para que el contraste esté garantizado.
+   */
+  const COLORES = [
+    { clave: 'esmeralda', nombre: 'Esmeralda', muestra: '#16b981', sobre: '#04120d' },
+    { clave: 'azul', nombre: 'Azul', muestra: '#3b8ef0', sobre: '#ffffff' },
+    { clave: 'violeta', nombre: 'Violeta', muestra: '#a06ef5', sobre: '#ffffff' },
+    { clave: 'cian', nombre: 'Cian', muestra: '#26c3d6', sobre: '#04181c' },
+    { clave: 'ambar', nombre: 'Ámbar', muestra: '#f0a83a', sobre: '#1a1200' },
+    { clave: 'coral', nombre: 'Coral', muestra: '#f0705f', sobre: '#ffffff' },
+    { clave: 'rosa', nombre: 'Rosa', muestra: '#ec6cae', sobre: '#ffffff' },
+  ];
+
   function renderAjustes() {
     const business = Store.business;
     const prefs = Store.getPrefs();
@@ -3758,7 +3882,20 @@ const Views = (() => {
             </button>`
             )
             .join('')}
-        </div>`
+        </div>
+        <p class="panel__text">Color de la aplicación</p>
+        <div class="colores" role="group" aria-label="Color de la aplicación">
+          ${COLORES.map(
+            (c) => `
+            <button class="color-opcion ${(prefs.color || 'esmeralda') === c.clave ? 'is-active' : ''}"
+                    style="background:${c.muestra}; color:${c.sobre}"
+                    data-action="config:color" data-value="${esc(c.clave)}"
+                    title="${esc(c.nombre)}" aria-label="${esc(c.nombre)}"
+                    aria-pressed="${(prefs.color || 'esmeralda') === c.clave}"></button>`
+          ).join('')}
+        </div>
+        <p class="field__hint">Se queda en este aparato. En un local con varias tablets iguales,
+        el color es lo que te dice de un vistazo cuál es la tuya.</p>`
       )}
       ${businessSections}
       ${syncPanel()}
