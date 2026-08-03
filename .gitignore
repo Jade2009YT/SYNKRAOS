@@ -27,3 +27,10 @@ src-tauri/gen/
 *.cer
 *.mobileprovision
 ios/App/exportar.plist
+
+# Claves de servidor. El `.env` lleva RESPALDO_CLAVE en claro: si se sube,
+# cualquiera con acceso al repositorio puede mandar copias falsas al NAS.
+# La plantilla sin claves es `servidor/ejemplo.env`, y esa sí se sube.
+.env
+.env.*
+!ejemplo.env

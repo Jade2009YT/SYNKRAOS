@@ -1,0 +1,58 @@
+# ===========================================================================
+#  SynkraOS · el NAS que recibe las copias de seguridad
+#
+#  Este archivo describe el servidor entero: qué imagen, qué carpeta usa y
+#  con qué claves arranca. Levantarlo son dos palabras:
+#
+#      docker compose up -d
+#
+#  Y para actualizarlo el día que haya versión nueva:
+#
+#      docker compose pull && docker compose up -d
+#
+#  Antes de arrancar, copia `ejemplo.env` a `.env` y rellena las claves.
+#  El archivo `.env` NUNCA se sube al repositorio.
+# ===========================================================================
+
+services:
+  synkra:
+    build: .
+    image: synkraos-servidor
+    container_name: synkra-nas
+
+    # `unless-stopped` es lo que hace que sobreviva a un reinicio del NAS y a
+    # un corte de luz: Docker lo vuelve a levantar solo al arrancar. Solo deja
+    # de hacerlo si tú lo paras a mano, que es el comportamiento que se espera.
+    restart: unless-stopped
+
+    environment:
+      # La clave de Synkra. Sin ella el NAS no acepta ninguna copia.
+      RESPALDO_CLAVE: ${RESPALDO_CLAVE:?falta RESPALDO_CLAVE en el archivo .env}
+
+      # Cuántos días de copias fechadas se guardan. Vacío o 0 = todas, que es
+      # lo recomendado: el disco es barato y la copia que hace falta es
+      # siempre la que ya no está.
+      RESPALDO_GUARDAR_DIAS: ${RESPALDO_GUARDAR_DIAS:-0}
+
+      # Tamaño máximo por petición. Un justificante escaneado grande puede
+      # rondar los 34 MB una vez codificado.
+      MAX_CUERPO_MB: ${MAX_CUERPO_MB:-64}
+
+    # IMPORTANTE: solo escucha en la red interna del NAS y en la VPN, nunca
+    # abierto a internet. Ver CONECTAR-NAS.md.
+    ports:
+      - "${PUERTO:-8787}:8787"
+
+    volumes:
+      # Izquierda: la carpeta del NAS. Derecha: dentro del contenedor.
+      # Cambia la de la izquierda por la ruta real de tu NAS.
+      - ${CARPETA_DATOS:-./datos}:/datos
+
+    # Un servidor que solo recibe JSON no necesita poder escribir en su propio
+    # sistema de archivos ni ganar permisos nuevos. Si alguien encontrara un
+    # fallo, se queda sin sitio donde apoyarse.
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp

@@ -1,0 +1,307 @@
+# El NAS Asustor, paso a paso
+
+Tu NAS lleva **ADM** (Asustor Data Master), no DSM. Los menús se llaman
+distinto a los de Synology, así que esta es la versión buena para ti.
+
+> **Antes de nada, lee esto:** el NAS **no debe tener ningún puerto abierto en
+> el router**. Un NAS asomado a internet lo encuentra un escáner automático en
+> horas, y hay campañas de ransomware dedicadas exactamente a eso. Cómo
+> conectarlo sin abrir nada: **[CONECTAR-NAS.md](CONECTAR-NAS.md)**.
+
+---
+
+## Qué papel juega el NAS
+
+No sirve el día a día de ningún cliente. Eso lo hace el mini-PC que está en su
+local. El NAS **solo recibe copias cifradas** y las guarda con su histórico.
+
+```
+  Tablets del colegio  →  mini-PC del colegio  →  ·····  →  TU NAS
+     (wifi del local)      (el que trabaja)      (VPN)     (el que guarda)
+```
+
+Si el colegio se inunda, le roban el equipo o alguien borra media base de
+datos, lo que te salva está aquí.
+
+Y una consecuencia importante: **el NAS no puede leer lo que guarda**. Las
+copias van cifradas con dos mitades de llave, y la del cliente no la tienes.
+Eso no es un defecto, es la razón por la que puedes mirar a un cliente a la
+cara y decirle que no puedes abrir sus datos.
+
+---
+
+## Por qué con Docker y no instalando Node a pelo
+
+En ADM puedes instalar Node desde App Central, pero:
+
+- **El arranque automático es frágil.** ADM no tiene un gestor de servicios en
+  el que apoyarse como el `systemd` de un Linux normal, así que hay que
+  inventarse un script de arranque que se rompe en cada actualización.
+- **Una actualización de ADM puede cambiarte la versión de Node** y dejarte el
+  servidor tirado sin avisar.
+
+Con Docker, el contenedor se levanta solo al encender el NAS (incluso después
+de un corte de luz), y lleva su Node dentro. Es menos trabajo y aguanta más.
+
+---
+
+## Paso 1 · Crear la carpeta
+
+En ADM: **Access Control → Shared Folders → Create**.
+
+- Nombre: `synkra`
+- **Encrypt this shared folder**: sí. Guarda la clave de cifrado en tu gestor
+  de contraseñas — protege el disco si te roban el NAS físicamente.
+
+> Ojo con las carpetas cifradas de ADM: **hay que montarlas después de cada
+> reinicio**. Si no quieres esa gestión, déjala sin cifrar y confía en el
+> cifrado de las propias copias, que ya va de extremo a extremo. Es una
+> decisión tuya; lo importante es que sepas cuál has tomado.
+
+Dentro se creará sola esta estructura, no la hagas tú:
+
+```
+/volume1/synkra/
+└── datos/
+    └── respaldos/
+        └── colegio-santa-isabel/
+            └── COLE-001/
+                ├── colegio.json     ← la copia MÁS NUEVA
+                ├── equipo.json
+                └── historico/       ← todas las anteriores, por fecha
+                    └── colegio/
+                        ├── 2026-08-01T02-00-00-000Z.json
+                        └── 2026-08-02T02-00-00-000Z.json
+```
+
+**[ ] Hecho** · Ruta real: `/volume1/synkra` ☐ o `_______________`
+
+---
+
+## Paso 2 · Instalar Docker
+
+**App Central** → busca **«Docker Engine»** → Instalar.
+
+Instala también **Portainer** si quieres verlo todo con ratón en vez de por
+consola. No es obligatorio, pero ayuda a saber si el servidor está vivo.
+
+**[ ] Docker Engine instalado**
+
+---
+
+## Paso 3 · Activar el acceso por consola
+
+**Services → Terminal** → marca **Enable SSH service**. Puerto 22.
+
+Desde tu ordenador:
+
+```bash
+ssh admin@192.168.1.XX     # la IP local de tu NAS
+```
+
+> Cuando termines de montarlo, **vuelve aquí y desactiva SSH**. No lo dejes
+> encendido de forma permanente: es una puerta menos.
+
+**[ ] Entro por SSH**
+
+---
+
+## Paso 4 · Copiar el servidor al NAS
+
+Desde tu ordenador, en la carpeta del proyecto:
+
+```bash
+scp -r servidor admin@192.168.1.XX:/volume1/synkra/
+```
+
+Si no tienes `scp` a mano, sirve igual copiar la carpeta `servidor/` a la
+carpeta compartida por red (File Explorer → `\\192.168.1.XX\synkra`).
+
+**[ ] La carpeta `servidor` está en el NAS**
+
+---
+
+## Paso 5 · Generar la clave de Synkra
+
+Esta clave la comparten el NAS y el servidor de cada local. Es la que
+autentica y cifra las copias.
+
+En tu ordenador (o por SSH en el NAS):
+
+```bash
+openssl rand -base64 24
+```
+
+Sale algo como `k9Xr2mQvT8pLwN4eZs7Bj1Yh`. **Esa clave:**
+
+- Va en tu gestor de contraseñas.
+- Va **también en papel**, en un sobre, en tu casa. Si pierdes el gestor y el
+  NAS a la vez, sin ese papel las copias son ruido.
+- **No** se manda por WhatsApp ni por correo.
+
+**[ ] Generada** · **[ ] En el gestor** · **[ ] En papel**
+
+---
+
+## Paso 6 · Configurar y arrancar
+
+Por SSH, en el NAS:
+
+```bash
+cd /volume1/synkra/servidor
+cp ejemplo.env .env
+vi .env          # o nano, si lo tienes
+```
+
+Rellena `.env`:
+
+```
+RESPALDO_CLAVE=k9Xr2mQvT8pLwN4eZs7Bj1Yh     ← la que acabas de generar
+CARPETA_DATOS=/volume1/synkra/datos
+PUERTO=8787
+RESPALDO_GUARDAR_DIAS=0
+MAX_CUERPO_MB=64
+```
+
+Y lo levantas:
+
+```bash
+docker compose up -d
+```
+
+La primera vez tarda un par de minutos en descargar Node. Después:
+
+```bash
+docker compose logs -f
+```
+
+Tienes que ver el banner de SynkraOS y **«Modo receptor de respaldos: activo»**.
+
+También verás un aviso enmarcado diciendo que falta `CLAVE_LOCAL`. **Es
+correcto y esperado**: esa clave es para que las tablets sincronicen, y contra
+el NAS no sincroniza ninguna tablet. El NAS solo recibe copias.
+
+**[ ] Arranca** · **[ ] Dice «receptor de respaldos: activo»**
+
+---
+
+## Paso 7 · Comprobar que sobrevive a un reinicio
+
+Esto no te lo saltes. Es la diferencia entre un respaldo y una ilusión.
+
+```bash
+sudo reboot
+```
+
+Espera a que vuelva, entra por SSH y:
+
+```bash
+docker ps
+```
+
+Tiene que salir `synkra-nas` con estado `Up`. Si no sale, el `restart:
+unless-stopped` no se aplicó: revisa que arrancaste con `docker compose up -d`
+y no con `docker run` a pelo.
+
+**[ ] Sobrevive al reinicio** ← comprobado de verdad, no supuesto
+
+---
+
+## Paso 8 · Cerrar el NAS al mundo
+
+En ADM:
+
+- **Settings → EZ Connect** → **desactivado**. Es el acceso remoto de Asustor
+  y es justo lo que no queremos.
+- **Settings → Network → UPnP/Port forwarding** → que no haya nada apuntando
+  al NAS. Y en tu router, **UPnP desactivado**: si no, los aparatos se abren
+  puertos solos sin que te enteres.
+- **Access Control → Users** → desactiva la cuenta `admin` por defecto y crea
+  la tuya con otro nombre. Los ataques automáticos prueban `admin` primero.
+- **ADM Defender** → activa el bloqueo automático de IP tras varios intentos
+  fallidos.
+- **2FA** en tu cuenta.
+- **Settings → ADM Update** → actualizaciones automáticas activadas. La mayoría
+  de los desastres son por fallos parcheados hace meses.
+
+**[ ] EZ Connect apagado** · **[ ] UPnP limpio** · **[ ] admin desactivado**
+**[ ] 2FA** · **[ ] Actualizaciones automáticas**
+
+---
+
+## Paso 9 · Que el respaldo tenga su propio respaldo
+
+Si tu modelo lleva **Btrfs**, instala **Snapshot Center** desde App Central y
+programa instantáneas diarias de `synkra`, con retención de **30 días**.
+
+Es lo que te salva de un ransomware: vuelves al día anterior y ya está.
+
+> **RAID no es una copia de seguridad.** Protege de que se rompa un disco, no
+> de un borrado ni de un cifrado malicioso. Si puedes, ten además un disco
+> externo que conectas una vez al mes y **desconectas**: lo que no está
+> enchufado no lo cifra nadie.
+
+**[ ] Instantáneas diarias, 30 días** · **[ ] Copia externa mensual**
+
+---
+
+## Paso 10 · Conectarlo con los locales
+
+Ahora sí, la parte de la VPN: **[CONECTAR-NAS.md](CONECTAR-NAS.md)**.
+
+Resumen de lo que harás allí: Tailscale en el NAS y en el mini-PC de cada
+cliente, y `RESPALDO_URL` apuntando a la dirección `100.x.y.z` del NAS. Cero
+puertos abiertos.
+
+**[ ] Colegio Santa Isabel** · **[ ] Clínica Bata**
+
+---
+
+## Comprobación final
+
+Cuando lleve un día funcionando:
+
+```bash
+find /volume1/synkra/datos/respaldos -name '*.json' | head -20
+ls -lh /volume1/synkra/datos/respaldos/*/*/
+```
+
+Tienes que ver los `.json` de cada sección con **fecha de hoy o de ayer**, y la
+carpeta `historico/` llenándose.
+
+Y una vez al mes, cinco minutos: **restaura una sección de prueba** a una
+carpeta aparte.
+
+```bash
+node restaurar.mjs --listar /volume1/synkra/datos/respaldos
+```
+
+Una copia que nunca has probado a restaurar no es una copia: es una suposición.
+
+**[ ] Veo copias con fecha de hoy** · **[ ] He restaurado una de prueba**
+
+---
+
+## Lo que NO hay que hacer
+
+- **Abrir el puerto 8787 en el router.** Nunca. Para eso está la VPN.
+- **Encender EZ Connect** «para poder entrar desde fuera». Para eso está la VPN.
+- **Guardar la clave del cliente** (`CLAVE_CLIENTE`) en tu NAS o en tu gestor.
+  Esa la tiene él. Si la tienes tú, se acabó el argumento de que no puedes
+  leer sus datos.
+- **Servir el día a día de un cliente desde tu NAS.** Si la línea de Guinea se
+  cae, el colegio se queda sin sistema. El servidor va en su local, siempre.
+- **Dar por bueno un respaldo que no has restaurado nunca.**
+
+---
+
+## Comandos que vas a necesitar
+
+```bash
+docker compose logs -f          # ver qué está pasando
+docker compose restart          # reiniciarlo
+docker compose down             # pararlo
+docker compose up -d            # levantarlo
+docker compose up -d --build    # tras actualizar el código del servidor
+docker ps                       # ¿está vivo?
+```
