@@ -346,6 +346,62 @@ Una copia que nunca has probado a restaurar no es una copia: es una suposición.
 
 ---
 
+## Si Windows deja de ver el NAS
+
+Pasa después de actualizar a Windows 11, y asusta más de lo que es: el NAS
+desaparece de «Red» en el Explorador y parece que se ha quedado incomunicado.
+
+**No lo está.** Lo que Windows rompió es el *descubrimiento*, no la conexión:
+quitó SMB1 (y con él el servicio que rellenaba esa lista), apagó los servicios
+`FDResPub` y `FDPHost`, y al actualizar suele dejar la red marcada como
+**Pública**, perfil en el que el descubrimiento está bloqueado a propósito.
+
+El NAS sigue escuchando en su IP de siempre. Por IP se llega a todo:
+
+| Para qué | Cómo | Dónde se escribe |
+|---|---|---|
+| Administrar ADM | `http://192.168.1.XX:8000` | Navegador |
+| Ver las carpetas | `\\192.168.1.XX` | **Explorador de archivos**, no el navegador |
+| Consola | `ssh usuario@192.168.1.XX` | Terminal / PowerShell |
+
+> Las dos barras `\\` solo funcionan en el Explorador. Si metes la IP a secas
+> en el navegador acabas en el servidor web del NAS, que es otra cosa.
+
+**Que no se repita:**
+
+1. **Fija la IP** — reserva por MAC en el router, o `Settings → Network → LAN →
+   Manual`. Si el router se la cambia cada semana, vuelves al mismo sitio.
+2. **Monta una unidad de red** — `Este equipo → Conectar a unidad de red` →
+   `\\192.168.1.XX\synkra` → `Z:` → «Conectar de nuevo al iniciar sesión».
+   Así aparece siempre, tenga Windows el descubrimiento como lo tenga.
+3. **Asustor Control Center** en el PC: encuentra el NAS escaneando la red, sin
+   depender de Windows.
+4. Si quieres el icono de vuelta: perfil de red a **Privada**, «Detección de
+   redes» activada, y en `services.msc` poner en **Automático** *Publicación de
+   recurso de detección de función* y *Host de proveedor de detección de
+   función*.
+
+**Lo que NO es la solución: encender EZ Connect.** Es el fallo natural cuando
+el NAS «desaparece», pero EZ Connect expone el NAS a través de internet para
+resolver un problema que era solo un icono que falta. Para administrar en local
+está el `:8000`, y para entrar desde fuera de casa está Tailscale (Paso 10),
+que hace lo mismo sin asomar el NAS a la red.
+
+---
+
+## Servicios que conviene apagar
+
+Cuantas menos cosas escuchando, menos hay que vigilar. En ADM, revisa:
+
+- **Web Server** — si al meter `http://192.168.1.XX` en el navegador te sale una
+  página de bienvenida de Asustor, lo tienes encendido. No hace falta para nada:
+  SynkraOS va por el 8787 en su contenedor. `App Central → Web Server →
+  desactivar`.
+- **FTP**, **Rsync**, **NFS**, **WebDAV** — si no los usas, fuera.
+- **UPnP / DLNA (media server)** — el NAS no es un reproductor de películas.
+
+---
+
 ## Comandos que vas a necesitar
 
 ```bash
