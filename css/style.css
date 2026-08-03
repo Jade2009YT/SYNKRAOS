@@ -2501,3 +2501,78 @@ body.tv-mode .view { padding: 0; gap: 0; }
   padding-bottom: 4px;
 }
 .tv .pase + .pase { margin-top: 12px; }
+
+/* ==========================================================================
+   RENTABILIDAD
+   ========================================================================== */
+
+.aviso {
+  margin: 12px 0;
+  padding: 10px 14px;
+  font-size: 13.5px;
+  border-radius: var(--radius-sm);
+  border-left: 3px solid var(--border-strong);
+  background: var(--surface);
+}
+.aviso--warn {
+  color: var(--warn);
+  border-left-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+
+.rent { display: grid; gap: 8px; }
+.rent__fila {
+  display: grid;
+  grid-template-columns: minmax(180px, 2fr) repeat(6, minmax(72px, 1fr));
+  gap: 10px;
+  align-items: center;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+/* El color del borde dice de un vistazo qué mirar primero. */
+.rent__fila--estrella { border-left-color: var(--ok); }
+.rent__fila--enigma   { border-left-color: var(--info); }
+.rent__fila--caballo  { border-left-color: var(--warn); }
+.rent__fila--peso     { border-left-color: var(--danger); }
+.rent__fila--sinDatos { opacity: 0.6; }
+
+.rent__nombre { display: grid; gap: 3px; min-width: 0; }
+.rent__nombre strong { font-size: 14.5px; }
+.rent__tipo { font-size: 11.5px; color: var(--text-subtle); cursor: help; }
+
+.rent__dato { display: grid; gap: 1px; font-variant-numeric: tabular-nums; }
+.rent__dato span { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-subtle); }
+.rent__dato b { font-size: 14px; font-weight: 600; }
+/* Lo que de verdad importa: margen alto en un plato que no se pide no da
+   de comer. La columna de aportación es la que ordena la tabla. */
+.rent__dato--fuerte b { font-size: 16px; color: var(--accent); }
+
+.rent__margen--ok { color: var(--ok); }
+.rent__margen--warn { color: var(--warn); }
+.rent__margen--danger { color: var(--danger); }
+
+/* En móvil la rejilla de siete columnas no cabe: se apila en dos. */
+@media (max-width: 900px) {
+  .rent__fila { grid-template-columns: repeat(2, 1fr); }
+  .rent__nombre { grid-column: 1 / -1; }
+  .rent__dato--fuerte { grid-column: 1 / -1; }
+}
+
+.leyenda { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.leyenda__item {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  font-size: 13px;
+  background: var(--surface);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+.leyenda__item span { color: var(--text-subtle); }
+.leyenda__item--estrella { border-left-color: var(--ok); }
+.leyenda__item--enigma   { border-left-color: var(--info); }
+.leyenda__item--caballo  { border-left-color: var(--warn); }
+.leyenda__item--peso     { border-left-color: var(--danger); }

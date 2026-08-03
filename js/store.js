@@ -1946,6 +1946,134 @@ const Store = (() => {
     return { venta, cuenta: cuentaMesa(mesaId), cerrada: estado.pendiente <= 0 };
   }
 
+  /* -------------------------------------------------------- RENTABILIDAD */
+
+  /**
+   * Qué gana el negocio con cada producto.
+   *
+   * Un dueño sabe lo que factura. Casi nunca sabe con qué gana dinero, y son
+   * dos preguntas distintas: el plato más vendido de la carta puede ser el que
+   * menos aporta. Con el coste ya en la ficha, esto lo responde.
+   *
+   * Se cruzan dos fuentes porque el dinero entra por dos sitios: las ventas de
+   * mostrador, que guardan sus líneas, y las comandas de mesa **ya cobradas**.
+   * Una comanda sin cobrar no ha ganado nada todavía y no cuenta.
+   */
+  function rentabilidad(datos = bucket(), { dias = 30 } = {}) {
+    if (!datos) return { productos: [], desde: null, hayCostes: false };
+
+    const corte = new Date();
+    corte.setDate(corte.getDate() - dias);
+    const desde = corte.toISOString().slice(0, 10);
+
+    // Clave por identificador cuando lo hay; si no, por nombre. Las comandas
+    // antiguas se guardaban sin `productId` y seguirían contando igual.
+    const vendido = new Map();
+    const sumar = (clave, unidades) => {
+      if (!clave || !(unidades > 0)) return;
+      vendido.set(clave, (vendido.get(clave) || 0) + unidades);
+    };
+
+    for (const venta of datos.ventas || []) {
+      if (!venta || !Array.isArray(venta.items) || String(venta.fecha || '') < desde) continue;
+      for (const item of venta.items) {
+        sumar(item.productId || item.nombre, Number(item.quantity ?? item.cantidad ?? 0));
+      }
+    }
+
+    for (const pedido of datos.pedidos || []) {
+      if (!pedido?.pagado || String(pedido.fecha || '') < desde) continue;
+      for (const item of pedido.items || []) {
+        sumar(item.productId || item.nombre, Number(item.cantidad ?? item.quantity ?? 0));
+      }
+    }
+
+    const productos = (datos.productos || []).map((p) => {
+      const precio = Number(p.precio) || 0;
+      const coste = Number(p.coste) || 0;
+      const unidades = vendido.get(p.id) ?? vendido.get(p.nombre) ?? 0;
+      const beneficio = precio - coste;
+
+      return {
+        id: p.id,
+        nombre: p.nombre,
+        categoria: p.categoria || '',
+        precio,
+        coste,
+        // Sin coste declarado no se puede afirmar nada: se marca y se deja
+        // fuera de las medias, en vez de inventarse un margen del 100 %.
+        sinCoste: !coste,
+        beneficio,
+        margen: precio ? (beneficio / precio) * 100 : 0,
+        // Lo que en hostelería se llama «food cost»: qué parte del precio se
+        // va en materia prima. Por debajo del 30 % suele considerarse sano.
+        costeSobrePrecio: precio ? (coste / precio) * 100 : 0,
+        unidades,
+        aporta: beneficio * unidades,
+      };
+    });
+
+    const conDatos = productos.filter((p) => !p.sinCoste && p.unidades > 0);
+    const unidadesTotales = conDatos.reduce((s, p) => s + p.unidades, 0);
+    const beneficioConDatos = conDatos.reduce((s, p) => s + p.aporta, 0);
+
+    /*
+     * Los dos umbrales de la clasificación, con el método que se usa en
+     * hostelería. Ninguno de los dos es una media a secas, y por buenas
+     * razones:
+     *
+     * · El margen se compara en EUROS por unidad, no en porcentaje. Una
+     *   cerveza al 66 % deja 2,30 €; un filete al 56 % deja 12,70 €. Comparar
+     *   porcentajes diría que la cerveza es mejor negocio, y es al revés.
+     *   Se pondera por unidades vendidas: lo que de verdad ha entrado en caja.
+     *
+     * · La salida se compara contra el 70 % del reparto equitativo. Con la
+     *   media simple, un solo superventas la dispara y deja a media carta
+     *   marcada como floja sin serlo.
+     */
+    const margenReferencia = unidadesTotales ? beneficioConDatos / unidadesTotales : 0;
+    const salidaReferencia = conDatos.length ? (unidadesTotales / conDatos.length) * 0.7 : 0;
+
+    for (const p of productos) {
+      if (p.sinCoste || !conDatos.length) { p.tipo = 'sinDatos'; continue; }
+      const dejaMas = p.beneficio >= margenReferencia;
+      const seVendeMas = p.unidades >= salidaReferencia;
+      p.tipo = dejaMas && seVendeMas ? 'estrella'
+        : dejaMas ? 'enigma'
+        : seVendeMas ? 'caballo'
+        : 'peso';
+    }
+
+    // El margen medio que se enseña arriba sí es el porcentual ponderado: es
+    // el número que un dueño reconoce cuando lo ve.
+    const facturadoConDatos = conDatos.reduce((s, p) => s + p.precio * p.unidades, 0);
+    const margenMedio = facturadoConDatos ? (beneficioConDatos / facturadoConDatos) * 100 : 0;
+
+    productos.sort((a, b) => b.aporta - a.aporta);
+
+    return {
+      productos,
+      desde,
+      dias,
+      hayCostes: productos.some((p) => !p.sinCoste),
+      sinCoste: productos.filter((p) => p.sinCoste).length,
+      margenMedio,
+      margenReferencia,
+      salidaReferencia,
+      beneficioTotal: productos.reduce((s, p) => s + p.aporta, 0),
+      facturado: productos.reduce((s, p) => s + p.precio * p.unidades, 0),
+    };
+  }
+
+  /** Qué significa cada clasificación y qué conviene hacer con ella. */
+  const TIPOS_RENTABILIDAD = {
+    estrella: { nombre: 'Estrella', icono: '⭐', consejo: 'Se pide mucho y deja dinero. Cuídalo y ponlo donde se vea.' },
+    enigma: { nombre: 'Enigma', icono: '🧩', consejo: 'Deja dinero pero se pide poco. Recomiéndalo o cámbialo de sitio en la carta.' },
+    caballo: { nombre: 'Caballo de batalla', icono: '🐴', consejo: 'Se pide mucho y deja poco. Sube el precio o baja el coste.' },
+    peso: { nombre: 'Peso muerto', icono: '🪨', consejo: 'Ni se pide ni deja. Replantéalo o quítalo de la carta.' },
+    sinDatos: { nombre: 'Sin coste', icono: '❓', consejo: 'Rellena el coste en la ficha del producto para saber qué deja.' },
+  };
+
   /* --------------------------------------------------------- PREFERENCIAS */
 
   function getPrefs() {
@@ -2388,6 +2516,7 @@ const Store = (() => {
     MODULE_CATALOG, BUSINESS_TYPES, BUSINESS_PRESETS, DEFAULT_HOURS, SALES_KIT, DEFAULT_TARIFA,
     ALERGENOS, alergenosDe, TIEMPOS, TIEMPO_POR_DEFECTO, tiempoDe,
     abrirCuenta, cuentaMesa, cobrarCuenta,
+    rentabilidad, TIPOS_RENTABILIDAD,
     MAX_USERS_PER_BUSINESS, MAX_LOGIN_ATTEMPTS,
 
     // Los topes dependen de dónde se guarde: en IndexedDB son de verdad, y con

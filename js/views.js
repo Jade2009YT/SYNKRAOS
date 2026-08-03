@@ -122,7 +122,7 @@ const Views = (() => {
 
   /** Estado efímero de la interfaz (filtros, búsqueda, ticket abierto). */
   const ui = {
-    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all', ausencias: 'pendiente', ordenes: 'abiertas', crm: 'abiertos', facturas: 'all', alumnos: 'activos', recibos: 'pendientes' },
+    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all', rentabilidad: '30', ausencias: 'pendiente', ordenes: 'abiertas', crm: 'abiertos', facturas: 'all', alumnos: 'activos', recibos: 'pendientes' },
     search: { productos: '', equipo: '', clientes: '', vehiculos: '', wiki: '', alumnos: '' },
     claseId: null,
     listaFecha: S.today(),
@@ -586,6 +586,99 @@ const Views = (() => {
           });
         },
         { icon: '📦', title: 'Sin productos', text: 'Prueba con otro filtro o añade el primero.', action: canEdit ? { label: 'Nuevo producto', action: 'inventario:new' } : null }
+      )}`;
+  }
+
+  /**
+   * Rentabilidad: con qué gana dinero el negocio.
+   *
+   * Un dueño sabe lo que factura; casi nunca sabe con qué gana, y son dos
+   * preguntas distintas. El plato más vendido de la carta puede ser el que
+   * menos aporta, y sin esta pantalla eso no se ve nunca.
+   */
+  function renderRentabilidad() {
+    const dias = Number(ui.filters.rentabilidad) || 30;
+    const r = Store.rentabilidad(bucket(), { dias });
+    const T = Store.TIPOS_RENTABILIDAD;
+
+    // Sin ningún coste declarado la pantalla no puede decir nada útil, así que
+    // en vez de enseñar una tabla de ceros explica qué falta por hacer.
+    if (!r.hayCostes) {
+      return `
+        ${pageHeader({ title: 'Rentabilidad', subtitle: 'Con qué gana dinero tu negocio' })}
+        ${emptyState({
+          icon: '📈',
+          title: 'Falta saber lo que te cuestan las cosas',
+          text: 'Pon el coste en la ficha de cada producto y aquí verás qué te deja cada uno, cuáles te sostienen el negocio y cuáles te lo comen.',
+          action: { label: 'Ir a inventario', action: 'nav:inventario' },
+        })}`;
+    }
+
+    const filas = r.productos
+      .map((p) => {
+        const tipo = T[p.tipo] || T.sinDatos;
+        const tono = p.margen >= 60 ? 'ok' : p.margen >= 35 ? 'warn' : 'danger';
+        return `
+        <div class="rent__fila rent__fila--${esc(p.tipo)}">
+          <div class="rent__nombre">
+            <strong>${esc(p.nombre)}</strong>
+            <span class="rent__tipo" title="${esc(tipo.consejo)}">${tipo.icono} ${esc(tipo.nombre)}</span>
+          </div>
+          <div class="rent__dato"><span>Precio</span><b>${esc(money(p.precio))}</b></div>
+          <div class="rent__dato"><span>Coste</span><b>${p.sinCoste ? '—' : esc(money(p.coste))}</b></div>
+          <div class="rent__dato"><span>Deja</span><b>${p.sinCoste ? '—' : esc(money(p.beneficio))}</b></div>
+          <div class="rent__dato">
+            <span>Margen</span>
+            <b class="rent__margen rent__margen--${esc(tono)}">${p.sinCoste ? '—' : `${p.margen.toFixed(0)} %`}</b>
+          </div>
+          <div class="rent__dato"><span>Vendidas</span><b>${esc(p.unidades)}</b></div>
+          <div class="rent__dato rent__dato--fuerte"><span>Te ha aportado</span><b>${p.sinCoste ? '—' : esc(money(p.aporta))}</b></div>
+        </div>`;
+      })
+      .join('');
+
+    const porTipo = (clave) => r.productos.filter((p) => p.tipo === clave).length;
+
+    return `
+      ${pageHeader({
+        title: 'Rentabilidad',
+        subtitle: `Últimos ${dias} días · desde el ${esc(S.formatDate(r.desde))}`,
+      })}
+      ${statGrid([
+        { icon: '💰', label: 'Facturado', value: money(r.facturado) },
+        { icon: '📈', label: 'Beneficio bruto', value: money(r.beneficioTotal), tone: 'ok' },
+        { icon: '📊', label: 'Margen medio', value: `${r.margenMedio.toFixed(0)} %` },
+        { icon: '⭐', label: 'Estrellas', value: String(porTipo('estrella')) },
+      ])}
+      <div class="toolbar">
+        ${filterBar('rentabilidad', [
+          { value: '7', label: '7 días' },
+          { value: '30', label: '30 días' },
+          { value: '90', label: '90 días' },
+          { value: '365', label: 'Un año' },
+        ], String(dias))}
+      </div>
+      ${
+        r.sinCoste
+          ? `<p class="aviso aviso--warn">❓ ${esc(r.sinCoste)} ${r.sinCoste === 1 ? 'producto no tiene' : 'productos no tienen'} el coste puesto.
+               Hasta que lo rellenes, no cuentan en las medias.</p>`
+          : ''
+      }
+      ${section('Producto a producto', `<div class="rent">${filas}</div>`)}
+      ${section(
+        'Cómo leer esto',
+        `<div class="leyenda">
+          ${Object.entries(T)
+            .filter(([clave]) => clave !== 'sinDatos')
+            .map(([clave, t]) => `
+              <div class="leyenda__item leyenda__item--${esc(clave)}">
+                <strong>${t.icono} ${esc(t.nombre)}</strong>
+                <span>${esc(t.consejo)}</span>
+              </div>`)
+            .join('')}
+        </div>
+        <p class="panel__text">Se comparan con la media de tu propio negocio, no con una tabla de fuera:
+        lo que en un sitio es buen margen en otro no lo es.</p>`
       )}`;
   }
 
@@ -3702,6 +3795,9 @@ const Views = (() => {
     pos:         { label: 'TPV', icon: '🖥️', roles: ['admin', 'empleado'], module: 'pos', render: renderPos },
     ventas:      { label: 'Ventas', icon: '💰', roles: ['admin'], module: 'sales', render: renderVentas },
     inventario:  { label: 'Inventario', icon: '📦', roles: ['admin', 'empleado'], module: 'inventory', render: renderInventario },
+    // Solo administración: enseña márgenes y costes, que no es información
+    // para quien está detrás del mostrador.
+    rentabilidad: { label: 'Rentabilidad', icon: '📈', roles: ['admin'], module: 'inventory', render: renderRentabilidad },
     mesas:       { label: 'Sala', icon: '🍽️', roles: ['admin', 'empleado'], module: 'kitchen', render: renderMesas },
     cocina:      { label: 'Cocina', icon: '🍳', roles: ['admin', 'empleado'], module: 'kitchen', render: renderCocina },
     // Fuera de MENU_ORDER a propósito: se entra desde Cocina, no desde el menú.
@@ -3754,7 +3850,7 @@ const Views = (() => {
   const MENU_ORDER = {
     admin: [
       'inicio', 'agenda', 'alumnos', 'asistencia', 'notas', 'recibos',
-      'vehiculos', 'ordenes', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario',
+      'vehiculos', 'ordenes', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario', 'rentabilidad',
       'clientes', 'servicios', 'equipo', 'turnos', 'tareas', 'ausencias', 'nominasAdmin',
       'bandeja', 'contratos', 'soporte', 'ajustes',
     ],
@@ -3783,7 +3879,7 @@ const Views = (() => {
    * toque, y en el móvil siguen saliendo en «Más».
    */
   const AVANZADAS = new Set([
-    'ventas', 'servicios', 'clientes', 'delivery',
+    'ventas', 'servicios', 'clientes', 'delivery', 'rentabilidad',
     'equipo', 'turnos', 'tareas', 'ausencias', 'nominasAdmin', 'nominas',
     'bandeja', 'contratos', 'documentos', 'vacaciones', 'mensajes',
     // Soporte también: la administración ya tiene el botón flotante de
