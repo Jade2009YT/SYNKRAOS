@@ -1,0 +1,77 @@
+# Las pruebas
+
+```bash
+npm test                  # todas
+npm test restaurante      # solo las que llevan «restaurante» en el nombre
+node pruebas/servidor.mjs # una suelta
+```
+
+Se ejecutan solas en cada push (`.github/workflows/pruebas.yml`). El resultado
+está en la pestaña **Actions** del repositorio.
+
+---
+
+## Qué hay
+
+| Archivo | Qué defiende | Tarda |
+|---|---|---|
+| `arranque.mjs` | Que las catorce cuentas entren y que ninguna de las ~106 pantallas se quede en blanco ni suelte un error | ~2½ min |
+| `restaurante.mjs` | Que el dinero cuadre: cuentas de mesa, reparto, propinas, alérgenos y pases | ~5 s |
+| `restaurante-sala.mjs` | Lo mismo, pero pulsando los botones de verdad | ~1 min |
+| `servidor.mjs` | El servidor de respaldos en las condiciones del contenedor | ~5 s |
+
+`ayuda.mjs` no es una prueba: es el andamio que comparten todas.
+
+---
+
+## Escribir una nueva
+
+Cinco líneas. El arnés se encarga del servidor estático, del navegador, de
+limpiar el almacén y de recoger los errores de JavaScript.
+
+```js
+import { abrir, cerrar, ir, paso, sinErrores, fin } from './ayuda.mjs';
+
+const p = await abrir('Carlos Ruiz');   // sin nombre, se queda en el acceso
+await ir(p, 'ventas');
+
+paso('el total del día sale bien',
+  await p.evaluate(() => Store.bucket().ventas.length > 0));
+
+sinErrores();
+await cerrar();
+fin();
+```
+
+El archivo se recoge solo: cualquier `.mjs` en esta carpeta que no sea
+`ayuda.mjs` ni `ejecutar.mjs` entra en `npm test`.
+
+### Dos costumbres que merecen la pena
+
+**Pon el dato en el detalle.** Cuando algo falla en CI, ese texto es lo único
+que se ve.
+
+```js
+paso('la caja cuadra', Math.abs(caja - 32.5) < 0.02, `${caja} € de 32,50 €`);
+```
+
+**Comprueba lo que le pasaría a un cliente, no lo que hace el código.** «La
+mesa no se libera con deuda» dice para qué sirve la prueba; «cuentaMesa
+devuelve pendiente > 0» solo dice qué hace la función, y el día que se
+refactorice nadie sabrá si se puede borrar.
+
+---
+
+## Sobre el navegador
+
+Se usa **Chromium**, que es lo que llevan las tablets. En este contenedor está
+preinstalado; en CI lo pone `npx playwright install chromium`. Si lo tienes en
+otro sitio:
+
+```bash
+CHROMIUM_PATH=/ruta/a/chrome npm test
+```
+
+Los service workers van **bloqueados** en las pruebas a propósito: si no,
+servirían archivos en caché de una versión anterior y la prueba pasaría sobre
+código que ya no existe.
