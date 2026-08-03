@@ -15,6 +15,6 @@
    ========================================================================== */
 
 window.SYNKRA_CONFIG = Object.assign(
-  { modo: 'demo', version: '2.5.0' },
+  { modo: 'demo', version: '2.6.0' },
   window.SYNKRA_CONFIG || {}
 );

@@ -76,6 +76,67 @@ const Store = (() => {
     chat: { name: 'Soporte Synkra', icon: '💬' },
   };
 
+  /* ------------------------------------------------------------- ALÉRGENOS */
+
+  /**
+   * Los catorce alérgenos de declaración obligatoria.
+   *
+   * No es una función bonita: es el Reglamento (UE) 1169/2011. Un local que
+   * sirve comida está obligado a poder informar de estos catorce, y un sistema
+   * que no los guarda deja al dueño incumpliendo sin saberlo. Por eso la lista
+   * está cerrada y en el código, no en una configuración que alguien pueda
+   * dejar a medias.
+   *
+   * La clave es estable (se guarda en cada producto); el nombre y el icono son
+   * solo presentación.
+   */
+  const ALERGENOS = {
+    gluten: { nombre: 'Gluten', icono: '🌾' },
+    crustaceos: { nombre: 'Crustáceos', icono: '🦐' },
+    huevos: { nombre: 'Huevos', icono: '🥚' },
+    pescado: { nombre: 'Pescado', icono: '🐟' },
+    cacahuetes: { nombre: 'Cacahuetes', icono: '🥜' },
+    soja: { nombre: 'Soja', icono: '🫘' },
+    lacteos: { nombre: 'Lácteos', icono: '🥛' },
+    frutosCascara: { nombre: 'Frutos de cáscara', icono: '🌰' },
+    apio: { nombre: 'Apio', icono: '🥬' },
+    mostaza: { nombre: 'Mostaza', icono: '🌭' },
+    sesamo: { nombre: 'Sésamo', icono: '🫓' },
+    sulfitos: { nombre: 'Sulfitos', icono: '🍷' },
+    altramuces: { nombre: 'Altramuces', icono: '🫛' },
+    moluscos: { nombre: 'Moluscos', icono: '🦪' },
+  };
+
+  /** Los alérgenos de un producto, ya resueltos a nombre e icono. */
+  const alergenosDe = (producto) =>
+    (producto?.alergenos || [])
+      .filter((clave) => ALERGENOS[clave])
+      .map((clave) => ({ clave, ...ALERGENOS[clave] }));
+
+  /* --------------------------------------------------------------- TIEMPOS */
+
+  /**
+   * Los pases de una comanda.
+   *
+   * Una cocina no cocina por orden de llegada: saca primero los entrantes de
+   * todas las mesas, luego los principales. Sin esto, el postre de la mesa 3
+   * salía antes que el segundo de la mesa 1 solo porque se apuntó antes, y la
+   * pantalla de cocina no servía para organizar el pase.
+   *
+   * El orden del objeto es el orden de salida.
+   */
+  const TIEMPOS = {
+    bebida: { nombre: 'Bebidas', icono: '🥤', orden: 0 },
+    primero: { nombre: '1er tiempo', icono: '🥗', orden: 1 },
+    segundo: { nombre: '2º tiempo', icono: '🍖', orden: 2 },
+    postre: { nombre: 'Postres', icono: '🍰', orden: 3 },
+  };
+
+  const TIEMPO_POR_DEFECTO = 'segundo';
+
+  /** Datos del pase de una línea, tolerando líneas antiguas sin tiempo. */
+  const tiempoDe = (item) => TIEMPOS[item?.tiempo] || TIEMPOS[TIEMPO_POR_DEFECTO];
+
   const BUSINESS_TYPES = {
     peluqueria: { label: 'Peluquería', icon: '💇' },
     restaurante: { label: 'Restaurante', icon: '🍽️' },
@@ -1752,6 +1813,139 @@ const Store = (() => {
     return code;
   }
 
+  /* --------------------------------------------------- CUENTAS DE LA SALA */
+
+  /**
+   * El cobro de una mesa.
+   *
+   * Hasta ahora una comanda se marcaba «servida» y la mesa se liberaba, pero
+   * el dinero no aparecía por ninguna parte: un restaurante que trabajase por
+   * mesas tenía el registro de ventas a cero y el cierre del día no cuadraba
+   * con la caja. Servir y cobrar son cosas distintas y ahora se tratan como
+   * tales: la comanda avanza por la cocina, y la cuenta se cobra aparte.
+   *
+   * Una mesa abre una `cuentaId` al sentarse el primer cliente. Todas las
+   * comandas y todos los cobros de esa sentada la llevan, así se puede pedir
+   * tres veces y pagar en cinco veces sin que nada se mezcle con la siguiente
+   * mesa que ocupe el sitio.
+   */
+
+  /** Abre la cuenta de una mesa si no la tenía. Devuelve su identificador. */
+  function abrirCuenta(mesa) {
+    if (!mesa.cuentaId) {
+      mesa.cuentaId = S.uid('cta');
+      mesa.abiertaAt = new Date().toISOString();
+    }
+    return mesa.cuentaId;
+  }
+
+  /**
+   * Estado de la cuenta de una mesa: qué se ha pedido, qué se ha pagado ya y
+   * cuánto queda. `lineas` viene desglosada por unidad pendiente para que la
+   * pantalla pueda repartir platos entre comensales.
+   */
+  function cuentaMesa(mesaId) {
+    const datos = bucket();
+    const mesa = (datos.mesas || []).find((m) => m.id === mesaId);
+    const vacia = { mesa: mesa || null, cuentaId: null, lineas: [], total: 0, pagado: 0, pendiente: 0, pedidos: [] };
+    if (!mesa || !mesa.cuentaId) return vacia;
+
+    const pedidos = (datos.pedidos || []).filter((p) => p.cuentaId === mesa.cuentaId);
+    const lineas = [];
+    let total = 0;
+
+    for (const pedido of pedidos) {
+      (pedido.items || []).forEach((item, indice) => {
+        const cantidad = Number(item.cantidad ?? item.quantity ?? 1) || 0;
+        const precio = Number(item.precio) || 0;
+        const pagadas = Number(item.pagadas) || 0;
+        total += precio * cantidad;
+        lineas.push({
+          clave: `${pedido.id}:${indice}`,
+          pedidoId: pedido.id,
+          indice,
+          nombre: item.nombre,
+          precio,
+          cantidad,
+          pagadas,
+          // Lo que aún se puede asignar a alguien al repartir la cuenta.
+          libres: Math.max(0, cantidad - pagadas),
+          nota: item.nota || '',
+          tiempo: item.tiempo || TIEMPO_POR_DEFECTO,
+        });
+      });
+    }
+
+    const pagado = (datos.ventas || [])
+      .filter((v) => v && v.cuentaId === mesa.cuentaId)
+      .reduce((suma, v) => suma + (Number(v.base ?? v.importe) || 0), 0);
+
+    // El redondeo a céntimos evita que un reparto entre 3 deje 0,004 € vivos
+    // y la mesa no se libere nunca.
+    const pendiente = Math.max(0, Math.round((total - pagado) * 100) / 100);
+    return { mesa, cuentaId: mesa.cuentaId, lineas, total, pagado, pendiente, pedidos };
+  }
+
+  /**
+   * Registra un cobro contra la cuenta de una mesa.
+   *
+   * `lineas` es opcional: solo viene cuando se reparte por productos, y sirve
+   * para marcar qué unidades quedan pagadas. Un reparto a partes iguales mueve
+   * dinero sin señalar platos, y eso también es válido — lo que cierra la
+   * cuenta es que el pendiente llegue a cero, no que se marquen las líneas.
+   *
+   * La propina se guarda aparte del importe: `base` es lo que factura el
+   * negocio y cuenta para la cuenta, `propina` es del personal. Sumarlas en
+   * un solo número descuadraría el cierre del día e inflaría el IVA.
+   */
+  function cobrarCuenta(mesaId, { importe, metodo, propina = 0, lineas = null, concepto = '' } = {}) {
+    const datos = bucket();
+    const mesa = (datos.mesas || []).find((m) => m.id === mesaId);
+    if (!mesa || !mesa.cuentaId) return null;
+
+    const base = Math.round((Number(importe) || 0) * 100) / 100;
+    const extra = Math.round((Number(propina) || 0) * 100) / 100;
+    if (base <= 0 && extra <= 0) return null;
+
+    if (Array.isArray(lineas)) {
+      for (const { pedidoId, indice, unidades } of lineas) {
+        const pedido = (datos.pedidos || []).find((p) => p.id === pedidoId);
+        const item = pedido?.items?.[indice];
+        if (!item) continue;
+        const cantidad = Number(item.cantidad ?? item.quantity ?? 1) || 0;
+        item.pagadas = Math.min(cantidad, (Number(item.pagadas) || 0) + (Number(unidades) || 0));
+      }
+    }
+
+    const venta = {
+      id: S.uid('vta'),
+      concepto: concepto || `Mesa ${mesa.numero}`,
+      importe: base + extra,
+      base,
+      propina: extra,
+      metodo,
+      cuentaId: mesa.cuentaId,
+      mesaId: mesa.id,
+      mesaNumero: mesa.numero,
+      fecha: S.today(),
+      hora: S.nowTime(),
+      createdBy: currentUser?.id,
+      createdAt: new Date().toISOString(),
+    };
+    datos.ventas.push(venta);
+
+    // ¿Queda algo por cobrar? Se recalcula después de apuntar la venta.
+    const estado = cuentaMesa(mesaId);
+    if (estado.pendiente <= 0) {
+      for (const pedido of estado.pedidos) pedido.pagado = true;
+      mesa.estado = 'libre';
+      mesa.cuentaId = null;
+      mesa.abiertaAt = null;
+    }
+
+    return { venta, cuenta: cuentaMesa(mesaId), cerrada: estado.pendiente <= 0 };
+  }
+
   /* --------------------------------------------------------- PREFERENCIAS */
 
   function getPrefs() {
@@ -1908,10 +2102,12 @@ const Store = (() => {
       { id: S.uid('rsv'), cliente: 'Lucía Fernández', fecha: hoy, hora: '21:00', personas: 2, estado: 'pendiente' },
     ];
     rest.productos = [
-      { id: S.uid('prd'), nombre: 'Vino tinto Rioja', categoria: 'Bebidas', stock: 24, min: 10, precio: 18, showInPos: true },
-      { id: S.uid('prd'), nombre: 'Cerveza artesana', categoria: 'Bebidas', stock: 4, min: 12, precio: 3.5, showInPos: true },
-      { id: S.uid('prd'), nombre: 'Filete de ternera', categoria: 'Carnes', stock: 8, min: 5, precio: 22.5, showInPos: true },
-      { id: S.uid('prd'), nombre: 'Menú del día', categoria: 'Menús', stock: 40, min: 5, precio: 14.5, showInPos: true },
+      { id: S.uid('prd'), nombre: 'Vino tinto Rioja', categoria: 'Bebidas', stock: 24, min: 10, precio: 18, coste: 6.5, tiempo: 'bebida', alergenos: ['sulfitos'], showInPos: true },
+      { id: S.uid('prd'), nombre: 'Cerveza artesana', categoria: 'Bebidas', stock: 4, min: 12, precio: 3.5, coste: 1.2, tiempo: 'bebida', alergenos: ['gluten'], showInPos: true },
+      { id: S.uid('prd'), nombre: 'Croquetas caseras', categoria: 'Entrantes', stock: 30, min: 10, precio: 9.5, coste: 2.4, tiempo: 'primero', alergenos: ['gluten', 'lacteos', 'huevos'], showInPos: true },
+      { id: S.uid('prd'), nombre: 'Filete de ternera', categoria: 'Carnes', stock: 8, min: 5, precio: 22.5, coste: 9.8, tiempo: 'segundo', alergenos: [], showInPos: true },
+      { id: S.uid('prd'), nombre: 'Menú del día', categoria: 'Menús', stock: 40, min: 5, precio: 14.5, coste: 5.2, tiempo: 'segundo', alergenos: ['gluten'], showInPos: true },
+      { id: S.uid('prd'), nombre: 'Tarta de queso', categoria: 'Postres', stock: 18, min: 6, precio: 6.5, coste: 1.9, tiempo: 'postre', alergenos: ['lacteos', 'huevos', 'gluten'], showInPos: true },
     ];
     rest.mesas = Array.from({ length: 8 }, (_, index) => ({
       id: S.uid('msa'),
@@ -2190,6 +2386,8 @@ const Store = (() => {
   return {
     // Constantes
     MODULE_CATALOG, BUSINESS_TYPES, BUSINESS_PRESETS, DEFAULT_HOURS, SALES_KIT, DEFAULT_TARIFA,
+    ALERGENOS, alergenosDe, TIEMPOS, TIEMPO_POR_DEFECTO, tiempoDe,
+    abrirCuenta, cuentaMesa, cobrarCuenta,
     MAX_USERS_PER_BUSINESS, MAX_LOGIN_ATTEMPTS,
 
     // Los topes dependen de dónde se guarde: en IndexedDB son de verdad, y con

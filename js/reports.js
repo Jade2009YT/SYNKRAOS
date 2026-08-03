@@ -1153,5 +1153,142 @@ const Reports = (() => {
     });
   }
 
-  return { daily, monthly, invoice, planSheet, priceSheet, proposal, contract, boletines, accessAuth, open };
+  /* ------------------------------------------------------------- TICKETS -- */
+
+  /**
+   * Impresión en rollo de 80 mm: comandas de cocina y cuentas de mesa.
+   *
+   * Es un formato aparte del A4 de los informes. Una impresora térmica de
+   * hostelería corta a 80 mm de ancho y no tiene márgenes, así que un
+   * documento pensado para folio sale partido o con media línea por hoja.
+   *
+   * Sigue sin usarse ninguna librería: se abre una ventana con su hoja de
+   * estilos y se lanza el diálogo del sistema, que es lo que funciona igual
+   * en una térmica por USB, en una de red y en «guardar como PDF».
+   */
+  const TICKET_CSS = `
+    @page { size: 80mm auto; margin: 3mm; }
+    * { box-sizing: border-box; }
+    body {
+      width: 74mm; margin: 0 auto; padding: 4mm 0;
+      font: 12px/1.35 ui-monospace, "Courier New", monospace; color: #000; background: #fff;
+    }
+    .noprint { margin-bottom: 8px; display: flex; gap: 6px; }
+    .noprint button { flex: 1; padding: 8px; font: inherit; cursor: pointer; }
+    h1 { font-size: 15px; margin: 0 0 2px; text-align: center; text-transform: uppercase; }
+    .sub { text-align: center; margin: 0 0 6px; }
+    hr { border: none; border-top: 1px dashed #000; margin: 6px 0; }
+    .fila { display: flex; justify-content: space-between; gap: 6px; }
+    .fila--total { font-size: 15px; font-weight: bold; }
+    .linea { margin: 3px 0; }
+    .linea__nombre { display: flex; justify-content: space-between; gap: 6px; }
+    /* La nota y los alérgenos, sangrados y en negrita: en cocina son lo que
+       no se puede pasar por alto, no un detalle secundario del plato. */
+    .nota, .alerg { display: block; padding-left: 10px; font-weight: bold; }
+    .alerg { text-transform: uppercase; }
+    .pase { margin-top: 5px; border-top: 1px solid #000; padding-top: 3px; font-weight: bold; }
+    .pie { margin-top: 8px; text-align: center; font-size: 11px; }
+    @media print { .noprint { display: none !important; } body { padding: 0; } }
+  `;
+
+  function ticket(titulo, cuerpoHtml, { autoPrint = true } = {}) {
+    const win = window.open('', '_blank');
+    if (!win) {
+      S.toast('El navegador ha bloqueado la ventana. Permite las ventanas emergentes para imprimir.', 'error', 7000);
+      return null;
+    }
+    win.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
+      <title>${esc(titulo)}</title><style>${TICKET_CSS}</style></head><body>
+      <div class="noprint">
+        <button onclick="window.print()">Imprimir</button>
+        <button onclick="window.close()">Cerrar</button>
+      </div>
+      ${cuerpoHtml}
+      </body></html>`);
+    win.document.close();
+
+    // El diálogo se lanza desde aquí y no con una etiqueta de script metida en
+    // el documento: la aplicación se empaqueta en un único HTML, y una de esas
+    // etiquetas dentro de una cadena descuadra el empaquetado. El respiro es
+    // para que la ventana llegue a maquetar; sin él, algunas impresoras sacan
+    // la hoja en blanco.
+    if (autoPrint) setTimeout(() => { try { win.print(); } catch (_) { /* la cerró el usuario */ } }, 250);
+    return win;
+  }
+
+  /** Las líneas de una comanda, agrupadas por pase igual que en pantalla. */
+  function lineasTicket(items) {
+    const grupos = new Map();
+    for (const item of items || []) {
+      const clave = Store.TIEMPOS[item.tiempo] ? item.tiempo : Store.TIEMPO_POR_DEFECTO;
+      if (!grupos.has(clave)) grupos.set(clave, []);
+      grupos.get(clave).push(item);
+    }
+
+    const pintar = (item) => {
+      const cuantos = item.cantidad ?? item.quantity ?? 1;
+      const alergenos = Store.alergenosDe(item);
+      return `<div class="linea">
+        <span class="linea__nombre"><span>${esc(cuantos)}× ${esc(item.nombre)}</span></span>
+        ${item.nota ? `<span class="nota">* ${esc(item.nota)}</span>` : ''}
+        ${alergenos.length ? `<span class="alerg">! ${esc(alergenos.map((a) => a.nombre).join(', '))}</span>` : ''}
+      </div>`;
+    };
+
+    if (grupos.size <= 1) return (items || []).map(pintar).join('');
+
+    return [...grupos.entries()]
+      .sort((a, b) => Store.TIEMPOS[a[0]].orden - Store.TIEMPOS[b[0]].orden)
+      .map(([clave, suyos]) => `<div class="pase">${esc(Store.TIEMPOS[clave].nombre)}</div>${suyos.map(pintar).join('')}`)
+      .join('');
+  }
+
+  /** Comanda para la cocina: sin precios, que ahí no hacen ninguna falta. */
+  function comanda(pedido) {
+    const donde = pedido.mesaNumero ? `Mesa ${pedido.mesaNumero}` : 'Para llevar';
+    return ticket(`Comanda · ${donde}`, `
+      <h1>${esc(donde)}</h1>
+      <p class="sub">${esc(pedido.hora || '')} · ${esc(S.formatDate(pedido.fecha || S.today()))}</p>
+      <hr>
+      ${lineasTicket(pedido.items)}
+      ${pedido.notas ? `<hr><div class="nota">${esc(pedido.notas)}</div>` : ''}
+      <hr>
+      <p class="pie">${esc(Store.business?.name || 'SynkraOS')}</p>`);
+  }
+
+  /** Cuenta para el cliente: con precios, lo ya pagado y lo que queda. */
+  function cuentaMesa(mesa, cuenta) {
+    const negocio = Store.business;
+    const lineas = cuenta.lineas
+      .map(
+        (l) => `<div class="linea">
+          <span class="linea__nombre">
+            <span>${esc(l.cantidad)}× ${esc(l.nombre)}</span>
+            <span>${esc(money(l.precio * l.cantidad))}</span>
+          </span>
+          ${l.nota ? `<span class="nota">${esc(l.nota)}</span>` : ''}
+        </div>`
+      )
+      .join('');
+
+    return ticket(`Cuenta · Mesa ${mesa.numero}`, `
+      <h1>${esc(negocio?.name || 'SynkraOS')}</h1>
+      <p class="sub">${esc(negocio?.address || '')}</p>
+      <hr>
+      <div class="fila"><span>Mesa ${esc(mesa.numero)}</span><span>${esc(S.nowTime())}</span></div>
+      <hr>
+      ${lineas}
+      <hr>
+      <div class="fila"><span>Total</span><span>${esc(money(cuenta.total))}</span></div>
+      ${cuenta.pagado > 0 ? `<div class="fila"><span>Ya cobrado</span><span>-${esc(money(cuenta.pagado))}</span></div>` : ''}
+      <div class="fila fila--total"><span>A PAGAR</span><span>${esc(money(cuenta.pendiente))}</span></div>
+      <hr>
+      <p class="pie">Gracias por su visita</p>
+      <p class="pie">${esc(negocio?.code || '')}</p>`);
+  }
+
+  return {
+    daily, monthly, invoice, planSheet, priceSheet, proposal, contract, boletines, accessAuth, open,
+    ticket, comanda, cuentaMesa,
+  };
 })();

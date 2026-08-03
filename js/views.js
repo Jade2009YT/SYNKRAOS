@@ -409,6 +409,7 @@ const Views = (() => {
               <span class="pos-product__name">${esc(p.nombre)}</span>
               <span class="pos-product__price">${esc(money(p.precio))}</span>
               <span class="pos-product__stock">${esc(p.stock)} uds</span>
+              ${alergenosIconos(p)}
             </button>`
             )
             .join('')}
@@ -426,7 +427,10 @@ const Views = (() => {
             (item) => `
         <div class="ticket-line">
           <div class="ticket-line__info">
-            <p class="ticket-line__name">${esc(item.nombre)}</p>
+            <p class="ticket-line__name">
+              ${esc(item.nombre)}
+              ${alergenosIconos(item)}
+            </p>
             ${
               item.nota
                 ? `<button class="ticket-line__nota" data-action="pos:nota" data-id="${esc(item.productId)}"
@@ -719,6 +723,51 @@ const Views = (() => {
 
   /* --- Mesas -------------------------------------------------------------- */
 
+  /**
+   * La cuenta de una mesa: lo pedido, lo cobrado y lo que falta.
+   *
+   * Antes esta pantalla no existía. Una comanda se marcaba «servida», la mesa
+   * se liberaba y el dinero no se apuntaba en ningún sitio: el cierre del día
+   * de un restaurante que trabajara por mesas salía a cero. Servir y cobrar
+   * son dos cosas distintas y aquí se ven las dos.
+   */
+  function cuentaDeMesa(mesa) {
+    const cuenta = Store.cuentaMesa(mesa.id);
+    if (!cuenta.cuentaId || !cuenta.lineas.length) return '';
+
+    const lineas = cuenta.lineas
+      .map(
+        (l) => `
+      <div class="cuenta__linea ${l.libres === 0 ? 'is-pagada' : ''}">
+        <span class="cuenta__cant">${esc(l.cantidad)}×</span>
+        <span class="cuenta__nombre">
+          ${esc(l.nombre)}
+          ${l.nota ? `<em class="cuenta__nota">${esc(l.nota)}</em>` : ''}
+          ${l.pagadas ? `<em class="cuenta__pagadas">${esc(l.pagadas)} ya pagada${l.pagadas === 1 ? '' : 's'}</em>` : ''}
+        </span>
+        <span class="cuenta__importe">${esc(money(l.precio * l.cantidad))}</span>
+      </div>`
+      )
+      .join('');
+
+    const parcial = cuenta.pagado > 0;
+    return `
+      <div class="cuenta">
+        <div class="cuenta__lineas">${lineas}</div>
+        <div class="cuenta__totales">
+          <div class="cuenta__fila"><span>Total</span><strong>${esc(money(cuenta.total))}</strong></div>
+          ${parcial ? `<div class="cuenta__fila cuenta__fila--ok"><span>Cobrado</span><strong>${esc(money(cuenta.pagado))}</strong></div>` : ''}
+          <div class="cuenta__fila cuenta__fila--grande"><span>Pendiente</span><strong>${esc(money(cuenta.pendiente))}</strong></div>
+        </div>
+        <div class="cuenta__acciones">
+          <button class="btn btn--success" data-action="mesas:cobrar" data-id="${esc(mesa.id)}">💶 Cobrar ${esc(money(cuenta.pendiente))}</button>
+          <button class="btn btn--ghost" data-action="mesas:dividir-iguales" data-id="${esc(mesa.id)}">👥 Dividir a partes iguales</button>
+          <button class="btn btn--ghost" data-action="mesas:dividir-productos" data-id="${esc(mesa.id)}">🍽️ Dividir por productos</button>
+          <button class="btn btn--ghost" data-action="mesas:imprimir" data-id="${esc(mesa.id)}">🖨️ Imprimir cuenta</button>
+        </div>
+      </div>`;
+  }
+
   function renderMesas() {
     const data = bucket();
     const mesas = data.mesas;
@@ -757,6 +806,7 @@ const Views = (() => {
           ? section(
               `Mesa ${selected.numero}`,
               `<p class="panel__text">Capacidad ${esc(selected.capacidad)} personas · estado ${esc(selected.estado)}.</p>
+               ${cuentaDeMesa(selected)}
                <div class="panel__actions">
                  <button class="btn btn--primary" data-action="mesas:order" data-id="${esc(selected.id)}">📝 Tomar comanda</button>
                  <button class="btn btn--ghost" data-action="mesas:state" data-id="${esc(selected.id)}" data-state="reservada">🕒 Marcar reservada</button>
@@ -1593,15 +1643,17 @@ const Views = (() => {
                   <strong>${p.mesaNumero ? `Mesa ${esc(p.mesaNumero)}` : 'Para llevar'}</strong>
                   <span class="ticket-card__time">${esc(p.hora)}</span>
                 </header>
-                <ul class="ticket-card__items">
-                  ${p.items.map((i) => lineaComanda(i)).join('')}
-                </ul>
+                ${porTiempos(p.items)}
                 ${p.notas ? `<p class="ticket-card__note">📝 ${esc(p.notas)}</p>` : ''}
-                ${
-                  siguiente
-                    ? `<button class="btn btn--primary btn--block" data-action="cocina:advance" data-id="${esc(p.id)}" data-next="${esc(siguiente)}">${esc(etiquetaSiguiente)}</button>`
-                    : ''
-                }
+                <div class="ticket-card__acciones">
+                  ${
+                    siguiente
+                      ? `<button class="btn btn--primary" data-action="cocina:advance" data-id="${esc(p.id)}" data-next="${esc(siguiente)}">${esc(etiquetaSiguiente)}</button>`
+                      : ''
+                  }
+                  <button class="btn btn--ghost btn--icon" data-action="cocina:imprimir" data-id="${esc(p.id)}"
+                          title="Imprimir comanda" aria-label="Imprimir comanda">🖨️</button>
+                </div>
               </article>`
                   )
                   .join('')}</div>`
@@ -1661,9 +1713,7 @@ const Views = (() => {
                       <span class="tv__mesa">${p.mesaNumero ? `Mesa ${esc(p.mesaNumero)}` : 'Para llevar'}</span>
                       <span class="tv__wait">${esc(min)}′</span>
                     </header>
-                    <ul class="tv__items">
-                      ${p.items.map((i) => lineaComanda(i, '')).join('')}
-                    </ul>
+                    ${porTiempos(p.items, '')}
                     ${p.notas ? `<p class="tv__note">${esc(p.notas)}</p>` : ''}
                     <footer class="tv__state">${p.estado === 'preparando' ? '🔥 En preparación' : '🕐 Pendiente'}</footer>
                   </article>`;
@@ -2406,7 +2456,80 @@ const Views = (() => {
     return `<li>
       <b>${esc(cuantos)}${etiqueta}</b> ${esc(item.nombre)}
       ${item.nota ? `<span class="comanda__nota">${esc(item.nota)}</span>` : ''}
+      ${alergenosLinea(item)}
     </li>`;
+  }
+
+  /**
+   * Los alérgenos de una línea, para la pantalla de cocina.
+   *
+   * Van con el nombre escrito y no solo con el icono: a dos metros un 🥛 y un
+   * 🌾 se confunden, y aquí equivocarse no es servir un plato raro — es una
+   * urgencia médica. El icono ayuda a localizarlos rápido, la palabra es la
+   * que manda.
+   */
+  function alergenosLinea(item) {
+    const lista = Store.alergenosDe(item);
+    if (!lista.length) return '';
+    return `<span class="comanda__alergenos" role="note" aria-label="Contiene alérgenos">
+      ${lista.map((a) => `<span class="alergeno">${a.icono} ${esc(a.nombre)}</span>`).join('')}
+    </span>`;
+  }
+
+  /**
+   * Las líneas de una comanda agrupadas por pase.
+   *
+   * Una cocina no trabaja por orden de llegada: saca los entrantes de todas
+   * las mesas, luego los principales. Con la comanda en una lista plana, el
+   * cocinero tenía que ir separando mentalmente qué era de cada pase en cada
+   * ticket, y ahí es donde se cuelan los errores en un servicio con prisa.
+   *
+   * Los grupos vacíos no se pintan, y si toda la comanda es de un solo pase no
+   * se pinta ninguna cabecera: no hay nada que separar.
+   */
+  function porTiempos(items, etiqueta = '×') {
+    const lista = items || [];
+    if (!lista.length) return '';
+
+    const grupos = new Map();
+    for (const item of lista) {
+      const clave = Store.TIEMPOS[item.tiempo] ? item.tiempo : Store.TIEMPO_POR_DEFECTO;
+      if (!grupos.has(clave)) grupos.set(clave, []);
+      grupos.get(clave).push(item);
+    }
+
+    if (grupos.size === 1) {
+      return `<ul class="ticket-card__items">${lista.map((i) => lineaComanda(i, etiqueta)).join('')}</ul>`;
+    }
+
+    return [...grupos.entries()]
+      .sort((a, b) => Store.TIEMPOS[a[0]].orden - Store.TIEMPOS[b[0]].orden)
+      .map(([clave, suyos]) => {
+        const tiempo = Store.TIEMPOS[clave];
+        return `
+          <div class="pase">
+            <p class="pase__titulo">${tiempo.icono} ${esc(tiempo.nombre)}</p>
+            <ul class="ticket-card__items">${suyos.map((i) => lineaComanda(i, etiqueta)).join('')}</ul>
+          </div>`;
+      })
+      .join('');
+  }
+
+  /**
+   * Versión compacta, solo iconos, para el TPV.
+   *
+   * En caja no hacen falta los nombres: quien tiene que leerlos es la cocina,
+   * y ahí sí van escritos. Con los catorce nombres completos la línea del
+   * ticket se estiraba a cuatro renglones y dejaba de poder leerse de un
+   * vistazo, que es justo para lo que sirve un TPV. El nombre sigue disponible
+   * en el título, para quien tenga que decírselo a un cliente.
+   */
+  function alergenosIconos(producto) {
+    const lista = Store.alergenosDe(producto);
+    if (!lista.length) return '';
+    const nombres = lista.map((a) => a.nombre).join(', ');
+    return `<span class="pos-product__alergenos" title="Contiene ${esc(nombres)}"
+                  aria-label="Contiene ${esc(nombres)}">${lista.map((a) => a.icono).join('')}</span>`;
   }
 
   /* --- Panel Synkra ------------------------------------------------------- */

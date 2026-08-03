@@ -8,7 +8,7 @@
    - Recursos estáticos → caché primero y actualización en segundo plano.
    ========================================================================== */
 
-const VERSION = 'synkraos-v2.5.0';
+const VERSION = 'synkraos-v2.6.0';
 
 /*
    Todo lo que hace falta para arrancar sin conexión.

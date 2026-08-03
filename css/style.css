@@ -2372,3 +2372,132 @@ body.tv-mode .view { padding: 0; gap: 0; }
 .aparato__serie code { font-family: ui-monospace, monospace; font-size: 12px; }
 .aparato__serie--falta { color: var(--warn); }
 .panel__hint { font-weight: 400; font-size: 13px; color: var(--text3); }
+
+/* ==========================================================================
+   ALÉRGENOS, PASES Y CUENTAS DE MESA
+   ========================================================================== */
+
+/* Los catorce alérgenos del Reglamento (UE) 1169/2011.
+
+   En rojo y con el nombre escrito, no solo con el icono: a dos metros de una
+   pantalla de cocina un 🥛 y un 🌾 se confunden, y aquí equivocarse no es
+   servir un plato raro, es una urgencia médica. El icono localiza, la palabra
+   es la que manda. */
+.comanda__alergenos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.alergeno {
+  padding: 1px 7px;
+  font-size: 0.78em;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: 6px;
+  white-space: nowrap;
+}
+/* En la rejilla del TPV solo caben los iconos; el detalle va en el title. */
+.pos-product__alergenos { font-size: 12px; letter-spacing: 1px; line-height: 1; }
+
+/* Separadores de pase en la comanda. */
+.pase + .pase { margin-top: 8px; }
+.pase__titulo {
+  margin: 6px 0 3px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-subtle);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 2px;
+}
+
+.ticket-card__acciones { display: flex; gap: 6px; }
+.ticket-card__acciones .btn:not(.btn--icon) { flex: 1; }
+.btn--icon { padding-inline: 12px; }
+
+/* ------------------------------------------------------- CUENTA DE MESA -- */
+
+.cuenta {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0;
+  padding: 14px;
+  background: var(--surface-2, var(--surface));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.cuenta__lineas { display: grid; gap: 6px; }
+.cuenta__linea {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 14px;
+}
+/* Lo ya asignado a alguien se apaga, pero no se esconde: el camarero tiene
+   que poder repasar la cuenta entera delante del cliente. */
+.cuenta__linea.is-pagada { opacity: 0.5; text-decoration: line-through; }
+.cuenta__cant { font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.cuenta__importe { font-variant-numeric: tabular-nums; }
+.cuenta__nota,
+.cuenta__pagadas { display: block; font-size: 0.85em; font-style: normal; color: var(--text-subtle); }
+.cuenta__nota { color: var(--warn); font-weight: 600; }
+
+.cuenta__totales { display: grid; gap: 4px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.cuenta__fila { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+.cuenta__fila--ok { color: var(--ok); }
+.cuenta__fila--grande { font-size: 18px; font-weight: 700; }
+.cuenta__acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* --------------------------------------------------------------- CHIPS -- */
+
+/* Selección múltiple en botones. Catorce casillas apiladas convierten «dar de
+   alta un plato» en un trámite que nadie hace; en botones se marcan los dos o
+   tres de siempre de un vistazo. */
+/* Ojo con el nombre: `.chip` a secas ya es la píldora de los filtros que hay
+   en media aplicación. Compartir la clase hacía que estos estilos repintaran
+   aquellos, así que estas opciones llevan su propio nombre. */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips__opcion {
+  padding: 6px 11px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-subtle);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: border-color 0.14s var(--ease), color 0.14s var(--ease), background 0.14s var(--ease);
+}
+.chips__opcion:hover { border-color: var(--accent); }
+.chips__opcion[aria-pressed='true'] {
+  color: var(--danger);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+.chips:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+
+/* En la tele de cocina todo se agranda, y los alérgenos más que nada.
+
+   La primera versión los heredaba del tamaño de la aplicación: en una pantalla
+   colgada a dos metros salían a 11 px, ilegibles. Un alérgeno que no se lee no
+   es un aviso, es un adorno — y aquí el fallo no es servir un plato raro. */
+.tv .alergeno {
+  font-size: clamp(14px, 1.35vw, 19px);
+  padding: 3px 10px;
+  border-width: 2px;
+}
+.tv .comanda__alergenos { gap: 6px; margin-top: 6px; }
+.tv .pase__titulo {
+  font-size: clamp(13px, 1.2vw, 17px);
+  color: var(--text-muted);
+  margin: 12px 0 5px;
+  padding-bottom: 4px;
+}
+.tv .pase + .pase { margin-top: 12px; }

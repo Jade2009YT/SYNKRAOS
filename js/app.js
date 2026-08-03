@@ -19,10 +19,27 @@
 
   document.addEventListener('DOMContentLoaded', init);
 
+  /**
+   * La versión del pie, sacada de la configuración.
+   *
+   * Estaba escrita a mano en el HTML y se había quedado dos versiones atrás:
+   * la aplicación decía «v2.4» ejecutando la 2.6. Eso no es un detalle
+   * estético — cuando un cliente llama, lo primero que se le pregunta es qué
+   * versión tiene, y si la pantalla miente se diagnostica sobre datos falsos.
+   */
+  function ponerVersion() {
+    const nodo = document.querySelector('.sidebar__version');
+    if (!nodo) return;
+    const config = window.SYNKRA_CONFIG || {};
+    const sufijo = config.modo === 'demo' ? ' · demo' : '';
+    nodo.textContent = `SynkraOS v${config.version || '?'}${sufijo}`;
+  }
+
   async function init() {
     S.bindDelegation();
     registerActions();
     applyTheme(Store.getPrefs().theme || 'dark');
+    ponerVersion();
 
     await Store.cargar();
 
@@ -1103,7 +1120,17 @@
         return;
       }
       if (line) line.quantity += 1;
-      else ticket().push({ productId: id, nombre: producto.nombre, precio: Number(producto.precio), quantity: 1 });
+      else
+        ticket().push({
+          productId: id,
+          nombre: producto.nombre,
+          precio: Number(producto.precio),
+          quantity: 1,
+          // Copiados, no consultados: si mañana cambia la receta del plato, el
+          // ticket de ayer tiene que seguir diciendo lo que se sirvió ayer.
+          alergenos: [...(producto.alergenos || [])],
+          tiempo: producto.tiempo || Store.TIEMPO_POR_DEFECTO,
+        });
       refresh();
     }
 
@@ -1213,12 +1240,39 @@
 
   /* --- Inventario ---------------------------------------------------------- */
 
-  const productFields = [
+  /**
+   * Los campos de cocina (tiempo y alérgenos) solo aparecen si el negocio
+   * tiene el módulo: a una peluquería preguntarle por el pase de un champú no
+   * le aporta nada, y cada campo de más es una razón menos para rellenar la
+   * ficha entera.
+   */
+  const productFields = () => [
     { name: 'nombre', label: 'Nombre', type: 'text', required: true, placeholder: 'Nombre del producto' },
     { name: 'categoria', label: 'Categoría', type: 'text', placeholder: 'Ej. Bebidas, Herramientas…' },
     { name: 'stock', label: 'Stock actual', type: 'number', required: true, min: 0, width: 'half' },
     { name: 'min', label: 'Stock mínimo', type: 'number', required: true, min: 0, width: 'half', hint: 'Avisaremos al bajar de aquí' },
     { name: 'precio', label: 'Precio de venta (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
+    // El coste es lo que convierte «he vendido mucho» en «he ganado dinero».
+    // Opcional a propósito: quien no lo sepa todavía puede rellenarlo después.
+    {
+      name: 'coste', label: 'Coste (€)', type: 'number', min: 0, step: '0.01', width: 'half',
+      hint: 'Lo que te cuesta a ti. Con esto calculamos el margen',
+    },
+    ...(Store.hasModule('kitchen')
+      ? [
+          {
+            name: 'tiempo', label: 'Pase de cocina', type: 'select', width: 'half',
+            options: Object.entries(Store.TIEMPOS).map(([valor, t]) => ({ value: valor, label: `${t.icono} ${t.nombre}` })),
+            value: Store.TIEMPO_POR_DEFECTO,
+            hint: 'En qué momento sale de cocina',
+          },
+          {
+            name: 'alergenos', label: 'Alérgenos', type: 'chips',
+            options: Object.entries(Store.ALERGENOS).map(([valor, a]) => ({ value: valor, label: `${a.icono} ${a.nombre}` })),
+            hint: 'Los catorce de declaración obligatoria (Reglamento UE 1169/2011)',
+          },
+        ]
+      : []),
     { name: 'showInPos', label: 'Disponible en el TPV', type: 'checkbox', value: true },
   ];
 
@@ -1226,8 +1280,8 @@
     S.action('inventario:new', async () => {
       const values = await S.formModal({
         title: 'Nuevo producto',
-        fields: productFields,
-        values: { stock: 0, min: 5, precio: 0, showInPos: true },
+        fields: productFields(),
+        values: { stock: 0, min: 5, precio: 0, coste: null, tiempo: Store.TIEMPO_POR_DEFECTO, alergenos: [], showInPos: true },
         submitLabel: 'Guardar producto',
       });
       if (!values) return;
@@ -1244,7 +1298,7 @@
       if (!producto) return;
       const values = await S.formModal({
         title: 'Editar producto',
-        fields: productFields,
+        fields: productFields(),
         values: producto,
         submitLabel: 'Guardar cambios',
       });
@@ -1793,17 +1847,29 @@
 
       const values = await S.formModal({
         title: `Comanda · Mesa ${mesa.numero}`,
-        subtitle: 'Indica las unidades de cada artículo',
+        subtitle: 'Unidades de cada artículo, y lo que haya que avisar a cocina',
         fields: [
-          ...productos.map((p) => ({
-            name: `p_${p.id}`,
-            label: `${p.nombre} · ${money(p.precio)}`,
-            type: 'number',
-            min: 0,
-            width: 'half',
-            value: 0,
-          })),
-          { name: 'notas', label: 'Notas para cocina', type: 'textarea', rows: 2, placeholder: 'Alergias, punto de la carne…' },
+          // Cantidad y nota van emparejadas por producto: «2 hamburguesas, una
+          // sin tomate» es una comanda normal, y con una nota suelta al final
+          // en cocina no se sabe a cuál de los dos platos se refería.
+          ...productos.flatMap((p) => [
+            {
+              name: `p_${p.id}`,
+              label: `${p.nombre} · ${money(p.precio)}`,
+              type: 'number',
+              min: 0,
+              width: 'half',
+              value: 0,
+            },
+            {
+              name: `n_${p.id}`,
+              label: 'Nota',
+              type: 'text',
+              width: 'half',
+              placeholder: 'Sin tomate, poco hecho…',
+            },
+          ]),
+          { name: 'notas', label: 'Nota general de la comanda', type: 'textarea', rows: 2, placeholder: 'Alergias, prisa, celebración…' },
         ],
         submitLabel: 'Enviar a cocina',
         onValidate: (data) =>
@@ -1812,7 +1878,19 @@
       if (!values) return;
 
       const items = productos
-        .map((p) => ({ nombre: p.nombre, precio: Number(p.precio), cantidad: Number(values[`p_${p.id}`]) || 0 }))
+        .map((p) => ({
+          productId: p.id,
+          nombre: p.nombre,
+          precio: Number(p.precio),
+          cantidad: Number(values[`p_${p.id}`]) || 0,
+          nota: String(values[`n_${p.id}`] || '').trim(),
+          // Copiados del producto, no consultados al vuelo: la comanda de hoy
+          // tiene que seguir diciendo lo que se sirvió aunque mañana cambie la
+          // ficha del plato.
+          tiempo: p.tiempo || Store.TIEMPO_POR_DEFECTO,
+          alergenos: [...(p.alergenos || [])],
+          pagadas: 0,
+        }))
         .filter((item) => item.cantidad > 0)
         .map((item) => ({ ...item, subtotal: item.precio * item.cantidad }));
 
@@ -1820,10 +1898,15 @@
         id: S.uid('pdd'),
         mesaId: mesa.id,
         mesaNumero: mesa.numero,
+        // La cuenta se abre al primer pedido y agrupa toda la sentada: se
+        // puede pedir tres veces y pagar en cinco, sin mezclarse con la mesa
+        // siguiente que ocupe el sitio.
+        cuentaId: Store.abrirCuenta(mesa),
         items,
         total: items.reduce((sum, item) => sum + item.subtotal, 0),
         notas: values.notas,
         estado: 'pendiente',
+        pagado: false,
         fecha: S.today(),
         hora: S.nowTime(),
         createdBy: Store.user.id,
@@ -1834,6 +1917,177 @@
     });
 
     S.action('mesas:served', ({ id }) => advanceOrder(id, 'servido'));
+
+    /* — Cobro de la sala — */
+
+    const METODOS = [
+      { value: 'efectivo', label: '💵 Efectivo' },
+      { value: 'tarjeta', label: '💳 Tarjeta' },
+      { value: 'bizum', label: '📱 Bizum' },
+    ];
+
+    /**
+     * Pide método, propina y (si es efectivo) el dinero entregado.
+     *
+     * La propina se pregunta aquí y no se calcula sola: en España no hay un
+     * porcentaje asumido, y proponer un 10 % por defecto es decidir por el
+     * cliente. Se guarda separada del importe porque es del personal, no
+     * facturación del negocio.
+     */
+    async function pedirCobro({ titulo, aCobrar }) {
+      const values = await S.formModal({
+        title: titulo,
+        subtitle: `A cobrar: ${money(aCobrar)}`,
+        size: 'sm',
+        borrador: false,
+        fields: [
+          { name: 'metodo', label: 'Forma de pago', type: 'select', options: METODOS, value: 'tarjeta' },
+          { name: 'propina', label: 'Propina (€)', type: 'number', min: 0, step: '0.01', width: 'half', hint: 'Opcional' },
+          {
+            name: 'entregado', label: 'Entregado en efectivo (€)', type: 'number', min: 0, step: '0.01', width: 'half',
+            hint: 'Solo si paga en efectivo, para calcular el cambio',
+          },
+        ],
+        submitLabel: `Cobrar ${money(aCobrar)}`,
+        onValidate: (data) => {
+          if (data.metodo !== 'efectivo') return null;
+          const entregado = Number(data.entregado) || 0;
+          const conPropina = aCobrar + (Number(data.propina) || 0);
+          return entregado && entregado < conPropina
+            ? { entregado: `Faltan ${money(conPropina - entregado)}` }
+            : null;
+        },
+      });
+      if (!values) return null;
+
+      const propina = Number(values.propina) || 0;
+      const entregado = Number(values.entregado) || 0;
+      if (values.metodo === 'efectivo' && entregado > 0) {
+        const cambio = entregado - aCobrar - propina;
+        if (cambio > 0) S.toast(`Cambio a devolver: ${money(cambio)}`, 'info', 6000);
+      }
+      return { metodo: values.metodo, propina };
+    }
+
+    /** Aplica el cobro y avisa según cierre la cuenta o quede pendiente. */
+    function aplicarCobro(mesaId, datos) {
+      const resultado = Store.cobrarCuenta(mesaId, datos);
+      if (!resultado) return S.toast('No se pudo registrar el cobro.', 'warning');
+
+      Store.logAction('mesa_cobro', `${money(datos.importe)} en mesa ${resultado.venta.mesaNumero}`);
+      commit(
+        resultado.cerrada
+          ? `Mesa ${resultado.venta.mesaNumero} cobrada y liberada`
+          : `Cobrados ${money(datos.importe)} · quedan ${money(resultado.cuenta.pendiente)}`
+      );
+    }
+
+    S.action('mesas:cobrar', async ({ id }) => {
+      const cuenta = Store.cuentaMesa(id);
+      if (cuenta.pendiente <= 0) return S.toast('Esta mesa no tiene nada pendiente.', 'info');
+
+      const cobro = await pedirCobro({ titulo: `Cobrar mesa ${cuenta.mesa.numero}`, aCobrar: cuenta.pendiente });
+      if (!cobro) return;
+      aplicarCobro(id, { ...cobro, importe: cuenta.pendiente, concepto: `Mesa ${cuenta.mesa.numero}` });
+    });
+
+    /**
+     * Reparto a partes iguales.
+     *
+     * Cobra UNA parte por llamada, no las N de golpe: en la práctica cada
+     * comensal paga con lo suyo — uno en efectivo, otro con tarjeta — y hacer
+     * un solo apunte por el total mentiría sobre cómo entró el dinero en caja.
+     */
+    S.action('mesas:dividir-iguales', async ({ id }) => {
+      const cuenta = Store.cuentaMesa(id);
+      if (cuenta.pendiente <= 0) return S.toast('Esta mesa no tiene nada pendiente.', 'info');
+
+      const reparto = await S.formModal({
+        title: `Dividir mesa ${cuenta.mesa.numero}`,
+        subtitle: `Pendiente: ${money(cuenta.pendiente)}`,
+        size: 'sm',
+        borrador: false,
+        fields: [
+          {
+            name: 'personas', label: '¿Entre cuántas personas?', type: 'number', required: true,
+            min: 2, max: 50, value: Math.max(2, Number(cuenta.mesa.capacidad) || 2),
+          },
+        ],
+        submitLabel: 'Calcular',
+      });
+      if (!reparto) return;
+
+      const personas = Math.max(2, Number(reparto.personas) || 2);
+      // Al alza: repartir 30 € entre 3 da 10,00 y cierra; entre 7 daría 4,285…
+      // Redondeando a la baja la cuenta nunca llegaría a cero.
+      const parte = Math.ceil((cuenta.pendiente / personas) * 100) / 100;
+
+      const cobro = await pedirCobro({
+        titulo: `1 de ${personas} · mesa ${cuenta.mesa.numero}`,
+        aCobrar: Math.min(parte, cuenta.pendiente),
+      });
+      if (!cobro) return;
+
+      const importe = Math.min(parte, cuenta.pendiente);
+      aplicarCobro(id, { ...cobro, importe, concepto: `Mesa ${cuenta.mesa.numero} · 1/${personas}` });
+    });
+
+    /**
+     * Reparto por productos: cada uno paga lo que ha tomado.
+     *
+     * Solo se ofrecen las unidades que quedan libres, así dos camareros
+     * cobrando a la vez en la misma mesa no pueden cobrar el mismo plato dos
+     * veces.
+     */
+    S.action('mesas:dividir-productos', async ({ id }) => {
+      const cuenta = Store.cuentaMesa(id);
+      if (cuenta.pendiente <= 0) return S.toast('Esta mesa no tiene nada pendiente.', 'info');
+
+      const disponibles = cuenta.lineas.filter((l) => l.libres > 0);
+      if (!disponibles.length) {
+        return S.toast('Todos los platos están asignados. Usa «Cobrar» para el resto.', 'info');
+      }
+
+      const seleccion = await S.formModal({
+        title: `Repartir mesa ${cuenta.mesa.numero}`,
+        subtitle: 'Marca lo que paga esta persona',
+        fields: disponibles.map((l) => ({
+          name: `l_${l.clave}`,
+          label: `${l.nombre}${l.nota ? ` (${l.nota})` : ''} · ${money(l.precio)}`,
+          type: 'number',
+          min: 0,
+          max: l.libres,
+          width: 'half',
+          value: 0,
+          hint: `Quedan ${l.libres}`,
+        })),
+        submitLabel: 'Calcular',
+        onValidate: (data) =>
+          disponibles.every((l) => !Number(data[`l_${l.clave}`]))
+            ? { [`l_${disponibles[0].clave}`]: 'Selecciona al menos un plato' }
+            : null,
+      });
+      if (!seleccion) return;
+
+      const elegidas = disponibles
+        .map((l) => ({ linea: l, unidades: Math.min(l.libres, Number(seleccion[`l_${l.clave}`]) || 0) }))
+        .filter((x) => x.unidades > 0);
+
+      const importe = Math.round(elegidas.reduce((suma, x) => suma + x.linea.precio * x.unidades, 0) * 100) / 100;
+
+      const cobro = await pedirCobro({
+        titulo: `Parte de la mesa ${cuenta.mesa.numero}`,
+        aCobrar: importe,
+      });
+      if (!cobro) return;
+
+      aplicarCobro(id, {
+        ...cobro,
+        importe,
+        lineas: elegidas.map((x) => ({ pedidoId: x.linea.pedidoId, indice: x.linea.indice, unidades: x.unidades })),
+        concepto: `Mesa ${cuenta.mesa.numero} · ${elegidas.map((x) => `${x.unidades}× ${x.linea.nombre}`).join(', ')}`,
+      });
+    });
 
     /* — Cocina — */
 
@@ -1847,17 +2101,35 @@
       pedido.estado = next;
       pedido[next === 'preparando' ? 'iniciadoAt' : 'servidoAt'] = new Date().toISOString();
 
+      // Servir no es cobrar. Antes, al marcar servida la última comanda la
+      // mesa se liberaba sola — con la cuenta sin pagar y sin que la venta se
+      // hubiera apuntado en ninguna parte. Ahora la mesa solo se libera si no
+      // queda nada pendiente de cobro; de eso se encarga `cobrarCuenta`.
       if (next === 'servido' && pedido.mesaId) {
         const bucket = Store.bucket();
         const mesa = bucket.mesas.find((m) => m.id === pedido.mesaId);
-        if (mesa && !bucket.pedidos.some((p) => p.mesaId === mesa.id && p.estado !== 'servido')) {
+        const sinComandasVivas = mesa && !bucket.pedidos.some((p) => p.mesaId === mesa.id && p.estado !== 'servido');
+        if (sinComandasVivas && Store.cuentaMesa(mesa.id).pendiente <= 0) {
           mesa.estado = 'libre';
+          mesa.cuentaId = null;
         }
       }
       commit(next === 'preparando' ? 'Comanda en preparación' : 'Comanda servida');
     }
 
     S.action('cocina:advance', ({ id, next }) => advanceOrder(id, next));
+
+    S.action('cocina:imprimir', ({ id }) => {
+      const pedido = findIn('pedidos', id);
+      if (!pedido) return;
+      Reports.comanda(pedido);
+    });
+
+    S.action('mesas:imprimir', ({ id }) => {
+      const cuenta = Store.cuentaMesa(id);
+      if (!cuenta.cuentaId) return S.toast('Esta mesa no tiene cuenta abierta.', 'info');
+      Reports.cuentaMesa(cuenta.mesa, cuenta);
+    });
 
     /**
      * El modo pantalla oculta la navegación y se refresca solo. Pensado para

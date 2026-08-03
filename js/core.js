@@ -723,6 +723,46 @@ const S = (() => {
       return node;
     }
 
+    /**
+     * Selección múltiple en botones, no en catorce casillas.
+     *
+     * Nació para los alérgenos: la lista legal son catorce, y catorce casillas
+     * apiladas convierten «dar de alta un plato» en un trámite que nadie hace.
+     * En botones se marcan los dos o tres de siempre de un vistazo.
+     *
+     * El valor es un array de strings. El estado vive en el propio nodo porque
+     * `readControl` solo recibe el control, no el formulario.
+     */
+    if (field.type === 'chips') {
+      // `tabindex` para que `showErrors` pueda enfocarlo: un div no lo es.
+      const node = el('div', { ...common, class: 'chips', role: 'group', tabindex: '-1' });
+      const seleccion = new Set(Array.isArray(initial) ? initial : []);
+
+      for (const option of field.options || []) {
+        const { value: valor, label } = typeof option === 'string' ? { value: option, label: option } : option;
+        // `chips__opcion` y no `chip`: esa clase ya la usan los filtros de
+        // media aplicación, y compartirla hacía que los estilos de uno
+        // repintaran los del otro.
+        const chip = el('button', {
+          type: 'button',
+          class: 'chips__opcion',
+          text: label,
+          'aria-pressed': seleccion.has(valor) ? 'true' : 'false',
+        });
+        chip.addEventListener('click', () => {
+          if (seleccion.has(valor)) seleccion.delete(valor);
+          else seleccion.add(valor);
+          chip.setAttribute('aria-pressed', seleccion.has(valor) ? 'true' : 'false');
+          // Para que el borrador se entere: no emite `change` por su cuenta.
+          node.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        node.append(chip);
+      }
+
+      node.seleccionChips = seleccion;
+      return node;
+    }
+
     const node = el('input', {
       ...common,
       type: field.type || 'text',
@@ -739,6 +779,7 @@ const S = (() => {
 
   function readControl(control, field) {
     if (field.type === 'checkbox') return control.checked;
+    if (field.type === 'chips') return [...(control.seleccionChips || [])];
     if (field.type === 'number') {
       if (control.value === '') return null;
       const parsed = Number(control.value);
