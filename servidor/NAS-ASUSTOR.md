@@ -138,22 +138,47 @@ Si `sudo whoami` dice `root`, tu usuario vale para todo lo que viene. Si dice
 otra cosa o pide una contraseña que no acepta, **no sigas**: falta el grupo
 `administrators`. Vuelve a 3a.
 
-### 3d · Ahora sí, jubilar `admin`
+### 3d · Qué hacer con `admin`
 
-**Access Control → Local Users → `admin` → Edit → desactivar la cuenta.**
+Aquí hay una trampa de ADM que conviene conocer antes de tocar nada.
 
-> **Deja la sesión SSH de `alvaro` abierta mientras lo haces.** Si algo sale
-> mal, esa ventana es tu forma de volver a entrar. Ciérrala solo cuando hayas
-> comprobado que puedes abrir una nueva.
+**En muchas versiones de ADM, SSH solo lo admite la cuenta `admin` de
+fábrica.** Puedes tener todos los poderes de administrador en el panel web y
+aun así, al intentar entrar por SSH con tu usuario, ver esto:
 
-ADM normalmente no te deja **borrar** `admin`, solo desactivarla. Con eso vale:
-una cuenta desactivada no acepta contraseñas por muchas que le prueben.
+```
+Connection closed by 192.168.1.XX port 22
+```
 
-> Cuando termines de montarlo todo, **vuelve al 3b y desactiva SSH**. No lo
-> dejes encendido de forma permanente: es una puerta menos.
+Fíjate en que **te cierra antes de pedirte la contraseña**: no es que la clave
+esté mal, es que la cuenta no está admitida. No se arregla con grupos ni con
+permisos de carpetas; es una decisión de Asustor.
 
-**[ ] Mi usuario creado, en `administrators`** · **[ ] `sudo whoami` dice root**
-**[ ] `admin` desactivada**
+**Compruébalo antes de decidir nada:**
+
+```bash
+ssh admin@192.168.1.XX      # ¿te pide contraseña?
+```
+
+| Resultado | Qué hacer |
+|---|---|
+| `admin` entra y tu usuario no | **Deja `admin` activa.** Es tu única consola |
+| Tu usuario también entra | Puedes desactivar `admin` sin perder nada |
+
+> **Si tienes que dejarla activa, no pasa nada — pero entonces protégela:**
+> contraseña larga y única del gestor, **2FA**, ADM Defender encendido, y sobre
+> todo **SSH apagado salvo cuando lo necesites** (`Services → Terminal`). Una
+> cuenta `admin` con contraseña fuerte y sin SSH abierto es un objetivo mucho
+> peor que una `admin` desactivada con la puerta puesta.
+
+Tu usuario sigue siendo el que usas para el día a día en el panel web. `admin`
+queda como llave de emergencia, guardada y con la puerta cerrada.
+
+> Cuando termines de montarlo todo, **vuelve al 3b y desactiva SSH**. Vuelves a
+> encenderlo el día que lo necesites, que son cinco segundos.
+
+**[ ] Sé cuál de mis cuentas entra por SSH** · **[ ] `admin` con 2FA y clave fuerte**
+**[ ] SSH apagado cuando no lo uso**
 
 ---
 
@@ -333,8 +358,9 @@ En ADM:
 - **Settings → Network → UPnP/Port forwarding** → que no haya nada apuntando
   al NAS. Y en tu router, **UPnP desactivado**: si no, los aparatos se abren
   puertos solos sin que te enteres.
-- **La cuenta `admin`** ya la desactivaste en el Paso 3d. Comprueba de reojo que
-  sigue así.
+- **La cuenta `admin`**, según lo que decidieras en el Paso 3d: desactivada, o
+  activa pero con contraseña fuerte, 2FA y SSH apagado.
+- **SSH** (`Services → Terminal`) → **apagado**, salvo que lo estés usando.
 - **ADM Defender** → activa el bloqueo automático de IP tras varios intentos
   fallidos.
 - **2FA** en tu cuenta.
