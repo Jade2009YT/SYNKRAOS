@@ -1,0 +1,80 @@
+# ===========================================================================
+#  SynkraOS · versión para pegar en Portainer
+#
+#  Para qué sirve este archivo y no el otro:
+#
+#    docker-compose.yml  →  para consola. Construye una imagen propia.
+#    portainer-stack.yml →  ESTE. Para pegarlo en el editor de Portainer,
+#                           que no puede construir imágenes porque no tiene
+#                           acceso a los archivos del NAS.
+#
+#  Cómo se usa:
+#
+#    1. Portainer → Stacks → Add stack → Web editor
+#    2. Nombre: synkra
+#    3. Pega TODO este archivo
+#    4. Abajo, en "Environment variables", añade RESPALDO_CLAVE con tu clave
+#    5. Deploy the stack
+#
+#  Este no construye nada: usa la imagen oficial de Node y le monta el
+#  servidor desde la carpeta del NAS. Actualizar es reemplazar el .mjs y
+#  reiniciar, sin reconstruir nada.
+# ===========================================================================
+
+services:
+  synkra:
+    image: node:22-alpine
+    container_name: synkra-nas
+
+    # Sobrevive a reinicios del NAS y a cortes de luz. Docker lo vuelve a
+    # levantar solo al arrancar; solo se queda parado si lo paras tú.
+    restart: unless-stopped
+
+    # El servidor no usa ninguna librería externa, solo lo que trae Node. Por
+    # eso basta con montar el archivo y ejecutarlo: no hay nada que instalar.
+    command: ["node", "/app/synkra-server.mjs"]
+
+    environment:
+      # Sin clave no arranca, y es a propósito: un NAS que acepta copias sin
+      # autenticar es un NAS que acepta copias de cualquiera.
+      RESPALDO_CLAVE: ${RESPALDO_CLAVE:?ponla en Environment variables}
+      DATOS: /datos
+      PUERTO: "8787"
+      RESPALDO_GUARDAR_DIAS: ${RESPALDO_GUARDAR_DIAS:-0}
+      MAX_CUERPO_MB: ${MAX_CUERPO_MB:-64}
+
+    ports:
+      # Solo en la red interna del NAS y en la VPN. NUNCA abierto en el
+      # router: ver CONECTAR-NAS.md.
+      - "8787:8787"
+
+    volumes:
+      # El código, en solo lectura: el servidor no tiene por qué poder
+      # reescribirse a sí mismo.
+      - /volume1/synkra/servidor:/app:ro
+      # Los datos. Esto es lo único que se escribe, y vive fuera del
+      # contenedor: se puede borrar y recrear el contenedor sin perder nada.
+      - /volume1/synkra/datos:/datos
+
+    # uid 1000 es el usuario `node` de la imagen. Si al arrancar se queja de
+    # permisos sobre /datos, hay que darle la carpeta:
+    #     chown -R 1000:1000 /volume1/synkra/datos
+    user: "1000:1000"
+
+    # Un servidor que solo recibe JSON no necesita escribir en su propio
+    # sistema de archivos ni ganar permisos nuevos. Si alguien encontrara un
+    # fallo, se queda sin sitio donde apoyarse.
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+
+    # `/salud` no pide clave a propósito: es el latido, no una puerta a los
+    # datos. Si deja de responder, Docker reinicia el contenedor solo.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/salud').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 60s
+      timeout: 5s
+      start_period: 10s
+      retries: 3

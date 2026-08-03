@@ -236,6 +236,69 @@ el NAS no sincroniza ninguna tablet. El NAS solo recibe copias.
 
 ---
 
+## Pasos 4 a 6, con el ratón (alternativa a la consola)
+
+Si prefieres no pelearte con la consola, los pasos 4, 5 y 6 se pueden hacer
+enteros desde la interfaz. Es la misma configuración; cambia solo cómo se la
+das al NAS.
+
+### A · Subir el servidor
+
+**ADM → File Explorer** → entra en `synkra` → arrastra ahí la carpeta
+`servidor/` de tu ordenador. Sustituye al `scp` del Paso 4.
+
+### B · Generar la clave sin consola
+
+En **PowerShell** de Windows:
+
+```powershell
+$b = New-Object byte[] 24
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+[Convert]::ToBase64String($b)
+```
+
+> No uses un generador de contraseñas cualquiera de internet ni te la inventes
+> de cabeza: esta clave es lo único que separa tus copias de las de un
+> desconocido. Esa orden usa el generador criptográfico de Windows.
+
+Al gestor de contraseñas **y en papel**, como en el Paso 5.
+
+### C · Levantar el contenedor
+
+**Portainer → Stacks → Add stack → Web editor**
+
+- Nombre: `synkra`
+- Pega el contenido de **[portainer-stack.yml](portainer-stack.yml)**
+- Abajo, en **Environment variables → Add an environment variable**:
+  `RESPALDO_CLAVE` = la clave que acabas de generar
+- **Deploy the stack**
+
+> **Por qué un archivo distinto del `docker-compose.yml`:** el editor de
+> Portainer no puede construir imágenes, porque no ve los archivos del NAS. El
+> `portainer-stack.yml` no construye nada — usa la imagen oficial de Node y le
+> monta el servidor desde la carpeta. Como el servidor no usa ninguna librería
+> externa, no hay nada que instalar, y actualizarlo es reemplazar el `.mjs` y
+> reiniciar.
+
+Luego, en el contenedor, pestaña **Logs**: tienes que ver el banner de SynkraOS
+y **«Modo receptor de respaldos: activo»**.
+
+### Si se queja de permisos
+
+Es lo único que no tiene botón. Si en los registros ves un error de escritura
+sobre `/datos`, por SSH:
+
+```bash
+sudo chown -R 1000:1000 /volume1/synkra/datos
+```
+
+`1000` es el usuario sin privilegios con el que corre el contenedor. Después,
+en Portainer, **Restart**.
+
+**[ ] Archivos subidos** · **[ ] Clave generada** · **[ ] Stack desplegado**
+
+---
+
 ## Paso 7 · Comprobar que sobrevive a un reinicio
 
 Esto no te lo saltes. Es la diferencia entre un respaldo y una ilusión.
@@ -253,6 +316,9 @@ docker ps
 Tiene que salir `synkra-nas` con estado `Up`. Si no sale, el `restart:
 unless-stopped` no se aplicó: revisa que arrancaste con `docker compose up -d`
 y no con `docker run` a pelo.
+
+Si lo montaste con Portainer, vale igual con mirar el contenedor en la lista:
+tiene que poner **running** sin que tú hayas tocado nada.
 
 **[ ] Sobrevive al reinicio** ← comprobado de verdad, no supuesto
 
