@@ -100,20 +100,54 @@ consola. No es obligatorio, pero ayuda a saber si el servidor está vivo.
 
 ---
 
-## Paso 3 · Activar el acceso por consola
+## Paso 3 · Tu usuario y el acceso por consola
+
+Esto va **antes** de tocar nada más, y en este orden exacto. La cuenta `admin`
+que trae el NAS de fábrica es la primera que prueban los ataques automáticos,
+así que hay que jubilarla — pero solo **después** de tener otra que funcione.
+
+### 3a · Crear tu usuario
+
+**Access Control → Local Users → Add**
+
+- **Nombre:** `alvaro` (cualquiera menos `admin`, `root` o `nas`)
+- **Contraseña:** larga, del gestor de contraseñas
+- **Grupos:** marca **`administrators`** ← sin esto no podrás entrar por SSH
+- **Carpetas compartidas:** a `synkra` dale **Read & Write**
+
+### 3b · Encender SSH
 
 **Services → Terminal** → marca **Enable SSH service**. Puerto 22.
+
+### 3c · Comprobar que tu usuario sirve
 
 Desde tu ordenador:
 
 ```bash
-ssh admin@192.168.1.XX     # la IP local de tu NAS
+ssh alvaro@192.168.1.XX     # la IP local de tu NAS
+sudo whoami                 # tiene que responder exactamente: root
 ```
 
-> Cuando termines de montarlo, **vuelve aquí y desactiva SSH**. No lo dejes
-> encendido de forma permanente: es una puerta menos.
+Si `sudo whoami` dice `root`, tu usuario vale para todo lo que viene. Si dice
+otra cosa o pide una contraseña que no acepta, **no sigas**: falta el grupo
+`administrators`. Vuelve a 3a.
 
-**[ ] Entro por SSH**
+### 3d · Ahora sí, jubilar `admin`
+
+**Access Control → Local Users → `admin` → Edit → desactivar la cuenta.**
+
+> **Deja la sesión SSH de `alvaro` abierta mientras lo haces.** Si algo sale
+> mal, esa ventana es tu forma de volver a entrar. Ciérrala solo cuando hayas
+> comprobado que puedes abrir una nueva.
+
+ADM normalmente no te deja **borrar** `admin`, solo desactivarla. Con eso vale:
+una cuenta desactivada no acepta contraseñas por muchas que le prueben.
+
+> Cuando termines de montarlo todo, **vuelve al 3b y desactiva SSH**. No lo
+> dejes encendido de forma permanente: es una puerta menos.
+
+**[ ] Mi usuario creado, en `administrators`** · **[ ] `sudo whoami` dice root**
+**[ ] `admin` desactivada**
 
 ---
 
@@ -122,7 +156,7 @@ ssh admin@192.168.1.XX     # la IP local de tu NAS
 Desde tu ordenador, en la carpeta del proyecto:
 
 ```bash
-scp -r servidor admin@192.168.1.XX:/volume1/synkra/
+scp -r servidor alvaro@192.168.1.XX:/volume1/synkra/
 ```
 
 Si no tienes `scp` a mano, sirve igual copiar la carpeta `servidor/` a la
@@ -227,15 +261,15 @@ En ADM:
 - **Settings → Network → UPnP/Port forwarding** → que no haya nada apuntando
   al NAS. Y en tu router, **UPnP desactivado**: si no, los aparatos se abren
   puertos solos sin que te enteres.
-- **Access Control → Users** → desactiva la cuenta `admin` por defecto y crea
-  la tuya con otro nombre. Los ataques automáticos prueban `admin` primero.
+- **La cuenta `admin`** ya la desactivaste en el Paso 3d. Comprueba de reojo que
+  sigue así.
 - **ADM Defender** → activa el bloqueo automático de IP tras varios intentos
   fallidos.
 - **2FA** en tu cuenta.
 - **Settings → ADM Update** → actualizaciones automáticas activadas. La mayoría
   de los desastres son por fallos parcheados hace meses.
 
-**[ ] EZ Connect apagado** · **[ ] UPnP limpio** · **[ ] admin desactivado**
+**[ ] EZ Connect apagado** · **[ ] UPnP limpio** · **[ ] ADM Defender**
 **[ ] 2FA** · **[ ] Actualizaciones automáticas**
 
 ---
