@@ -101,9 +101,24 @@ servicio, que no se lleve por delante todo el NAS.
 
 **Centro de paquetes → busca «Node.js v20» → Instalar**
 
-Si tu modelo no lo tiene (los Synology con procesador ARM antiguo a veces no),
-la alternativa es **Container Manager** (Docker) con la imagen `node:20-alpine`.
-Dímelo y te paso el `docker-compose.yml` ya escrito.
+> **Si tienes un modelo de la gama J (DS223j, DS220j, DS120j…), este es tu
+> único camino, y está bien que lo sea.** Esos modelos **no tienen Container
+> Manager**: Synology no habilita Docker en la gama J, aunque el procesador
+> sea el mismo que el del modelo sin la «j». Si buscas «Docker» o «Container
+> Manager» en el Centro de Paquetes no aparecerá, y no es que esté mal
+> instalado.
+>
+> No pierdes nada. El servidor de SynkraOS **no usa ninguna librería externa**:
+> son dos archivos que solo necesitan Node. Y a diferencia de ADM, el
+> **Programador de tareas de DSM sí es un gestor de arranque de verdad**
+> (Paso 6), así que el servidor se levanta solo al encender igual que lo haría
+> un contenedor.
+>
+> Tampoco te preocupe la RAM. Un DS223j trae 1 GB y este servidor se mueve en
+> decenas de megas: solo recibe archivos JSON y los guarda.
+
+Si tu modelo **sí** admite Docker y lo prefieres, tienes el
+`docker-compose.yml` y el `Dockerfile` en esta misma carpeta.
 
 Para comprobar que quedó bien, por SSH:
 
