@@ -69,6 +69,23 @@ En ADM: **Access Control → Shared Folders → Create**.
 > de ser opcional en el sentido de «ya lo haré»**: tienes que montar la carpeta
 > a mano cada vez que el NAS se reinicie, y comprobarlo.
 
+> **Que sea una carpeta compartida, no una dentro de «User Homes».** Es fácil
+> equivocarse porque desde el File Explorer las dos se ven igual, pero una
+> carpeta personal está cerrada a su dueño — el contenedor corre con un usuario
+> sin privilegios y no podría escribir — y además desaparece contigo el día que
+> renombres o borres la cuenta. Los respaldos del colegio y de la clínica no
+> pueden colgar de un usuario.
+
+**Confirma la ruta real antes de seguir**, porque el stack la lleva escrita.
+Click derecho sobre la carpeta → **Propiedades**, o mira la barra de ruta:
+
+```
+/volume1/synkra
+```
+
+Si el NAS tiene más de un volumen puede salir `/volume2/synkra`. Sea cual sea,
+esa es la que va en las dos líneas de `volumes:` del stack.
+
 Dentro se creará sola esta estructura, no la hagas tú:
 
 ```
