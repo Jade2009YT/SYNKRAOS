@@ -15,19 +15,25 @@
 
 import { readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync, cpSync } from 'fs';
 
-const ORDEN_SCRIPTS = [
-  'js/config.js',
-  'js/core.js',
-  'js/license.js',
-  'js/store.js',
-  'js/auth.js',
-  'js/views.js',
-  'js/reports.js',
-  'js/seguridad.js',
-  'js/geo.js',
-  'js/sync.js',
-  'js/app.js',
-];
+/**
+ * Los módulos y su orden, sacados de index.html.
+ *
+ * Antes esta lista estaba escrita a mano aquí, y eso convertía «añadir un
+ * módulo» en tres sitios que actualizar: el HTML, el service worker y esta
+ * constante. Olvidarse de esta última no rompía nada visible — el empaquetado
+ * pasaba en verde y el módulo simplemente no iba dentro.
+ *
+ * index.html es lo que el navegador ejecuta de verdad, así que es la única
+ * lista que no puede mentir.
+ */
+const ORDEN_SCRIPTS = [...readFileSync('index.html', 'utf8').matchAll(/<script src="(js\/[^"]+)"><\/script>/g)]
+  .map((coincidencia) => coincidencia[1]);
+
+if (!ORDEN_SCRIPTS.length) {
+  console.error('\n✗ No se ha encontrado ninguna etiqueta de script en index.html.\n');
+  process.exit(1);
+}
+
 
 const FUENTES = [
   'syne-latin.woff2',

@@ -1255,6 +1255,32 @@
   /* --- Inventario ---------------------------------------------------------- */
 
   /**
+   * Deja constancia de un ajuste de stock hecho a mano.
+   *
+   * Las bajadas de stock por venta ya están en `ventas`; lo que no estaba en
+   * ninguna parte son las que hace una persona con los botones. Y esas son
+   * justo las que interesan: lo que baja sin haberse vendido es merma —
+   * roturas, caducados, lo que se lleva alguien— y es de lo que más margen se
+   * come sin que nadie lo mire.
+   */
+  function anotarMovimiento(producto, delta, motivo = '') {
+    if (!delta) return;
+    Store.bucket().movimientos.push({
+      id: S.uid('mov'),
+      productoId: producto.id,
+      nombre: producto.nombre,
+      delta,
+      // Se guarda el coste del momento: si mañana cambia, el histórico tiene
+      // que seguir diciendo lo que costó entonces.
+      coste: Number(producto.coste) || 0,
+      motivo,
+      fecha: S.today(),
+      hora: S.nowTime(),
+      by: Store.user?.id,
+    });
+  }
+
+  /**
    * Los campos de cocina (tiempo y alérgenos) solo aparecen si el negocio
    * tiene el módulo: a una peluquería preguntarle por el pase de un champú no
    * le aporta nada, y cada campo de más es una razón menos para rellenar la
@@ -1333,6 +1359,7 @@
       const next = Number(producto.stock) + Number(delta);
       if (next < 0) return;
       producto.stock = next;
+      anotarMovimiento(producto, Number(delta));
       Store.save();
       refresh();
       if (producto.stock <= producto.min && Store.business.config.notifications.stock) {
@@ -2249,6 +2276,12 @@
       const pedido = findIn('pedidos', id);
       if (!pedido) return;
       Reports.comanda(pedido);
+    });
+
+    S.action('prevision:imprimir', () => {
+      const compra = Analisis.compras(Store.bucket());
+      if (!compra.lineas.length) return S.toast('No hace falta comprar nada ahora mismo.', 'info');
+      Reports.listaCompra(compra);
     });
 
     S.action('mesas:imprimir', ({ id }) => {

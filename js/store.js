@@ -40,6 +40,9 @@ const Store = (() => {
     'vehiculos', 'ordenes',
     'alumnos', 'clases', 'asistencias', 'calificaciones', 'recibos',
     'dispositivos',
+    // Ajustes de stock hechos a mano. Sin este registro no se puede saber qué
+    // desapareció sin venderse, que es exactamente lo que se llama merma.
+    'movimientos',
   ];
 
   /**
@@ -1949,6 +1952,37 @@ const Store = (() => {
   /* -------------------------------------------------------- RENTABILIDAD */
 
   /**
+   * Cuántas unidades de cada producto se han vendido desde una fecha.
+   *
+   * El dinero entra por dos sitios y hay que mirar los dos: las ventas de
+   * mostrador, que guardan sus líneas, y las comandas de mesa **ya cobradas**.
+   * Una comanda sin cobrar no ha vendido nada todavía.
+   *
+   * La clave es el identificador del producto cuando lo hay y su nombre cuando
+   * no: las comandas anteriores a la versión 2.6 se guardaban sin `productId`
+   * y tienen que seguir contando.
+   */
+  function unidadesVendidas(datos, desde) {
+    const vendido = new Map();
+    const sumar = (clave, unidades) => {
+      if (!clave || !(unidades > 0)) return;
+      vendido.set(clave, (vendido.get(clave) || 0) + unidades);
+    };
+
+    for (const venta of datos?.ventas || []) {
+      if (!venta || !Array.isArray(venta.items) || String(venta.fecha || '') < desde) continue;
+      for (const item of venta.items) sumar(item.productId || item.nombre, Number(item.quantity ?? item.cantidad ?? 0));
+    }
+
+    for (const pedido of datos?.pedidos || []) {
+      if (!pedido?.pagado || String(pedido.fecha || '') < desde) continue;
+      for (const item of pedido.items || []) sumar(item.productId || item.nombre, Number(item.cantidad ?? item.quantity ?? 0));
+    }
+
+    return vendido;
+  }
+
+  /**
    * Qué gana el negocio con cada producto.
    *
    * Un dueño sabe lo que factura. Casi nunca sabe con qué gana dinero, y son
@@ -1966,27 +2000,7 @@ const Store = (() => {
     corte.setDate(corte.getDate() - dias);
     const desde = corte.toISOString().slice(0, 10);
 
-    // Clave por identificador cuando lo hay; si no, por nombre. Las comandas
-    // antiguas se guardaban sin `productId` y seguirían contando igual.
-    const vendido = new Map();
-    const sumar = (clave, unidades) => {
-      if (!clave || !(unidades > 0)) return;
-      vendido.set(clave, (vendido.get(clave) || 0) + unidades);
-    };
-
-    for (const venta of datos.ventas || []) {
-      if (!venta || !Array.isArray(venta.items) || String(venta.fecha || '') < desde) continue;
-      for (const item of venta.items) {
-        sumar(item.productId || item.nombre, Number(item.quantity ?? item.cantidad ?? 0));
-      }
-    }
-
-    for (const pedido of datos.pedidos || []) {
-      if (!pedido?.pagado || String(pedido.fecha || '') < desde) continue;
-      for (const item of pedido.items || []) {
-        sumar(item.productId || item.nombre, Number(item.cantidad ?? item.quantity ?? 0));
-      }
-    }
+    const vendido = unidadesVendidas(datos, desde);
 
     const productos = (datos.productos || []).map((p) => {
       const precio = Number(p.precio) || 0;
@@ -2528,7 +2542,7 @@ const Store = (() => {
     MODULE_CATALOG, BUSINESS_TYPES, BUSINESS_PRESETS, DEFAULT_HOURS, SALES_KIT, DEFAULT_TARIFA,
     ALERGENOS, alergenosDe, TIEMPOS, TIEMPO_POR_DEFECTO, tiempoDe,
     abrirCuenta, cuentaMesa, cobrarCuenta,
-    rentabilidad, TIPOS_RENTABILIDAD,
+    rentabilidad, TIPOS_RENTABILIDAD, unidadesVendidas,
     MAX_USERS_PER_BUSINESS, MAX_LOGIN_ATTEMPTS,
 
     // Los topes dependen de dónde se guarde: en IndexedDB son de verdad, y con

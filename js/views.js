@@ -684,6 +684,124 @@ const Views = (() => {
       )}`;
   }
 
+  /**
+   * Previsión: lo que va a pasar, no lo que ya pasó.
+   *
+   * El resto de la aplicación cuenta el pasado. Esta mira hacia delante con lo
+   * mismo que ya hay guardado: qué se va a acabar, cuánto se suele hacer cada
+   * día y qué merece que alguien lo mire hoy.
+   *
+   * Cada número lleva su explicación al lado. Un sistema que dice «algo va
+   * mal» sin decir por qué se deja de mirar en dos semanas, y si además señala
+   * a una persona sin poder justificarlo, hace daño.
+   */
+  function renderPrevision() {
+    const datos = bucket();
+    const compra = Analisis.compras(datos);
+    const caja = Analisis.caja(datos);
+    const avisos = Analisis.avisos(datos);
+
+    const URGENCIAS = {
+      agotado: { etiqueta: 'Agotado', tono: 'danger' },
+      critico: { etiqueta: 'Se acaba ya', tono: 'danger' },
+      pronto: { etiqueta: 'Esta semana', tono: 'warn' },
+    };
+
+    const panelAvisos = avisos.length
+      ? `<div class="avisos">
+          ${avisos
+            .map(
+              (a) => `
+            <article class="avisoCard avisoCard--${esc(a.tipo)}">
+              <span class="avisoCard__icono" aria-hidden="true">${a.icono}</span>
+              <div>
+                <h4 class="avisoCard__titulo">${esc(a.titulo)}</h4>
+                <p class="avisoCard__detalle">${esc(a.detalle)}</p>
+                <p class="avisoCard__porque">${esc(a.porque)}</p>
+              </div>
+            </article>`
+            )
+            .join('')}
+        </div>`
+      : emptyState({ icon: '✅', title: 'Nada que mirar hoy', text: 'Ni roturas de stock, ni caja rara, ni mesas olvidadas.' });
+
+    const panelCompra = compra.lineas.length
+      ? `<div class="compra">
+          ${compra.lineas
+            .map((l) => {
+              const u = URGENCIAS[l.urgencia];
+              return `
+            <div class="compra__fila">
+              <div class="compra__nombre">
+                <strong>${esc(l.nombre)}</strong>
+                <span class="compra__porque">${esc(l.porque)}</span>
+              </div>
+              <span class="badge badge--${u.tono}">${esc(u.etiqueta)}</span>
+              <div class="compra__dato"><span>Quedan</span><b>${esc(l.stock)}</b></div>
+              <div class="compra__dato"><span>Pedir</span><b class="compra__pedir">${esc(l.pedir)}</b></div>
+              <div class="compra__dato"><span>Coste</span><b>${l.coste ? esc(money(l.coste)) : '—'}</b></div>
+            </div>`;
+            })
+            .join('')}
+        </div>
+        <div class="panel__actions">
+          <button class="btn btn--primary" data-action="prevision:imprimir">🖨️ Imprimir lista de la compra</button>
+        </div>`
+      : emptyState({ icon: '📦', title: 'No hace falta comprar nada', text: 'Con el ritmo de venta actual, hay existencias para más de una semana.' });
+
+    const maximo = Math.max(1, ...caja.dias.map((d) => d.tipico));
+
+    return `
+      ${pageHeader({ title: 'Previsión', subtitle: 'Lo que va a pasar, con tus propios datos' })}
+      ${section('Para hoy', panelAvisos)}
+      ${section(
+        `Qué comprar${compra.totalPedido ? ` · ${money(compra.totalPedido)}` : ''}`,
+        compra.hayHistorial
+          ? panelCompra
+          : emptyState({
+              icon: '📈',
+              title: 'Todavía no hay historial suficiente',
+              text: 'En cuanto lleves unos días vendiendo, aquí saldrá qué se te va a acabar y cuánto pedir.',
+            })
+      )}
+      ${section(
+        'Cómo va cada día de la semana',
+        caja.hayHistorial
+          ? `${
+              caja.hoy.comparable
+                ? `<p class="panel__text">
+                     Hoy es <strong>${esc(caja.hoy.nombre)}</strong>. Llevas <strong>${esc(money(caja.hoy.llevaHoy))}</strong>
+                     y un ${esc(caja.hoy.nombre)} normal son <strong>${esc(money(caja.hoy.tipico))}</strong>${
+                       caja.hoy.desvio !== null
+                         ? ` · <span class="${caja.hoy.desvio >= 0 ? 'texto-ok' : 'texto-danger'}">${caja.hoy.desvio >= 0 ? '+' : ''}${esc(caja.hoy.desvio)} %</span>`
+                         : ''
+                     }.
+                   </p>`
+                : `<p class="panel__text">Aún no hay suficientes ${esc(Analisis.enPlural(caja.hoy.nombre))} medidos para comparar el de hoy.</p>`
+            }
+            <div class="semana">
+              ${caja.dias
+                .map(
+                  (d) => `
+                <div class="semana__dia ${d.indice === new Date().getDay() ? 'es-hoy' : ''}">
+                  <div class="semana__barra" style="height:${Math.round((d.tipico / maximo) * 100)}%"
+                       title="${esc(d.muestras)} ${esc(Analisis.enPlural(d.nombre))} medidos"></div>
+                  <span class="semana__importe">${d.tipico ? esc(money(d.tipico)) : '—'}</span>
+                  <span class="semana__nombre">${esc(d.nombre.slice(0, 3))}</span>
+                </div>`
+                )
+                .join('')}
+            </div>
+            <p class="field__hint">Es la mediana de ${esc(caja.diasMedidos)} días, no la media:
+            una comunión un martes no puede convertirse en «lo normal un martes».</p>`
+          : emptyState({
+              icon: '📊',
+              title: 'Faltan días medidos',
+              text: 'Con una semana de ventas ya se puede empezar a comparar.',
+            })
+      )}`;
+  }
+
   /* --- Equipo ------------------------------------------------------------- */
 
   function renderEquipo() {
@@ -3935,6 +4053,7 @@ const Views = (() => {
     // Solo administración: enseña márgenes y costes, que no es información
     // para quien está detrás del mostrador.
     rentabilidad: { label: 'Rentabilidad', icon: '📈', roles: ['admin'], module: 'inventory', render: renderRentabilidad },
+    prevision:   { label: 'Previsión', icon: '🔮', roles: ['admin'], module: 'inventory', render: renderPrevision },
     mesas:       { label: 'Sala', icon: '🍽️', roles: ['admin', 'empleado'], module: 'kitchen', render: renderMesas },
     cocina:      { label: 'Cocina', icon: '🍳', roles: ['admin', 'empleado'], module: 'kitchen', render: renderCocina },
     // Fuera de MENU_ORDER a propósito: se entra desde Cocina, no desde el menú.
@@ -3987,7 +4106,7 @@ const Views = (() => {
   const MENU_ORDER = {
     admin: [
       'inicio', 'agenda', 'alumnos', 'asistencia', 'notas', 'recibos',
-      'vehiculos', 'ordenes', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario', 'rentabilidad',
+      'vehiculos', 'ordenes', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario', 'prevision', 'rentabilidad',
       'clientes', 'servicios', 'equipo', 'turnos', 'tareas', 'ausencias', 'nominasAdmin',
       'bandeja', 'contratos', 'soporte', 'ajustes',
     ],

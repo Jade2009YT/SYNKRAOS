@@ -17,6 +17,7 @@ está en la pestaña **Actions** del repositorio.
 |---|---|---|
 | `arranque.mjs` | Que las catorce cuentas entren y que ninguna de las ~150 pantallas se quede en blanco ni suelte un error | ~2½ min |
 | `asistencia.mjs` | El día a día del colegio: que actualizar una tablet no pierda listas ya pasadas, que pasar lista entera no llene el registro de sincronización y que dos maestros el mismo día no se pisen | ~20 s |
+| `prevision.mjs` | Que las previsiones no mientan: compra por ritmo real y no por el mínimo escrito a mano, mediana en vez de media, y que no se opine sin muestras suficientes | ~25 s |
 | `restaurante.mjs` | Que el dinero cuadre: cuentas de mesa, reparto, propinas, alérgenos y pases | ~5 s |
 | `restaurante-sala.mjs` | Lo mismo, pero pulsando los botones de verdad | ~1 min |
 | `servidor.mjs` | El servidor de respaldos en las condiciones del contenedor | ~5 s |

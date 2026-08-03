@@ -1287,8 +1287,40 @@ const Reports = (() => {
       <p class="pie">${esc(negocio?.code || '')}</p>`);
   }
 
+  /**
+   * La lista de la compra, en papel.
+   *
+   * En papel y no en el móvil a propósito: quien va al mercado en Malabo va
+   * con una lista en la mano, no consultando una tablet con una caja en la
+   * otra. Lleva casillas para ir tachando.
+   */
+  function listaCompra(compra) {
+    const negocio = Store.business;
+    const filas = compra.lineas
+      .map(
+        (l) => `<div class="linea">
+          <span class="linea__nombre">
+            <span>[ ] ${esc(l.nombre)}</span>
+            <span><b>${esc(l.pedir)}</b></span>
+          </span>
+          <span class="nota">quedan ${esc(l.stock)} · ${esc(l.porque)}</span>
+        </div>`
+      )
+      .join('');
+
+    return ticket(`Lista de la compra`, `
+      <h1>Lista de la compra</h1>
+      <p class="sub">${esc(negocio?.name || 'SynkraOS')}</p>
+      <p class="sub">${esc(S.formatDate(S.today()))}</p>
+      <hr>
+      ${filas}
+      <hr>
+      <div class="fila fila--total"><span>Coste estimado</span><span>${esc(money(compra.totalPedido))}</span></div>
+      <p class="pie">Calculado con el ritmo de venta de los últimos ${esc(compra.dias)} días con actividad</p>`);
+  }
+
   return {
     daily, monthly, invoice, planSheet, priceSheet, proposal, contract, boletines, accessAuth, open,
-    ticket, comanda, cuentaMesa,
+    ticket, comanda, cuentaMesa, listaCompra,
   };
 })();
