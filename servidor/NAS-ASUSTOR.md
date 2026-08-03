@@ -50,13 +50,24 @@ de un corte de luz), y lleva su Node dentro. Es menos trabajo y aguanta más.
 En ADM: **Access Control → Shared Folders → Create**.
 
 - Nombre: `synkra`
-- **Encrypt this shared folder**: sí. Guarda la clave de cifrado en tu gestor
-  de contraseñas — protege el disco si te roban el NAS físicamente.
+- **Encrypt this shared folder**: **no**. Déjalo sin marcar.
 
-> Ojo con las carpetas cifradas de ADM: **hay que montarlas después de cada
-> reinicio**. Si no quieres esa gestión, déjala sin cifrar y confía en el
-> cifrado de las propias copias, que ya va de extremo a extremo. Es una
-> decisión tuya; lo importante es que sepas cuál has tomado.
+> **Por qué no, aunque suene raro viniendo de mí.** Las carpetas cifradas de
+> ADM **no se montan solas al arrancar**: hay que ir a meter la clave a mano
+> después de cada reinicio. Y eso choca de frente con el Paso 7, que es el que
+> de verdad importa: tras un corte de luz el contenedor arrancaría solo,
+> apuntando a una carpeta que todavía no existe, y se pondría a recibir copias
+> en el sitio equivocado. Sin avisar. Te enterarías el día que necesitaras
+> restaurar.
+>
+> Y no pierdes nada, porque **las copias ya llegan cifradas de extremo a
+> extremo** con las dos mitades de llave. Quien te robe el NAS físicamente se
+> lleva un disco lleno de ruido igual. El cifrado de ADM aquí no añade
+> protección real: solo añade una forma de que el respaldo falle en silencio.
+>
+> Si aun así la quieres cifrada, es tu decisión, pero entonces **el Paso 7 deja
+> de ser opcional en el sentido de «ya lo haré»**: tienes que montar la carpeta
+> a mano cada vez que el NAS se reinicie, y comprobarlo.
 
 Dentro se creará sola esta estructura, no la hagas tú:
 
