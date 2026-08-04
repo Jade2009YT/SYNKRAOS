@@ -18,6 +18,11 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#080808">
 
+  <!-- Sin canonical, cualquier variante de la dirección (con www, con
+       parámetros de campaña, con barra final) cuenta como página distinta y el
+       buscador reparte el peso entre todas en vez de sumarlo en una. -->
+  <link rel="canonical" href="https://synkraos.es/">
+
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
   <link rel="alternate icon" href="assets/logo-square.png" type="image/png">
   <link rel="apple-touch-icon" href="assets/logo-square.png">
@@ -29,6 +34,153 @@
        entrada parten de opacidad 0; si el script fallara y esta clase no
        estuviera, media página quedaría invisible para siempre. -->
   <script>document.documentElement.classList.add('js');</script>
+
+  <!--
+    Datos estructurados.
+
+    Esto no añade contenido: etiqueta el que ya está escrito para que el
+    buscador lo entienda. Las nueve preguntas frecuentes de más abajo pueden
+    salir desplegadas en los resultados de búsqueda, y la ficha de empresa
+    permite que Synkra aparezca como organización y no como una web suelta.
+
+    Regla que hay que respetar si se toca la FAQ: las respuestas de aquí tienen
+    que decir LO MISMO que las visibles. Marcar contenido que el visitante no
+    ve es motivo de penalización, no un atajo.
+  -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://synkraos.es/#organizacion",
+        "name": "Synkra",
+        "url": "https://synkraos.es/",
+        "logo": "https://synkraos.es/assets/logo-square.png",
+        "image": "https://synkraos.es/assets/og.png",
+        "email": "synkraos@gmail.com",
+        "description": "Synkra diseña ecosistemas digitales a medida para pequeños negocios: tablet bloqueada, SynkraOS, web y soporte.",
+        "address": {
+          "@type": "PostalAddress",
+          "addressLocality": "Madrid",
+          "addressCountry": "ES"
+        },
+        "areaServed": ["ES", "GQ"],
+        "knowsLanguage": "es"
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://synkraos.es/#web",
+        "url": "https://synkraos.es/",
+        "name": "Synkra",
+        "inLanguage": "es-ES",
+        "publisher": { "@id": "https://synkraos.es/#organizacion" }
+      },
+      {
+        "@type": "SoftwareApplication",
+        "name": "SynkraOS",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Android, iOS, Windows, navegador web",
+        "description": "Sistema de gestión para pequeños negocios: agenda, caja, inventario, personal y documentación en una sola aplicación. Funciona sin conexión a internet.",
+        "featureList": [
+          "Funciona sin conexión a internet",
+          "Sincronización entre dispositivos por la red local",
+          "Módulos activados según la actividad del negocio",
+          "Usuarios y permisos por puesto de trabajo",
+          "Copias de seguridad diarias y cifradas"
+        ],
+        "publisher": { "@id": "https://synkraos.es/#organizacion" },
+        "offers": {
+          "@type": "Offer",
+          "availability": "https://schema.org/InStock",
+          "priceSpecification": {
+            "@type": "PriceSpecification",
+            "priceCurrency": "EUR",
+            "description": "Presupuesto cerrado y personalizado, sin venta en línea."
+          }
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://synkraos.es/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "¿Cuánto cuesta?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Depende de lo que necesites: no es lo mismo un local con una tablet que un colegio con seis. Por eso no publicamos tarifas: hablamos contigo, vemos qué te hace falta de verdad y te mandamos un presupuesto cerrado, sin compromiso y sin letra pequeña."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Me obligáis a comprar un dispositivo concreto?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. El cliente elige la marca y el modelo que prefiera, y sobre ese equipo Synkra no aplica ningún margen comercial: se repercute el precio de compra. Lo que cobramos es el trabajo de configurarlo, bloquearlo y dejarlo funcionando, no el aparato."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Tengo que comprar online?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Synkra no vende por web. Nos contactas, hablamos de tu negocio y te enviamos un presupuesto personalizado sin compromiso."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Solo funciona en restaurantes?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Synkra está pensado para cualquier negocio pequeño: tiendas, peluquerías, clínicas, colegios, talleres, servicios… Configuramos los módulos según lo que necesites."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Qué es el modo kiosco?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "La tablet arranca directamente en SynkraOS y no se puede salir de la aplicación. Ideal para que tu equipo use el sistema sin distracciones, como en las cadenas de restauración."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Necesito internet para trabajar?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No para el día a día. Los dispositivos se entienden por la red interna del local, así que aunque se caiga la línea se sigue trabajando. Internet hace falta para la copia de seguridad diaria, y si un día no hay, se manda al siguiente."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Cuánto tarda la instalación?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Depende de la complejidad, pero una instalación estándar puede estar lista en pocos días tras acordar el presupuesto y la configuración."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Qué pasa si algo falla?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Durante los tres años de soporte incluidos, Synkra se hace cargo de todo lo que tenga que ver con el sistema: configuración, averías de software, recuperación de datos y actualizaciones. Si la avería es del aparato, entra la garantía de su fabricante y somos nosotros quienes tramitamos la incidencia con la marca. Los daños accidentales —una caída, un golpe, agua— quedan fuera de cualquier garantía y corren por cuenta del cliente."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "¿Quién puede ver los datos de mi negocio?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Solo quien tú digas, y desde la aplicación. Las copias de seguridad están cifradas y nosotros no entramos en ellas: para abrir una parte hace falta que la autorices firmando, y cada apertura queda registrada con la fecha y el motivo."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
 
@@ -42,6 +194,7 @@
     <ul class="nav-links">
       <li><a href="#como-funciona">Cómo funciona</a></li>
       <li><a href="#ecosistema">Ecosistema</a></li>
+      <li><a href="#diferencia">Diferencias</a></li>
       <li><a href="#caracteristicas">Características</a></li>
       <li><a href="#contacto">Contacto</a></li>
     </ul>
@@ -54,6 +207,7 @@
   <nav class="mobile-menu" id="mobile-menu" hidden>
     <a href="#como-funciona">Cómo funciona</a>
     <a href="#ecosistema">Ecosistema</a>
+    <a href="#diferencia">Diferencias</a>
     <a href="#caracteristicas">Características</a>
     <a href="#contacto">Contacto</a>
     <a class="btn btn-primary btn-full" href="#contacto">Pedir presupuesto</a>
@@ -222,6 +376,89 @@
           <h3 class="feat-title">Centro de ayuda</h3>
           <p class="feat-desc">Soporte directo con Synkra. Si algo falla por nuestra parte, lo solucionamos. Actualizaciones incluidas.</p>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="sep">
+
+  <!-- LO QUE NO TIENE NADIE
+       Esta sección existe porque la web vendía «citas, stock y ventas», que es
+       lo que vende todo el mundo, mientras lo que de verdad separa a SynkraOS
+       de un TPV cualquiera no aparecía por ninguna parte. Cada tarjeta cuenta
+       un trabajo que se le quita de encima al dueño, no una función. -->
+  <section class="section" id="diferencia">
+    <div class="section-inner reveal">
+      <div class="section-label">Lo que no encontrarás en otro sitio</div>
+      <h2 class="section-title">No solo apunta.<br><span class="dim">Se da cuenta.</span></h2>
+      <p class="section-sub">
+        Un programa de gestión normal te dice lo que ya sabes: cuánto has facturado. SynkraOS
+        va un paso más allá y responde a las preguntas que de verdad quitan el sueño — con qué
+        ganas dinero, qué se te va a acabar y cuánto te cuesta lo que compras.
+      </p>
+      <div class="features-grid">
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">📸</div>
+          <h3 class="feat-title">El albarán se lee con una foto</h3>
+          <p class="feat-desc">
+            Haces una foto al albarán del proveedor y los precios de compra se rellenan solos.
+            Sin conexión y sin que la foto salga del local: el lector va dentro de la propia
+            tablet. Comprueba además que las cuentas cuadren y marca la línea que no encaja en
+            vez de darla por buena.
+          </p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">📈</div>
+          <h3 class="feat-title">Con qué ganas dinero, no cuánto vendes</h3>
+          <p class="feat-desc">
+            El plato que más sale casi nunca es el que más deja. SynkraOS ordena tu carta por
+            lo que gana cada plato en euros y por lo que se vende de verdad, y te dice cuál
+            conviene empujar, cuál subir de precio y cuál sobra.
+          </p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">🔮</div>
+          <h3 class="feat-title">Lo que va a pasar, no lo que pasó</h3>
+          <p class="feat-desc">
+            Con lo que llevas vendido calcula qué se te va a acabar y cuándo, y cuánto vas a
+            hacer de caja hoy comparado con los lunes anteriores. Cada aviso viene con su
+            porqué: nada de un número que hay que creerse.
+          </p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">🗺️</div>
+          <h3 class="feat-title">Tu sala, tal y como es</h3>
+          <p class="feat-desc">
+            Las mesas dibujadas donde están de verdad, colocadas por ti arrastrándolas. Un
+            camarero nuevo se ubica el primer día. Se ve de un vistazo qué mesa lleva más rato
+            sentada y cuál está esperando la cuenta.
+          </p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">🧾</div>
+          <h3 class="feat-title">Cuentas divididas sin discusiones</h3>
+          <p class="feat-desc">
+            A partes iguales o por lo que ha tomado cada uno. Dos camareros pueden cobrar en
+            la misma mesa a la vez sin que un plato se cobre dos veces, y la propina se apunta
+            aparte de la venta.
+          </p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon" aria-hidden="true">⚠️</div>
+          <h3 class="feat-title">Los catorce alérgenos, en la comanda</h3>
+          <p class="feat-desc">
+            Cada plato lleva declarados los alérgenos de obligado cumplimiento, y viajan solos
+            hasta la comanda de cocina junto con el pase. Es una obligación legal, y aquí se
+            cumple sin acordarse de ella.
+          </p>
+        </div>
+      </div>
+
+      <div class="info-banner" style="margin-top:32px">
+        <p><strong>Todo esto funciona con la línea caída.</strong> Ni el lector de albaranes ni las
+        previsiones necesitan internet: se calculan dentro de tus propios dispositivos. Tus precios
+        de compra y tus márgenes no salen del local.</p>
+        <a class="btn btn-primary" href="#contacto">Verlo en tu negocio →</a>
       </div>
     </div>
   </section>
@@ -469,8 +706,19 @@
             <textarea class="form-input" id="c-msg" name="mensaje" placeholder="Ej: citas, stock, empleados, ventas del local…" required></textarea>
           </div>
 
+          <!-- Sin esta casilla no hay base legal para guardar el nombre, el
+               correo y el teléfono de quien escribe. Va sin marcar a propósito:
+               un consentimiento premarcado no es consentimiento. -->
+          <div class="form-consent">
+            <input type="checkbox" id="c-consent" name="consentimiento" required>
+            <label for="c-consent">
+              He leído y acepto la <a href="privacidad.html">política de privacidad</a>.
+              Mis datos se usarán solo para responder a esta solicitud.
+            </label>
+          </div>
+
           <button type="submit" class="btn btn-primary btn-full">Enviar solicitud de presupuesto</button>
-          <p class="form-hint">Se abrirá tu programa de correo con el mensaje ya escrito. Si no se abre, escríbenos directamente a <a href="mailto:synkraos@gmail.com">synkraos@gmail.com</a>.</p>
+          <p class="form-hint">Te respondemos en menos de 24 horas. También puedes escribirnos directamente a <a href="mailto:synkraos@gmail.com">synkraos@gmail.com</a>.</p>
 
           <p id="c-msg-ok" class="form-msg success" role="status"></p>
           <p id="c-msg-err" class="form-msg error" role="alert"></p>
@@ -497,7 +745,9 @@
     <span class="footer-copy">© 2026 Synkra · Madrid</span>
     <ul class="footer-links">
       <li><a href="mailto:synkraos@gmail.com">Contacto</a></li>
-      <li><a href="#caracteristicas">Características</a></li>
+      <li><a href="aviso-legal.html">Aviso legal</a></li>
+      <li><a href="privacidad.html">Privacidad</a></li>
+      <li><a href="cookies.html">Cookies</a></li>
     </ul>
   </footer>
 

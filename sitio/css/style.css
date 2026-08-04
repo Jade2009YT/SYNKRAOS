@@ -609,6 +609,14 @@ a { color: inherit; }
 
 textarea.form-input { resize: vertical; min-height: 110px; }
 
+/* Casilla de consentimiento. La caja no se encoge (`flex-shrink: 0`) porque
+   con el texto a dos líneas en el móvil se quedaba en un rectángulo aplastado,
+   y una casilla que no parece una casilla no se marca. */
+.form-consent { display: flex; align-items: flex-start; gap: 10px; margin-top: 4px; }
+.form-consent input { width: 18px; height: 18px; flex-shrink: 0; margin-top: 2px; accent-color: var(--green); cursor: pointer; }
+.form-consent label { font-size: 12.5px; color: var(--text2); line-height: 1.55; cursor: pointer; }
+.form-consent a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+
 .form-hint { font-size: 11.5px; color: var(--text3); line-height: 1.6; margin-top: 12px; }
 .form-hint a { color: var(--text2); }
 
@@ -731,4 +739,56 @@ textarea.form-input { resize: vertical; min-height: 110px; }
   .info-banner p { text-align: center; }
   .section { padding: 72px 6%; }
   .hero { padding-top: 108px; }
+}
+
+/* ---------------------------------------------------------------- LEGAL --
+   Las páginas legales comparten cabecera y pie con la portada pero no llevan
+   ninguna de sus animaciones: son texto que hay que poder leer y, sobre todo,
+   imprimir o guardar en PDF si alguien lo pide. Por eso el ancho es más
+   estrecho que el de la web (mejor medida de lectura) y los titulares no
+   dependen de JavaScript para verse.
+*/
+.legal { max-width: 760px; margin: 0 auto; padding: calc(var(--nav-h) + 56px) 24px 96px; }
+.legal h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.15; letter-spacing: -0.02em; margin-bottom: 12px; }
+.legal .legal-updated { font-size: 12px; color: var(--text3); margin-bottom: 40px; }
+.legal h2 { font-size: 19px; margin: 40px 0 12px; letter-spacing: -0.01em; }
+.legal h3 { font-size: 15px; margin: 24px 0 8px; color: var(--text); }
+.legal p, .legal li { font-size: 14.5px; line-height: 1.75; color: var(--text2); }
+.legal p { margin-bottom: 14px; }
+.legal ul { margin: 0 0 16px 20px; }
+.legal li { margin-bottom: 7px; }
+.legal a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.legal strong { color: var(--text); font-weight: 600; }
+
+.legal table { width: 100%; border-collapse: collapse; margin: 16px 0 24px; font-size: 13.5px; }
+.legal th, .legal td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: top; color: var(--text2); }
+.legal th { color: var(--text); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+/* Una tabla ancha se desplaza dentro de su caja; la página nunca. */
+.legal .tabla-scroll { overflow-x: auto; }
+
+/* Los datos que faltan por rellenar se marcan en rojo a propósito: así es
+   imposible publicar la página sin darse cuenta de que siguen ahí. */
+.legal .pendiente {
+  color: var(--red);
+  background: rgba(226, 75, 74, 0.1);
+  border: 1px dashed rgba(226, 75, 74, 0.45);
+  border-radius: 5px;
+  padding: 1px 7px;
+  font-weight: 600;
+  font-size: 0.92em;
+  white-space: nowrap;
+}
+.legal .aviso-pendiente {
+  border: 1px dashed rgba(226, 75, 74, 0.45);
+  background: rgba(226, 75, 74, 0.07);
+  border-radius: 10px;
+  padding: 16px 18px;
+  margin-bottom: 36px;
+}
+.legal .aviso-pendiente p { margin: 0; color: var(--text2); font-size: 13.5px; }
+
+@media print {
+  .nav, .mobile-menu, .footer-links, .skip, .aviso-pendiente { display: none; }
+  .legal { padding-top: 0; }
+  .legal p, .legal li, .legal td, .legal th { color: #000; }
 }

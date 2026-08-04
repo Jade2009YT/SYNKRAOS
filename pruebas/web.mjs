@@ -1,0 +1,158 @@
+/* ==========================================================================
+   La web comercial (`sitio/`), que es por donde entran los clientes.
+
+   Se prueba aparte de la aplicación porque es otra cosa: no tiene sesión, ni
+   datos, ni módulos. Pero es la única puerta de entrada del negocio, así que
+   un fallo aquí cuesta más caro que un fallo en una pantalla interna.
+
+   Lo que se defiende:
+     · Que las cinco páginas carguen sin errores ni recursos rotos.
+     · Que no se pueda mandar el formulario sin consentir el tratamiento de
+       datos, que es lo que da base legal para guardar el correo de alguien.
+     · Que la web siga sin poner una sola cookie, que es lo que promete su
+       propia política.
+     · Que los datos fiscales que faltan sigan marcados y a la vista.
+     · Que nada se salga de la pantalla en un móvil.
+   ========================================================================== */
+
+import { chromium } from 'playwright';
+import { createServer } from 'node:http';
+import { readFileSync, existsSync, statSync } from 'node:fs';
+import { join, extname, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+// El navegador se resuelve donde ya se resolvía: en este contenedor viene
+// preinstalado y en CI lo pone `playwright install`.
+import { paso, fin, ejecutable } from './ayuda.mjs';
+
+const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..', 'sitio');
+
+const TIPOS = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css',
+  '.js': 'text/javascript',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.xml': 'application/xml',
+  '.txt': 'text/plain',
+};
+
+const servidor = createServer((peticion, respuesta) => {
+  const pedida = decodeURIComponent(peticion.url.split('?')[0]);
+  const ruta = join(RAIZ, pedida === '/' ? 'index.html' : pedida);
+  if (!existsSync(ruta) || !statSync(ruta).isFile()) {
+    respuesta.writeHead(404);
+    return respuesta.end('no está');
+  }
+  respuesta.writeHead(200, { 'Content-Type': TIPOS[extname(ruta)] || 'application/octet-stream' });
+  respuesta.end(readFileSync(ruta));
+}).listen(0);
+
+const url = `http://127.0.0.1:${servidor.address().port}`;
+
+const errores = [];
+const navegador = await chromium.launch({ executablePath: ejecutable, args: ['--no-sandbox'] });
+const p = await navegador.newPage();
+p.on('pageerror', (e) => errores.push(`PAGEERROR: ${e.message}`));
+p.on('console', (m) => { if (m.type() === 'error') errores.push(`CONSOLE: ${m.text()}`); });
+p.on('requestfailed', (r) => errores.push(`RECURSO ROTO: ${r.url()}`));
+
+/* ------------------------------------------------- 1. Todas las páginas */
+
+for (const pagina of ['/', '/aviso-legal.html', '/privacidad.html', '/cookies.html']) {
+  await p.goto(url + pagina, { waitUntil: 'networkidle' });
+  const titulo = await p.title();
+  paso(`carga ${pagina}`, titulo.includes('Synkra'), titulo);
+}
+
+/* ------------------------- 2. La web cuenta lo que de verdad diferencia */
+// La web vendía «citas, stock y ventas», que es lo que vende todo el mundo,
+// mientras lo que separa a SynkraOS de un TPV cualquiera no salía por ningún
+// lado.
+
+await p.goto(`${url}/`, { waitUntil: 'networkidle' });
+paso('existe la sección de diferencias', (await p.$('#diferencia')) !== null);
+
+const texto = await p.$eval('#diferencia', (e) => e.innerText);
+paso('cuenta el lector de albaranes', /albar[aá]n/i.test(texto));
+paso('cuenta que dice con qué se gana dinero', /gana(s)? dinero/i.test(texto));
+paso('cuenta la previsión', /va a pasar/i.test(texto));
+paso('y el plano de sala', /sala/i.test(texto));
+
+/* ------------------------------------- 3. Las páginas legales se alcanzan */
+
+const enlaces = await p.$$eval('.footer-links a', (n) => n.map((x) => x.getAttribute('href')));
+paso('el pie enlaza aviso legal, privacidad y cookies',
+  ['aviso-legal.html', 'privacidad.html', 'cookies.html'].every((h) => enlaces.includes(h)),
+  enlaces.join(', '));
+
+/* ---------------------------------- 4. Sin consentimiento no se manda nada */
+// Recoger nombre, correo y teléfono sin base legal es lo único de todo el
+// repositorio que lleva multa detrás.
+
+await p.fill('#c-name', 'Prueba Automática');
+await p.fill('#c-email', 'prueba@ejemplo.com');
+await p.fill('#c-msg', 'Necesito llevar las citas y el stock');
+await p.click('#contact-form button[type="submit"]');
+await p.waitForTimeout(300);
+
+const aviso = await p.$eval('#c-msg-err', (e) => e.textContent);
+paso('sin marcar la casilla no deja enviar', /casilla/i.test(aviso), aviso);
+
+const enlaceP = await p.$eval('.form-consent a', (e) => e.getAttribute('href'));
+paso('y la casilla enlaza la política de privacidad', enlaceP === 'privacidad.html', enlaceP);
+
+await p.check('#c-consent');
+paso('la casilla se puede marcar', await p.isChecked('#c-consent'));
+
+/* ------------------------------------------ 5. Ni una cookie, como se dice */
+
+const galletas = await p.context().cookies();
+paso('la web no pone ni una cookie, como promete su política',
+  galletas.length === 0, `${galletas.length} cookies`);
+
+/* --------------------------- 6. Lo que falta por rellenar sigue a la vista */
+// Estas páginas no cumplen mientras lleven huecos. Que se vean en rojo es lo
+// único que impide publicarlas así sin darse cuenta.
+
+await p.goto(`${url}/aviso-legal.html`, { waitUntil: 'networkidle' });
+const huecos = await p.$$eval('.pendiente', (n) => n.length);
+paso('los datos fiscales por rellenar están marcados', huecos >= 3, `${huecos} huecos`);
+
+/* ------------------------------- 7. Datos estructurados que digan la verdad */
+// Marcar preguntas que el visitante no ve es motivo de penalización, así que
+// las del marcado tienen que ser exactamente las de la página.
+
+await p.goto(`${url}/`, { waitUntil: 'networkidle' });
+const seo = await p.evaluate(() => {
+  const bloque = document.querySelector('script[type="application/ld+json"]');
+  const datos = JSON.parse(bloque.textContent);
+  const faq = datos['@graph'].find((x) => x['@type'] === 'FAQPage');
+  return {
+    entidades: datos['@graph'].map((x) => x['@type']),
+    marcadas: faq.mainEntity.length,
+    visibles: document.querySelectorAll('.faq-item').length,
+    canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href'),
+  };
+});
+paso('el marcado incluye empresa, sitio, programa y preguntas',
+  ['Organization', 'WebSite', 'SoftwareApplication', 'FAQPage'].every((t) => seo.entidades.includes(t)),
+  seo.entidades.join(', '));
+paso('y hay tantas preguntas marcadas como visibles',
+  seo.marcadas === seo.visibles, `${seo.marcadas} marcadas · ${seo.visibles} visibles`);
+paso('la portada declara su dirección canónica', seo.canonical === 'https://synkraos.es/', seo.canonical);
+
+/* ------------------------------------------------- 8. En un móvil de verdad */
+
+await p.setViewportSize({ width: 360, height: 780 });
+for (const pagina of ['/', '/privacidad.html']) {
+  await p.goto(url + pagina, { waitUntil: 'networkidle' });
+  const desborda = await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  paso(`en móvil ${pagina} no se desplaza en horizontal`, !desborda);
+}
+
+paso('sin errores de JavaScript ni recursos rotos', errores.length === 0, errores.slice(0, 3).join(' | '));
+
+await navegador.close();
+servidor.close();
+fin();

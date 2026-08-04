@@ -254,6 +254,58 @@ const Albaran = (() => {
     trabajador = null;
   }
 
+  /* -------------------------------------------------------- SIN CONEXIÓN */
+
+  /*
+     Los seis megas del motor no van en el arranque de la aplicación.
+
+     Meterlos ahí obligaría a descargarlos a todos los clientes, incluido un
+     colegio que no va a fotografiar un albarán en su vida. Pero dejarlos solo
+     al primer uso tiene un problema peor: si ese primer uso cae sin cobertura,
+     el lector no funciona. Y funcionar con la línea caída es justamente lo que
+     este módulo dice que resuelve; presumir de ello y luego fallar la primera
+     vez sería el peor sitio donde tener este fallo.
+
+     Así que se descargan a petición, con un botón, y desde ese momento quedan
+     guardados. El service worker los conserva porque su regla es guardar todo
+     lo que se pide del propio origen.
+  */
+  const PIEZAS = ['tesseract.min.js', 'worker.min.js', 'tesseract-core-lstm.wasm.js', 'spa.traineddata.gz'];
+
+  /** Si el motor ya está guardado y el lector funcionaría sin conexión. */
+  async function estaListoSinConexion() {
+    if (!('caches' in window)) return false;
+    try {
+      for (const pieza of PIEZAS) {
+        if (!(await caches.match(`${RUTA}${pieza}`))) return false;
+      }
+      return true;
+    } catch (_) {
+      // Un navegador que no deja mirar la caché no es motivo para bloquear
+      // nada: se dice que no consta y el botón sigue disponible.
+      return false;
+    }
+  }
+
+  /**
+   * Descarga el motor y lo deja guardado para cuando no haya línea.
+   * `alProgreso(hechas, total)` sirve para que la pantalla no quede muda:
+   * son seis megas y en la wifi de un local eso se nota.
+   */
+  async function prepararSinConexion(alProgreso = () => {}) {
+    if (!('caches' in window)) throw new Error('Este navegador no puede guardar el lector.');
+    const cache = await caches.open('synkraos-ocr');
+    let hechas = 0;
+    for (const pieza of PIEZAS) {
+      const url = `${RUTA}${pieza}`;
+      const respuesta = await fetch(url);
+      if (!respuesta.ok) throw new Error(`No se pudo descargar ${pieza}`);
+      await cache.put(url, respuesta.clone());
+      alProgreso((hechas += 1), PIEZAS.length);
+    }
+    return true;
+  }
+
   /* ------------------------------------------------------------ INTERPRETAR */
 
   const aNumero = (texto) => {
@@ -463,5 +515,8 @@ const Albaran = (() => {
     };
   }
 
-  return { procesar, preparar, interpretar, cabecera, casar, fichas, soltar, aNumero, recolocarComa };
+  return {
+    procesar, preparar, interpretar, cabecera, casar, fichas, soltar, aNumero, recolocarComa,
+    estaListoSinConexion, prepararSinConexion,
+  };
 })();

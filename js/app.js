@@ -591,6 +591,18 @@
     lienzo.scrollTop = sitio;
     if (foco) devolverFoco(foco);
 
+    // Mirar si el lector de albaranes está guardado hay que hacerlo fuera del
+    // dibujado, porque consultar la caché es asíncrono y `render` tiene que
+    // devolver texto ya. Se pregunta una sola vez por sesión.
+    if (viewId === 'albaran' && Views.ui.albaran.sinConexion === null && !Views.ui.albaran.descargando) {
+      Views.ui.albaran.sinConexion = false; // evita volver a lanzarlo mientras responde
+      Albaran.estaListoSinConexion().then((listo) => {
+        if (!listo) return;
+        Views.ui.albaran.sinConexion = true;
+        if (currentView === 'albaran') refresh();
+      });
+    }
+
     for (const node of S.$$('[data-view]')) {
       node.classList.toggle('is-active', node.dataset.view === viewId);
     }
@@ -2498,6 +2510,30 @@
       refresh();
     });
 
+    S.action('albaran:sin-conexion', async () => {
+      const a = Views.ui.albaran;
+      a.descargando = true;
+      a.descarga = 0;
+      refresh();
+
+      try {
+        await Albaran.prepararSinConexion((hechas, total) => {
+          a.descarga = hechas / total;
+          refresh();
+        });
+        a.sinConexion = true;
+        S.toast('Listo. El lector ya funciona sin conexión.', 'success');
+      } catch (error) {
+        // Decir por qué ha fallado importa: casi siempre es que se ha caído la
+        // línea a mitad, y entonces basta con volver a darle.
+        a.sinConexion = false;
+        S.toast(`No se pudo descargar el lector: ${error.message}. Inténtalo otra vez con línea.`, 'error', 9000);
+      } finally {
+        a.descargando = false;
+        refresh();
+      }
+    });
+
     S.action('prevision:imprimir', () => {
       const compra = Analisis.compras(Store.bucket());
       if (!compra.lineas.length) return S.toast('No hace falta comprar nada ahora mismo.', 'info');
@@ -4176,9 +4212,9 @@
       until,
       devices,
       notes,
-      // Los planes de pago llevan el primer año de mantenimiento incluido;
+      // Los planes de pago llevan el soporte incluido que se anuncia en la web;
       // los gratuitos (prueba, beta) van con el suyo propio o sin ninguno.
-      soporteMeses: soporteMeses ?? (plan.precio > 0 ? 12 : null),
+      soporteMeses: soporteMeses ?? (plan.precio > 0 ? License.SOPORTE_INCLUIDO_MESES : null),
     });
     const registro = { id: S.uid('lic'), ...licencia };
     Store.data.licencias.push(registro);
@@ -4268,18 +4304,23 @@
               })),
             },
             {
-              name: 'soporteMeses', label: 'Mantenimiento pagado', type: 'select',
-              hint: 'Arreglos, versiones nuevas y respaldo al NAS',
+              name: 'soporteMeses', label: 'Soporte y mantenimiento', type: 'select',
+              hint: 'Arreglos, versiones nuevas y respaldo al NAS. Lo publicado en synkraos.es son tres años incluidos.',
               options: [
-                { value: '12', label: '1 año' },
+                { value: '36', label: '3 años (lo que promete la web)' },
+                { value: '48', label: '4 años' },
+                { value: '60', label: '5 años' },
                 { value: '24', label: '2 años' },
-                { value: '36', label: '3 años' },
+                { value: '12', label: '1 año' },
                 { value: '0', label: 'Sin mantenimiento' },
               ],
             },
             { name: 'notes', label: 'Nota interna', type: 'text', placeholder: 'Pagado por transferencia, cliente de Santi…' },
           ],
-          values: { plan: planes.find((p) => p.precio > 0)?.id || planes[0].id, soporteMeses: '12' },
+          values: {
+            plan: planes.find((p) => p.precio > 0)?.id || planes[0].id,
+            soporteMeses: String(License.SOPORTE_INCLUIDO_MESES),
+          },
           submitLabel: 'Emitir licencia',
         });
 

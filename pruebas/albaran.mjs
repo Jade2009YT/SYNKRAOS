@@ -147,6 +147,34 @@ await ir(p, 'albaran');
 paso('la sección existe y explica qué hacer',
   /foto del albar/i.test(await p.$eval('.view', (e) => e.innerText)));
 
+/* ------------------------------- 6. Que funcione de verdad sin cobertura */
+// El motor son 6 MB que no van en la instalación: un colegio que no fotografía
+// albaranes no tiene por qué descargarlos. Pero entonces el primer albarán
+// fotografiado sin línea no se puede leer, y funcionar sin línea es justo lo
+// que este módulo promete. Se avisa y se descarga antes, con el local todavía
+// conectado.
+
+const aviso = await p.$eval('.view', (e) => e.innerText);
+paso('avisa de que el lector aún no está guardado', /sin conexión/i.test(aviso) && /6 MB/.test(aviso));
+
+const guardado = await p.evaluate(async () => {
+  const antes = await Albaran.estaListoSinConexion();
+  await Albaran.prepararSinConexion();
+  return { antes, despues: await Albaran.estaListoSinConexion() };
+});
+paso('y descargarlo lo deja listo', guardado.antes === false && guardado.despues === true,
+  `antes ${guardado.antes} · después ${guardado.despues}`);
+
+// Lo que de verdad importa: que actualizar la aplicación no se lo lleve por
+// delante. El service worker borra las cachés viejas al activarse, y sin la
+// excepción la tablet se quedaba sin lector justo cuando no hay línea para
+// recuperarlo.
+const sobrevive = await p.evaluate(async () => {
+  const nombres = await caches.keys();
+  return nombres.includes('synkraos-ocr');
+});
+paso('el motor vive en su propia caché, que no se borra al actualizar', sobrevive);
+
 await p.evaluate(() => Albaran.soltar());
 sinErrores();
 await cerrar();

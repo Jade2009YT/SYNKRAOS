@@ -129,7 +129,11 @@ const Views = (() => {
     periodo: '1',
     recibosMes: new Date().toISOString().slice(0, 7),
     posTicket: [],
-    albaran: { estado: 'vacio', fase: '', progreso: 0, resultado: null, marcadas: new Set() },
+    albaran: {
+      estado: 'vacio', fase: '', progreso: 0, resultado: null, marcadas: new Set(),
+      // `null` = todavía no se ha mirado si el motor está guardado.
+      sinConexion: null, descargando: false, descarga: 0,
+    },
     salaVista: 'plano',
     salaEditando: false,
     selectedMesa: null,
@@ -826,6 +830,42 @@ const Views = (() => {
    * compra y a las decisiones del dueño, y para cuando se nota ya lleva
    * semanas mintiendo. Revisar seis líneas cuesta veinte segundos.
    */
+  /**
+   * Aviso y botón para dejar el lector funcionando sin cobertura.
+   *
+   * El motor son seis megas que no van en la instalación: un colegio que no
+   * fotografía albaranes no tiene por qué descargarlos. Pero si el primer
+   * albarán se fotografía sin línea, el lector no funciona — y funcionar sin
+   * línea es justo lo que este módulo promete. Así que se avisa antes, con el
+   * local todavía conectado, en vez de descubrirlo el día que hace falta.
+   */
+  function bloqueSinConexion(a) {
+    if (a.sinConexion === true) {
+      return section(
+        'Sin conexión',
+        `<p class="panel__text">✅ El lector está guardado en esta tablet.
+        Funciona aunque se caiga la línea.</p>`
+      );
+    }
+
+    if (a.descargando) {
+      return section(
+        'Preparando para trabajar sin conexión',
+        `<div class="gauge"><div class="gauge__fill" style="width:${Math.round((a.descarga || 0) * 100)}%"></div></div>
+         <p class="field__hint">Descargando el lector…</p>`
+      );
+    }
+
+    return section(
+      'Sin conexión',
+      `<p class="panel__text">El lector todavía no está guardado en esta tablet. Si haces la primera
+      foto sin cobertura, no podrá leerla.</p>
+      <p class="panel__text">Descárgalo ahora, mientras hay línea, y ya no hará falta nunca más.
+      Son unos 6 MB y se guarda para siempre.</p>
+      <button class="btn btn--ghost" data-action="albaran:sin-conexion">Dejarlo listo sin conexión</button>`
+    );
+  }
+
   function renderAlbaran() {
     const a = ui.albaran;
 
@@ -861,7 +901,8 @@ const Views = (() => {
           no hay que contratar nada y no cuesta nada por foto — ni ahora ni dentro de diez años.</p>
           <p class="panel__text">Los precios de compra de tus proveedores son tu margen.
           No salen de este aparato.</p>`
-        )}`;
+        )}
+        ${bloqueSinConexion(a)}`;
     }
 
     const lineas = a.resultado.lineas || [];
