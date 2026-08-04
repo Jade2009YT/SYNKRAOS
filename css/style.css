@@ -725,6 +725,16 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
 }
+
+/* Un valor que no es una cifra —el proveedor del albarán— baja de tamaño y se
+   reparte en dos líneas por sus espacios, en vez de salirse de la tarjeta o
+   partirse a mitad de palabra. El texto completo queda en el `title`. */
+.stat__value--texto {
+  font-size: clamp(15px, 1.6vw, 18px);
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: break-word;
+}
 .stat__sub { margin-top: 2px; font-size: 12.5px; color: var(--text-muted); }
 
 /* ------------------------------------------------------ ACCIONES RÁPIDAS */

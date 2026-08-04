@@ -104,10 +104,12 @@ const Analisis = (() => {
           urgencia = 'critico';
           const enteros = Math.floor(diasRestantes);
           const cuando = enteros < 1 ? 'se acaba hoy mismo' : `queda para ${enteros} día${enteros === 1 ? '' : 's'}`;
-          porque = `Salen ${redondear(porDia, 1)} al día y quedan ${stock}: ${cuando}.`;
+          // `S.number` y no el número pelado: en español el decimal es la coma,
+          // y «12.6 al día» delata que el texto no está pensado para leerse aquí.
+          porque = `Salen ${S.number(redondear(porDia, 1), 1)} al día y quedan ${stock}: ${cuando}.`;
         } else if (porDia > 0 && diasRestantes < 7) {
           urgencia = 'pronto';
-          porque = `Al ritmo de ${redondear(porDia, 1)} al día, quedan para ${Math.floor(diasRestantes)} días.`;
+          porque = `Al ritmo de ${S.number(redondear(porDia, 1), 1)} al día, quedan para ${Math.floor(diasRestantes)} días.`;
         } else if (porDia === 0 && stock > 0 && stock <= Number(p.min || 0)) {
           urgencia = 'pronto';
           porque = 'Está bajo mínimos, aunque no se ha vendido este mes.';

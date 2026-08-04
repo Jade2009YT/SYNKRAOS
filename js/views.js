@@ -43,19 +43,33 @@ const Views = (() => {
   }
 
   /** stats: [{ label, value, sub, tone, icon }] */
+  /*
+     Estas tarjetas nacieron para importes: cuatro cifras y un símbolo. Pero
+     alguna enseña texto —el proveedor del albarán, por ejemplo— y
+     «DISTRIBUCIONES MALABO S.L.» a 28 px no cabe: o se salía de la caja o se
+     partía a mitad de palabra, que se lee peor todavía.
+
+     Un valor largo baja de tamaño en vez de romperse. El umbral está en doce
+     caracteres porque por encima de ahí ya no es una cifra: los importes de
+     verdad («16.418,50 €») caben justo por debajo.
+  */
+  const VALOR_LARGO = 12;
+
   function statGrid(stats) {
     return `
       <div class="stat-grid">
         ${stats
-          .map(
-            (stat) => `
+          .map((stat) => {
+            const valor = String(stat.value ?? '');
+            const largo = valor.length > VALOR_LARGO;
+            return `
           <article class="stat ${stat.tone ? `stat--${stat.tone}` : ''}">
             ${stat.icon ? `<span class="stat__icon" aria-hidden="true">${stat.icon}</span>` : ''}
             <p class="stat__label">${esc(stat.label)}</p>
-            <p class="stat__value">${esc(stat.value)}</p>
+            <p class="stat__value ${largo ? 'stat__value--texto' : ''}"${largo ? ` title="${esc(valor)}"` : ''}>${esc(valor)}</p>
             ${stat.sub ? `<p class="stat__sub">${esc(stat.sub)}</p>` : ''}
-          </article>`
-          )
+          </article>`;
+          })
           .join('')}
       </div>`;
   }

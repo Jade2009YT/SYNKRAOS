@@ -79,6 +79,26 @@ paso('cuenta que dice con qué se gana dinero', /gana(s)? dinero/i.test(texto));
 paso('cuenta la previsión', /va a pasar/i.test(texto));
 paso('y el plano de sala', /sala/i.test(texto));
 
+/* --------------------------------- 2b. Con capturas de verdad, no dibujos */
+// La portada enseñaba una maqueta dibujada en HTML con «Producto A» y
+// «Producto B». Si alguna captura se rompe o se olvida de generar, la web se
+// queda con un hueco justo donde va el argumento.
+
+// Las de más abajo van con `loading="lazy"`, así que hasta que no se llega a
+// ellas el navegador ni las pide. Hay que bajar antes de mirar si cargaron.
+await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+await p.waitForTimeout(1200);
+await p.evaluate(() => window.scrollTo(0, 0));
+
+const capturas = await p.$$eval('img[src^="assets/capturas/"]', (n) =>
+  n.map((x) => ({ src: x.getAttribute('src'), alt: (x.getAttribute('alt') || '').length, cargada: x.complete && x.naturalWidth > 0 }))
+);
+paso('la portada enseña capturas reales del producto', capturas.length >= 4, `${capturas.length} capturas`);
+paso('y todas cargan de verdad', capturas.every((c) => c.cargada),
+  capturas.filter((c) => !c.cargada).map((c) => c.src).join(', ') || 'todas');
+paso('cada una lleva texto alternativo que describe lo que se ve',
+  capturas.every((c) => c.alt > 40), `mínimo ${Math.min(...capturas.map((c) => c.alt))} caracteres`);
+
 /* ------------------------------------- 3. Las páginas legales se alcanzan */
 
 const enlaces = await p.$$eval('.footer-links a', (n) => n.map((x) => x.getAttribute('href')));

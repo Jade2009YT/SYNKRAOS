@@ -2222,7 +2222,12 @@ const Store = (() => {
     const salidaReferencia = conDatos.length ? (unidadesTotales / conDatos.length) * 0.7 : 0;
 
     for (const p of productos) {
-      if (p.sinCoste || !conDatos.length) { p.tipo = 'sinDatos'; continue; }
+      // Dos motivos muy distintos para no poder clasificar, y hay que
+      // separarlos: al que no ha declarado el coste se le pide el coste; al
+      // que sí lo ha declarado pero aún no ha vendido nada, decirle que
+      // rellene el coste es mandarle a hacer algo que ya ha hecho.
+      if (p.sinCoste) { p.tipo = 'sinDatos'; continue; }
+      if (!conDatos.length || !p.unidades) { p.tipo = 'sinVentas'; continue; }
       const dejaMas = p.beneficio >= margenReferencia;
       const seVendeMas = p.unidades >= salidaReferencia;
       p.tipo = dejaMas && seVendeMas ? 'estrella'
@@ -2259,6 +2264,7 @@ const Store = (() => {
     caballo: { nombre: 'Caballo de batalla', icono: '🐴', consejo: 'Se pide mucho y deja poco. Sube el precio o baja el coste.' },
     peso: { nombre: 'Peso muerto', icono: '🪨', consejo: 'Ni se pide ni deja. Replantéalo o quítalo de la carta.' },
     sinDatos: { nombre: 'Sin coste', icono: '❓', consejo: 'Rellena el coste en la ficha del producto para saber qué deja.' },
+    sinVentas: { nombre: 'Sin ventas', icono: '💤', consejo: 'Tiene coste puesto, pero no se ha vendido en este periodo. Prueba con un plazo más largo.' },
   };
 
   /* --------------------------------------------------------- PREFERENCIAS */
@@ -2442,9 +2448,62 @@ const Store = (() => {
       ...mesa,
       estado: index === 2 ? 'ocupada' : index === 5 ? 'reservada' : 'libre',
     }));
-    rest.ventas = [
-      { id: S.uid('vta'), concepto: 'Mesa 5 · Menú del día', importe: 45, metodo: 'tarjeta', fecha: hoy, hora: '14:30', createdBy: userId('carlos@lacocina.com') },
+    /*
+       Un mes de servicio, no una venta suelta.
+
+       Antes aquí había una sola línea y sin productos dentro. La consecuencia
+       era que Rentabilidad y Previsión —las dos pantallas que de verdad
+       diferencian a SynkraOS— salían a cero en la demostración: cero
+       facturado, cero margen, ningún plato clasificado. Justo lo que hay que
+       enseñar a un cliente, en blanco.
+
+       Se generan treinta días de ventas con estas reglas, para que lo que se
+       ve tenga sentido y no sea ruido:
+
+         · Cada plato tiene su propia salida diaria, elegida para que la
+           clasificación diga algo. El menú del día se vende mucho y deja poco
+           (caballo de batalla); el filete se vende poco y deja mucho
+           (enigma); las croquetas van bien en las dos cosas (estrella); la
+           tarta de queso ni una cosa ni la otra (peso muerto).
+         · Fin de semana con más gente: viernes y sábado suben la mitad.
+         · Una variación diaria estable —no aleatoria— para que la demo
+           enseñe siempre lo mismo. Un ejemplo que cambia cada vez que se
+           abre no se puede enseñar dos veces igual.
+    */
+    const ANCLA = [
+      ['Menú del día', 14, '13:30'],
+      ['Croquetas caseras', 9, '13:45'],
+      ['Cerveza artesana', 11, '20:15'],
+      ['Filete de ternera', 3, '21:30'],
+      ['Vino tinto Rioja', 4, '21:00'],
+      ['Tarta de queso', 2, '22:00'],
     ];
+
+    rest.ventas = [];
+    for (let atras = 29; atras >= 0; atras--) {
+      const dia = new Date();
+      dia.setDate(dia.getDate() - atras);
+      const fecha = new Date(dia.getTime() - dia.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      const finde = dia.getDay() === 5 || dia.getDay() === 6;
+
+      for (const [nombre, base, hora] of ANCLA) {
+        const producto = rest.productos.find((x) => x.nombre === nombre);
+        // Onda suave por día en lugar de azar: repetible entre aperturas.
+        const vaiven = 1 + 0.18 * Math.sin((atras + nombre.length) / 2.6);
+        const unidades = Math.max(1, Math.round(base * vaiven * (finde ? 1.5 : 1)));
+
+        rest.ventas.push({
+          id: S.uid('vta'),
+          concepto: `${nombre} · ${unidades} uds.`,
+          importe: Math.round(unidades * producto.precio * 100) / 100,
+          metodo: unidades % 3 === 0 ? 'efectivo' : 'tarjeta',
+          fecha,
+          hora,
+          items: [{ productId: producto.id, nombre, quantity: unidades, price: producto.precio }],
+          createdBy: userId('carlos@lacocina.com'),
+        });
+      }
+    }
 
     const tien = ensureBusinessData('TIEN-001');
     tien.productos = [
