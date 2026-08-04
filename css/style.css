@@ -2916,3 +2916,12 @@ body.tv-mode .view { padding: 0; gap: 0; }
   .alb__fila { grid-template-columns: auto 1fr; }
   .alb__destino { grid-column: 2; }
 }
+
+/* Un importe anulado tiene que leerse como anulado de un vistazo: tachado y
+   apagado. Si se quedara igual que el resto, la lista mentiría sobre la caja
+   del día aunque el total de arriba ya no lo cuente. */
+.row__amount--anulada {
+  color: var(--text-muted);
+  font-weight: 500;
+  text-decoration-thickness: 2px;
+}

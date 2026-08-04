@@ -417,7 +417,9 @@ const Reports = (() => {
 
   function daily(fecha = S.today()) {
     const bucket = Store.bucket();
-    const ventas = bucket.ventas.filter((v) => v.fecha === fecha).sort((a, b) => String(a.hora).localeCompare(b.hora));
+    const ventas = bucket.ventas
+      .filter((v) => v.fecha === fecha && Store.cuentaEnCaja(v))
+      .sort((a, b) => String(a.hora).localeCompare(b.hora));
     const total = sumBy(ventas, 'importe');
 
     const porMetodo = ventas.reduce((acc, v) => {
@@ -495,7 +497,7 @@ const Reports = (() => {
     const bucket = Store.bucket();
     const enMes = (fecha) => String(fecha || '').startsWith(month);
 
-    const ventas = bucket.ventas.filter((v) => enMes(v.fecha));
+    const ventas = bucket.ventas.filter((v) => enMes(v.fecha) && Store.cuentaEnCaja(v));
     const total = sumBy(ventas, 'importe');
 
     // Agrupación por día para ver la evolución del mes.

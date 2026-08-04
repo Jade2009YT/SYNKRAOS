@@ -225,7 +225,13 @@ const Analisis = (() => {
     const desde = haceDias(observar);
 
     /* — Mermas: stock que baja sin haberse vendido — */
-    const mermas = (datos.movimientos || []).filter((m) => m && m.delta < 0 && String(m.fecha || '') >= desde);
+    // Hay que mirar el motivo, no solo el signo. Desde que el stock sale del
+    // libro de movimientos, las ventas también son apuntes negativos, y contar
+    // una venta como merma convertiría un buen servicio en una alarma.
+    const SIN_VENTA = new Set(['ajuste', 'merma']);
+    const mermas = (datos.movimientos || []).filter(
+      (m) => m && m.delta < 0 && SIN_VENTA.has(m.motivo || 'ajuste') && String(m.fecha || '') >= desde
+    );
     if (mermas.length) {
       const valor = redondear(mermas.reduce((s, m) => s + Math.abs(m.delta) * (Number(m.coste) || 0), 0));
       const unidades = mermas.reduce((s, m) => s + Math.abs(m.delta), 0);

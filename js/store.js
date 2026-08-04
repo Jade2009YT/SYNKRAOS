@@ -40,8 +40,9 @@ const Store = (() => {
     'vehiculos', 'ordenes',
     'alumnos', 'clases', 'asistencias', 'calificaciones', 'recibos',
     'dispositivos',
-    // Ajustes de stock hechos a mano. Sin este registro no se puede saber qué
-    // desapareció sin venderse, que es exactamente lo que se llama merma.
+    // El libro de entradas y salidas de almacén. Nació para poder calcular la
+    // merma —qué desapareció sin venderse— y ahora además es de donde sale el
+    // stock: ver `moverStock`.
     'movimientos',
   ];
 
@@ -708,7 +709,24 @@ const Store = (() => {
     for (const key of COLLECTIONS) {
       if (!Array.isArray(bucket[key])) bucket[key] = [];
     }
+    // Los productos que vengan de una versión anterior estrenan libro aquí:
+    // es el único sitio por el que pasan todos los negocios al abrirse.
+    estrenarLibroDeStock(bucket);
     return bucket;
+  }
+
+  /**
+   * Pasa a ser el negocio abierto.
+   *
+   * Va por aquí y no dentro de `normalizeBusiness` porque esa se usa también
+   * para dar de alta negocios y para fabricar los de ejemplo: si la moneda se
+   * aplicara ahí, la última ficha tocada le cambiaría los precios al negocio
+   * que está abierto en pantalla.
+   */
+  function abrirNegocio(business) {
+    currentBusiness = business ? normalizeBusiness(business) : null;
+    S.usarMoneda(currentBusiness?.config?.moneda || 'EUR');
+    return currentBusiness;
   }
 
   function normalizeBusiness(business) {
@@ -721,6 +739,10 @@ const Store = (() => {
       ventas: true,
       ...(business.config.notifications || {}),
     };
+    // Los negocios dados de alta antes de que existiera este ajuste se quedan
+    // en euros, que es lo que llevaban viendo: cambiarles la moneda por sorpresa
+    // sería peor que no tener el ajuste.
+    if (!S.MONEDAS[business.config.moneda]) business.config.moneda = 'EUR';
     return business;
   }
 
@@ -1148,7 +1170,7 @@ const Store = (() => {
       const user = data.synkraUsers.find((candidate) => candidate.id === session.userId);
       if (!user) return clearSession();
       currentUser = user;
-      currentBusiness = null;
+      abrirNegocio(null);
       return true;
     }
 
@@ -1157,14 +1179,14 @@ const Store = (() => {
     if (!user || !business || user.status === 'inactivo') return clearSession();
 
     currentUser = user;
-    currentBusiness = normalizeBusiness(business);
+    abrirNegocio(business);
     ensureBusinessData(business.id);
     return true;
   }
 
   function clearSession() {
     currentUser = null;
-    currentBusiness = null;
+    abrirNegocio(null);
     licenseGrant = null;
     S.storage.remove(SESSION_KEY);
     return false;
@@ -1476,6 +1498,156 @@ const Store = (() => {
     resumenDe = bucket;
     return mapa;
   }
+
+  /* ------------------------------------------------------ STOCK POR LIBRO -- */
+
+  /*
+     El stock no se puede guardar como un número y ya está.
+
+     Con dos camareros cobrando a la vez pasa esto: la tablet A vende 2
+     croquetas y escribe 38; la tablet B vende 3 y escribe 37. Las dos dicen la
+     verdad sobre lo que vieron. Al sincronizar, «gana el más reciente» se
+     queda con 37 o con 38, cuando la verdad son 35. Cada servicio pierde
+     existencias en silencio y el inventario deja de cuadrar con el almacén sin
+     que nadie sepa por qué.
+
+     La solución no es elegir mejor al ganador: es no tener que elegir. Cada
+     cambio de existencias se apunta como un movimiento con su propio
+     identificador, y el stock es la SUMA de los movimientos. Dos aparatos que
+     apuntan cosas distintas no se pisan: se juntan los dos apuntes y salen 35.
+     Sumar no depende del orden en que lleguen ni de qué reloj vaya adelantado.
+
+     Es el mismo camino que ya siguió la asistencia por la misma razón, y es
+     como funciona cualquier almacén de verdad: un libro de entradas y salidas,
+     no una cifra que se sobrescribe.
+
+     `producto.stock` sigue existiendo, pero pasa a ser una copia calculada
+     para poder pintar listas sin sumar el libro entero en cada fila.
+  */
+
+  const MOTIVOS_MOVIMIENTO = {
+    inicial: 'Existencias iniciales',
+    alta: 'Alta de producto',
+    venta: 'Venta',
+    anulacion: 'Anulación de venta',
+    compra: 'Entrada de mercancía',
+    ajuste: 'Ajuste manual',
+    merma: 'Merma o rotura',
+  };
+
+  /**
+   * Apunta un movimiento y deja el stock al día.
+   *
+   * `delta` en positivo entra y en negativo sale. No se comprueba aquí que no
+   * quede negativo a propósito: si el almacén dice -2, eso es justamente lo
+   * que hay que enseñarle al encargado, no esconderlo tras un cero.
+   */
+  function moverStock(productoId, delta, motivo = 'ajuste', referencia = null) {
+    const cantidad = Number(delta) || 0;
+    if (!productoId || !cantidad) return null;
+
+    const bucket = ensureBusinessData(currentBusiness?.id);
+    if (!bucket) return null;
+
+    const movimiento = {
+      id: S.uid('mov'),
+      productoId: String(productoId),
+      delta: cantidad,
+      motivo: MOTIVOS_MOVIMIENTO[motivo] ? motivo : 'ajuste',
+      referencia: referencia ? String(referencia) : null,
+      at: new Date().toISOString(),
+      // Día y hora sueltos además del sello completo: los informes agrupan por
+      // día, y `at` en UTC parte mal las jornadas que cruzan la medianoche.
+      fecha: S.today(),
+      hora: S.nowTime(),
+      por: currentUser?.id || null,
+    };
+    bucket.movimientos.push(movimiento);
+    touch('movimientos', movimiento);
+
+    const producto = bucket.productos.find((p) => p.id === productoId);
+    if (producto) {
+      producto.stock = (Number(producto.stock) || 0) + cantidad;
+      touch('productos', producto);
+    }
+    return movimiento;
+  }
+
+  /** Deja las existencias en un número concreto, apuntando la diferencia. */
+  function ajustarStock(productoId, destino, motivo = 'ajuste', referencia = null) {
+    const bucket = ensureBusinessData(currentBusiness?.id);
+    const producto = bucket?.productos.find((p) => p.id === productoId);
+    if (!producto) return null;
+    return moverStock(productoId, (Number(destino) || 0) - (Number(producto.stock) || 0), motivo, referencia);
+  }
+
+  /**
+   * Vuelve a calcular el stock de todos los productos sumando su libro.
+   *
+   * La llama la sincronización después de juntar lo que llega. Cada producto
+   * arranca de su apunte inicial, que se crea una sola vez y con identificador
+   * fijo (`mov_ini_<producto>`) precisamente para que dos aparatos que migren
+   * a la vez no lo apunten dos veces: al juntarse, el mismo identificador es
+   * el mismo apunte.
+   */
+  function recalcularStock(bucket) {
+    if (!bucket || !Array.isArray(bucket.productos)) return;
+    if (!Array.isArray(bucket.movimientos)) bucket.movimientos = [];
+
+    const sumas = new Map();
+    for (const movimiento of bucket.movimientos) {
+      if (!movimiento || !movimiento.productoId) continue;
+      sumas.set(movimiento.productoId, (sumas.get(movimiento.productoId) || 0) + (Number(movimiento.delta) || 0));
+    }
+    for (const producto of bucket.productos) {
+      if (!sumas.has(producto.id)) continue;
+      producto.stock = sumas.get(producto.id);
+    }
+  }
+
+  /**
+   * Da libro a los productos que aún no lo tienen.
+   *
+   * Los negocios dados de alta antes de esto llevan su stock como número
+   * suelto. Se convierte en el primer apunte del libro, con identificador
+   * deducido del producto para que la conversión sea la misma en todos los
+   * aparatos y no se duplique al sincronizar.
+   */
+  function estrenarLibroDeStock(bucket) {
+    if (!bucket || !Array.isArray(bucket.productos)) return 0;
+    if (!Array.isArray(bucket.movimientos)) bucket.movimientos = [];
+
+    const conLibro = new Set(bucket.movimientos.map((m) => m?.productoId));
+    let creados = 0;
+
+    for (const producto of bucket.productos) {
+      if (conLibro.has(producto.id)) continue;
+      const existencias = Number(producto.stock) || 0;
+      bucket.movimientos.push({
+        id: `mov_ini_${producto.id}`,
+        productoId: producto.id,
+        delta: existencias,
+        motivo: 'inicial',
+        referencia: null,
+        at: producto.updatedAt || new Date().toISOString(),
+        fecha: String(producto.updatedAt || S.today()).slice(0, 10),
+        hora: '00:00',
+        por: null,
+      });
+      creados += 1;
+    }
+    return creados;
+  }
+
+  /**
+   * ¿Esta venta cuenta para la caja?
+   *
+   * Una venta anulada sigue en la lista —se corrige con un apunte, no
+   * borrándola— pero no puede sumar en ningún total, ni en la caja del día, ni
+   * en el informe del mes, ni en la previsión. Está en un solo sitio para que
+   * no haya un total por ahí que se olvide de mirarlo.
+   */
+  const cuentaEnCaja = (venta) => Boolean(venta) && !venta.anulada;
 
   /** Recuento de un alumno con ceros, para no comprobar el null en cada uso. */
   const ASISTENCIA_CERO = { presente: 0, retraso: 0, justificada: 0, falta: 0, dias: 0 };
@@ -2556,7 +2728,7 @@ const Store = (() => {
     get user() { return currentUser; },
     set user(value) { currentUser = value; },
     get business() { return currentBusiness; },
-    set business(value) { currentBusiness = value ? normalizeBusiness(value) : null; },
+    set business(value) { abrirNegocio(value); },
     get grant() { return getGrant(); },
     set grant(value) { setGrant(value); },
     get planes() { return data.planes; },
@@ -2583,6 +2755,8 @@ const Store = (() => {
     // Asistencia (una hoja por día; ver el bloque ASISTENCIA)
     marcarAsistencia, hojaAsistencia, asistenciaDelDia, asistenciaDeAlumno,
     asistenciaResumen, absorberAsistencia, ASISTENCIA_CERO,
+    moverStock, ajustarStock, recalcularStock, estrenarLibroDeStock, MOTIVOS_MOVIMIENTO,
+    cuentaEnCaja,
 
     // Sincronización
     track, touch, pendingChanges, markSynced,

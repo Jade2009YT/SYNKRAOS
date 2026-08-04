@@ -305,6 +305,7 @@ const Sync = (() => {
   function aplicar(businessId, cambios) {
     const bucket = Store.ensureBusinessData(businessId);
     let aplicados = 0;
+    let tocadoElStock = false;
 
     for (const cambio of cambios) {
       // Lo que llega de fuera no se da por bueno. El servidor puede ser una
@@ -327,6 +328,7 @@ const Sync = (() => {
       if (cambio.op === 'delete') {
         if (indice >= 0) {
           lista.splice(indice, 1);
+          if (cambio.collection === 'movimientos' || cambio.collection === 'productos') tocadoElStock = true;
           aplicados += 1;
         }
         continue;
@@ -375,12 +377,36 @@ const Sync = (() => {
         const mio = String(lista[indice].updatedAt || '');
         const suyo = String(registro.updatedAt || '');
         if (mio > suyo) continue;
+
+        /*
+           Las existencias son la excepción, y no es un capricho.
+
+           «Gana el más reciente» vale para el nombre, el precio o los
+           alérgenos: son datos que alguien escribe entero y el último que lo
+           escribió sabe más. Con el stock es al revés. Dos tablets que venden
+           a la vez no se contradicen, cada una apunta una salida distinta, y
+           quedarse con una de las dos pierde la otra: 40 - 2 y 40 - 3 acaban
+           en 37 o en 38, nunca en los 35 que hay de verdad en el almacén.
+
+           Así que el número que viene de fuera se descarta y el bueno sale de
+           sumar el libro de movimientos, que sí se junta sin perder nada
+           porque cada apunte lleva su identificador. Se recalcula al final,
+           cuando ya han entrado todos los movimientos de esta tanda.
+        */
+        if (cambio.collection === 'productos') {
+          registro.stock = lista[indice].stock;
+          tocadoElStock = true;
+        }
         lista[indice] = registro;
       } else {
         lista.push(registro);
       }
+      if (cambio.collection === 'movimientos') tocadoElStock = true;
       aplicados += 1;
     }
+
+    // Ahora que están todos los apuntes, el stock vuelve a ser la suma.
+    if (tocadoElStock) Store.recalcularStock(bucket);
 
     return aplicados;
   }

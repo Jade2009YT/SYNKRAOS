@@ -208,7 +208,7 @@ const Views = (() => {
   function renderInicio() {
     const data = bucket();
     const today = S.today();
-    const ventasHoy = data.ventas.filter((v) => v.fecha === today);
+    const ventasHoy = data.ventas.filter((v) => v.fecha === today && Store.cuentaEnCaja(v));
     const totalHoy = ventasHoy.reduce((sum, v) => sum + (Number(v.importe) || 0), 0);
 
     const yesterday = new Date();
@@ -481,11 +481,13 @@ const Views = (() => {
 
   function renderVentas() {
     const today = S.today();
+    // Las anuladas se siguen enseñando en la lista, tachadas, pero no suman.
     const ventas = bucket().ventas.filter((v) => v.fecha === today).sort((a, b) => String(b.hora).localeCompare(a.hora));
-    const total = ventas.reduce((sum, v) => sum + (Number(v.importe) || 0), 0);
-    const ticketMedio = ventas.length ? total / ventas.length : 0;
+    const validas = ventas.filter(Store.cuentaEnCaja);
+    const total = validas.reduce((sum, v) => sum + (Number(v.importe) || 0), 0);
+    const ticketMedio = validas.length ? total / validas.length : 0;
 
-    const porMetodo = ventas.reduce((acc, v) => {
+    const porMetodo = validas.reduce((acc, v) => {
       acc[v.metodo] = (acc[v.metodo] || 0) + Number(v.importe || 0);
       return acc;
     }, {});
@@ -502,7 +504,7 @@ const Views = (() => {
         ],
       })}
       ${statGrid([
-        { icon: '💶', label: 'Facturado', value: money(total), sub: `${ventas.length} operaciones`, tone: 'ok' },
+        { icon: '💶', label: 'Facturado', value: money(total), sub: `${validas.length} operaciones`, tone: 'ok' },
         { icon: '🧾', label: 'Ticket medio', value: money(ticketMedio) },
         ...Object.entries(porMetodo).map(([metodo, importe]) => ({
           icon: metodo === 'efectivo' ? '💵' : metodo === 'tarjeta' ? '💳' : '📱',
@@ -514,11 +516,21 @@ const Views = (() => {
         ventas,
         (v) =>
           listRow({
+            // `title` y `meta` los escapa `listRow`, así que aquí va texto
+            // pelado; el tachado se pone con `badge`, que sí admite HTML.
             title: v.concepto,
             sub: `${v.hora} · ${S.capitalize(v.metodo)}`,
-            meta: v.createdBy ? `Registrada por ${staffName(v.createdBy)}` : '',
-            trailing: `<strong class="row__amount">${esc(money(v.importe))}</strong>`,
-            actions: [{ icon: '🗑️', label: 'Anular venta', action: 'ventas:delete', id: v.id, tone: 'danger' }],
+            // Una venta anulada tiene que decir por qué. Ese es justamente el
+            // motivo de no borrarla: sin el porqué escrito al lado, la
+            // corrección no vale como corrección.
+            meta: v.anulada
+              ? `Anulada: ${v.anulada.motivo}`
+              : v.createdBy ? `Registrada por ${staffName(v.createdBy)}` : '',
+            badge: v.anulada ? '<span class="badge badge--danger">Anulada</span>' : '',
+            trailing: v.anulada
+              ? `<s class="row__amount row__amount--anulada">${esc(money(v.importe))}</s>`
+              : `<strong class="row__amount">${esc(money(v.importe))}</strong>`,
+            actions: v.anulada ? [] : [{ icon: '🚫', label: 'Anular venta', action: 'ventas:delete', id: v.id, tone: 'danger' }],
           }),
         { icon: '💰', title: 'Aún no hay ventas hoy', text: 'Las ventas del TPV también aparecen aquí.', action: { label: 'Registrar venta', action: 'ventas:new' } }
       )}`;

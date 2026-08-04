@@ -85,9 +85,76 @@ const S = (() => {
     return f;
   }
 
-  const MONEDA = { style: 'currency', currency: 'EUR' };
+  /*
+     La moneda no puede ir fija.
 
-  const money = (amount) => formateador('numero', MONEDA).format(Number(amount) || 0);
+     Los dos primeros clientes están en Guinea Ecuatorial, que cobra en francos
+     CFA de África Central. Una caja registradora que enseña «22,87 €» donde la
+     cajera espera «15.000 FCFA» no se puede usar, por muy bien que calcule.
+
+     Y no es solo cambiar el símbolo: el franco CFA **no tiene decimales**. Un
+     céntimo de franco no existe, así que redondear a dos decimales inventa una
+     precisión que no está en la caja. `decimales` va por moneda, no por gusto.
+
+     El cambio con el euro es fijo por ley (1 € = 655,957 XAF), de modo que un
+     presupuesto se puede dar en las dos sin riesgo de tipo de cambio. Eso es
+     cosa del presupuesto; aquí dentro se trabaja en una sola moneda, la del
+     negocio.
+  */
+  const MONEDAS = {
+    EUR: { codigo: 'EUR', nombre: 'Euro', decimales: 2 },
+    XAF: { codigo: 'XAF', nombre: 'Franco CFA (África Central)', decimales: 0 },
+    USD: { codigo: 'USD', nombre: 'Dólar estadounidense', decimales: 2 },
+    GBP: { codigo: 'GBP', nombre: 'Libra esterlina', decimales: 2 },
+    MAD: { codigo: 'MAD', nombre: 'Dírham marroquí', decimales: 2 },
+  };
+
+  const MONEDA_POR_DEFECTO = 'EUR';
+  let monedaActual = MONEDAS[MONEDA_POR_DEFECTO];
+
+  /**
+   * Fija la moneda del negocio. La llama `Store` al abrir un negocio.
+   * Un código que no conocemos no rompe nada: se queda el anterior.
+   */
+  function usarMoneda(codigo) {
+    const elegida = MONEDAS[String(codigo || '').toUpperCase()];
+    if (elegida) monedaActual = elegida;
+    return monedaActual.codigo;
+  }
+
+  const monedaDelNegocio = () => monedaActual;
+
+  const money = (amount) =>
+    formateador('numero', {
+      style: 'currency',
+      currency: monedaActual.codigo,
+      minimumFractionDigits: monedaActual.decimales,
+      maximumFractionDigits: monedaActual.decimales,
+    }).format(Number(amount) || 0);
+
+  /**
+   * Redondea a la precisión real de la moneda.
+   *
+   * Hace falta al repartir: dividir una cuenta de 15.001 francos entre tres no
+   * puede dar 5.000,33 francos, porque esa moneda no llega ahí. Sin esto, las
+   * divisiones de cuenta cuadran en pantalla y no cuadran en el cajón.
+   */
+  const redondearMoneda = (amount) => {
+    const factor = 10 ** monedaActual.decimales;
+    return Math.round((Number(amount) || 0) * factor) / factor;
+  };
+
+  /**
+   * Redondea hacia arriba a la precisión de la moneda.
+   *
+   * Al repartir una cuenta hay que subir, no bajar: 30 € entre 7 son 4,285…, y
+   * cobrando 4,28 a cada uno la mesa nunca termina de pagarse. Se cobra 4,29 y
+   * el último paga lo que quede, que es menos.
+   */
+  const techoMoneda = (amount) => {
+    const factor = 10 ** monedaActual.decimales;
+    return Math.ceil((Number(amount) || 0) * factor) / factor;
+  };
 
   const number = (value, digits = 0) =>
     formateador('numero', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Number(value) || 0);
@@ -1416,6 +1483,7 @@ const S = (() => {
     $, $$, el, esc, render,
     parseCsv, columnaCsv, numeroCsv, readFileSmart, pickFile,
     uid, money, number, today, nowTime, parseDate, formatDate, formatDateLong,
+    MONEDAS, usarMoneda, monedaDelNegocio, redondearMoneda, techoMoneda,
     minutesBetween, formatDuration, capitalize, normalize, compararTexto, sha256Hex, debounce,
     storage, almacen, pedirEspacioPermanente, medirEspacio,
     toast, beep, Modal, confirm: confirmDialog, formModal, signatureModal, signatureSvg,

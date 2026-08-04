@@ -12,6 +12,19 @@
 
   const { $, esc, money } = S;
 
+  /**
+   * Código de la moneda del negocio, para las etiquetas de los formularios.
+   *
+   * Se pide en el momento de dibujar y no se guarda en una constante: la
+   * moneda cambia al abrir otro negocio, y una etiqueta que se hubiera
+   * quedado con el símbolo del anterior pediría euros donde se cobran francos.
+   *
+   * Solo lo usan las pantallas del negocio. La tarifa de Synkra, sus facturas
+   * y sus nóminas siguen en euros a propósito: eso lo factura Synkra desde
+   * España, no el cliente desde su local.
+   */
+  const moneda = () => S.monedaDelNegocio().codigo;
+
   let currentView = null;
   let clockTimer = null;
 
@@ -1070,7 +1083,7 @@
         title: 'Registrar venta',
         fields: [
           { name: 'concepto', label: 'Concepto', type: 'text', required: true, placeholder: 'Producto o servicio' },
-          { name: 'importe', label: 'Importe (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
+          { name: 'importe', label: `Importe (${moneda()})`, type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
           {
             name: 'metodo', label: 'Método de pago', type: 'select', width: 'half',
             options: [
@@ -1097,11 +1110,64 @@
       commit(`Venta de ${money(values.importe)} registrada`);
     });
 
+    /**
+     * Anula una venta sin borrarla.
+     *
+     * Antes esto la quitaba de la lista, y eso está mal por dos motivos
+     * distintos y los dos serios.
+     *
+     * El primero es de almacén: la venta había descontado género, y al
+     * desaparecer nadie lo devolvía. El inventario se quedaba corto para
+     * siempre y sin rastro de por qué.
+     *
+     * El segundo es de contabilidad. Un apunte que se esfuma cambia el total
+     * del día sin dejar constancia, y eso es justo lo que ninguna inspección
+     * acepta: los registros de venta se corrigen con un apunte que dice «esta
+     * venta queda anulada», no haciéndolos desaparecer. Vendemos trazabilidad
+     * y registro encadenado; borrar ventas era lo único de la aplicación que
+     * remaba en contra de ese argumento.
+     *
+     * Así que la venta se queda, marcada, y se apunta su contraria.
+     */
     S.action('ventas:delete', async ({ id }) => {
-      if (!(await confirmDelete('esta venta'))) return;
-      removeFrom('ventas', id);
-      Store.logAction('venta_delete', `Venta ${id} anulada`);
-      commit('Venta anulada');
+      const venta = findIn('ventas', id);
+      if (!venta) return;
+      if (venta.anulada) return S.toast('Esta venta ya estaba anulada.', 'info');
+
+      const motivo = await S.formModal({
+        title: 'Anular venta',
+        subtitle: `${venta.concepto || 'Venta'} · ${money(venta.total ?? venta.importe ?? 0)}`,
+        size: 'sm',
+        borrador: false,
+        fields: [
+          {
+            name: 'motivo', label: '¿Por qué se anula?', type: 'text', required: true,
+            placeholder: 'Ej. cobrada dos veces, error de importe…',
+            hint: 'Queda escrito en el registro. No se borra nada.',
+          },
+        ],
+        submitLabel: 'Anular la venta',
+        submitTone: 'danger',
+      });
+      if (!motivo) return;
+
+      venta.anulada = {
+        motivo: motivo.motivo,
+        at: new Date().toISOString(),
+        por: Store.user?.id || null,
+      };
+      Store.touch('ventas', venta);
+
+      // Y el género vuelve al almacén, apunte por apunte.
+      let devueltas = 0;
+      for (const linea of venta.items || []) {
+        if (!linea.productId) continue;
+        Store.moverStock(linea.productId, Number(linea.quantity) || 0, 'anulacion', venta.id);
+        devueltas += Number(linea.quantity) || 0;
+      }
+
+      Store.logAction('venta_anular', `Venta ${id} anulada: ${motivo.motivo}`);
+      commit(devueltas ? `Venta anulada. ${devueltas} uds. devueltas al stock.` : 'Venta anulada.');
     });
 
     S.action('ventas:export', () => {
@@ -1110,7 +1176,7 @@
       if (!ventas.length) return S.toast('No hay ventas que exportar hoy.', 'warning');
 
       const rows = [
-        ['Hora', 'Concepto', 'Método', 'Importe (€)'],
+        ['Hora', 'Concepto', 'Método', `Importe (${moneda()})`],
         ...ventas.map((v) => [v.hora, v.concepto, v.metodo, Number(v.importe).toFixed(2)]),
         [],
         ['', '', 'TOTAL', ventas.reduce((sum, v) => sum + Number(v.importe || 0), 0).toFixed(2)],
@@ -1217,7 +1283,7 @@
           submitLabel: 'Cobrar',
           fields: [
             {
-              name: 'entregado', label: 'Entregado por el cliente (€)', type: 'number', required: true,
+              name: 'entregado', label: `Entregado por el cliente (${moneda()})`, type: 'number', required: true,
               min: 0, step: '0.01',
               validate: (value) => (value < total ? `Importe insuficiente, faltan ${money(total - value)}` : null),
             },
@@ -1241,9 +1307,10 @@
         createdAt: new Date().toISOString(),
       });
 
+      // Cada salida se apunta en el libro en vez de reescribir el número: dos
+      // cajas cobrando a la vez suman sus dos apuntes, y ninguna pisa a la otra.
       for (const line of lines) {
-        const producto = bucket.productos.find((p) => p.id === line.productId);
-        if (producto) producto.stock = Math.max(0, Number(producto.stock) - line.quantity);
+        Store.moverStock(line.productId, -Number(line.quantity), 'venta', venta.id);
       }
 
       Views.ui.posTicket = [];
@@ -1263,21 +1330,27 @@
    * roturas, caducados, lo que se lleva alguien— y es de lo que más margen se
    * come sin que nadie lo mire.
    */
-  function anotarMovimiento(producto, delta, motivo = '') {
-    if (!delta) return;
-    Store.bucket().movimientos.push({
-      id: S.uid('mov'),
-      productoId: producto.id,
+  /**
+   * Apunta un movimiento de almacén.
+   *
+   * Delega en `Store.moverStock`, que es quien manda: el stock del producto es
+   * la suma de su libro, no un número que se escriba aparte. Aquí se añade lo
+   * que hace falta para los informes y que el libro por sí solo no sabe: el
+   * nombre y el coste **del momento**, porque si mañana cambia el coste el
+   * histórico tiene que seguir diciendo lo que costó entonces.
+   */
+  function anotarMovimiento(producto, delta, motivo = 'ajuste') {
+    if (!delta) return null;
+    const movimiento = Store.moverStock(producto.id, Number(delta), motivo || 'ajuste');
+    if (!movimiento) return null;
+    Object.assign(movimiento, {
       nombre: producto.nombre,
-      delta,
-      // Se guarda el coste del momento: si mañana cambia, el histórico tiene
-      // que seguir diciendo lo que costó entonces.
       coste: Number(producto.coste) || 0,
-      motivo,
       fecha: S.today(),
       hora: S.nowTime(),
       by: Store.user?.id,
     });
+    return movimiento;
   }
 
   /**
@@ -1291,11 +1364,11 @@
     { name: 'categoria', label: 'Categoría', type: 'text', placeholder: 'Ej. Bebidas, Herramientas…' },
     { name: 'stock', label: 'Stock actual', type: 'number', required: true, min: 0, width: 'half' },
     { name: 'min', label: 'Stock mínimo', type: 'number', required: true, min: 0, width: 'half', hint: 'Avisaremos al bajar de aquí' },
-    { name: 'precio', label: 'Precio de venta (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
+    { name: 'precio', label: `Precio de venta (${moneda()})`, type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
     // El coste es lo que convierte «he vendido mucho» en «he ganado dinero».
     // Opcional a propósito: quien no lo sepa todavía puede rellenarlo después.
     {
-      name: 'coste', label: 'Coste (€)', type: 'number', min: 0, step: '0.01', width: 'half',
+      name: 'coste', label: `Coste (${moneda()})`, type: 'number', min: 0, step: '0.01', width: 'half',
       hint: 'Lo que te cuesta a ti. Con esto calculamos el margen',
     },
     ...(Store.hasModule('kitchen')
@@ -1326,7 +1399,12 @@
       });
       if (!values) return;
 
-      Store.bucket().productos.push({ id: S.uid('prd'), ...values, createdAt: new Date().toISOString() });
+      const nuevo = { id: S.uid('prd'), ...values, stock: 0, createdAt: new Date().toISOString() };
+      Store.bucket().productos.push(nuevo);
+      Store.touch('productos', nuevo);
+      // Las existencias con las que se da de alta son el primer apunte de su
+      // libro, no un número escrito en la ficha.
+      Store.moverStock(nuevo.id, Number(values.stock) || 0, 'alta');
       commit('Producto añadido');
       if (values.stock <= values.min && Store.business.config.notifications.stock) {
         S.toast(`${values.nombre} ya está por debajo del mínimo.`, 'warning');
@@ -1343,7 +1421,12 @@
         submitLabel: 'Guardar cambios',
       });
       if (!values) return;
-      Object.assign(producto, values, { updatedAt: new Date().toISOString() });
+      // El stock del formulario no se copia encima: se apunta la diferencia,
+      // que es lo que sabe viajar sin perderse al sincronizar.
+      const { stock, ...ficha } = values;
+      Object.assign(producto, ficha, { updatedAt: new Date().toISOString() });
+      Store.touch('productos', producto);
+      Store.ajustarStock(producto.id, Number(stock) || 0, 'ajuste');
       commit('Producto actualizado');
     });
 
@@ -1358,7 +1441,6 @@
       if (!producto) return;
       const next = Number(producto.stock) + Number(delta);
       if (next < 0) return;
-      producto.stock = next;
       anotarMovimiento(producto, Number(delta));
       Store.save();
       refresh();
@@ -1383,7 +1465,7 @@
           { value: 'admin', label: 'Administrador' },
         ],
       },
-      { name: 'salary', label: 'Salario bruto mensual (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
+      { name: 'salary', label: `Salario bruto mensual (${moneda()})`, type: 'number', min: 0, step: '0.01', width: 'half' },
       {
         name: 'status', label: 'Estado', type: 'select', width: 'half',
         options: [
@@ -1532,7 +1614,7 @@
           { name: 'horas', label: 'Horas semanales', type: 'number', required: true, min: 1, max: 48, width: 'half' },
           { name: 'fechaInicio', label: 'Fecha de inicio', type: 'date', required: true, width: 'half' },
           { name: 'fechaFin', label: 'Fecha de fin', type: 'date', width: 'half', hint: 'Vacío si es indefinido' },
-          { name: 'salario', label: 'Salario bruto mensual (€)', type: 'number', required: true, min: 0, step: '0.01' },
+          { name: 'salario', label: `Salario bruto mensual (${moneda()})`, type: 'number', required: true, min: 0, step: '0.01' },
           { name: 'archivo', label: 'Documento PDF', type: 'file', accept: '.pdf', hint: 'Solo se guarda el nombre del archivo' },
         ],
         values: { tipo: 'indefinido', horas: 40, fechaInicio: S.today() },
@@ -1588,7 +1670,7 @@
     const serviceFields = [
       { name: 'nombre', label: 'Nombre del servicio', type: 'text', required: true },
       { name: 'descripcion', label: 'Descripción', type: 'textarea', rows: 2 },
-      { name: 'precio', label: 'Precio (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
+      { name: 'precio', label: `Precio (${moneda()})`, type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
       { name: 'duracion', label: 'Duración (min)', type: 'number', required: true, min: 5, step: 5, width: 'half' },
     ];
 
@@ -2095,9 +2177,9 @@
         borrador: false,
         fields: [
           { name: 'metodo', label: 'Forma de pago', type: 'select', options: METODOS, value: 'tarjeta' },
-          { name: 'propina', label: 'Propina (€)', type: 'number', min: 0, step: '0.01', width: 'half', hint: 'Opcional' },
+          { name: 'propina', label: `Propina (${moneda()})`, type: 'number', min: 0, step: '0.01', width: 'half', hint: 'Opcional' },
           {
-            name: 'entregado', label: 'Entregado en efectivo (€)', type: 'number', min: 0, step: '0.01', width: 'half',
+            name: 'entregado', label: `Entregado en efectivo (${moneda()})`, type: 'number', min: 0, step: '0.01', width: 'half',
             hint: 'Solo si paga en efectivo, para calcular el cambio',
           },
         ],
@@ -2171,9 +2253,11 @@
       if (!reparto) return;
 
       const personas = Math.max(2, Number(reparto.personas) || 2);
-      // Al alza: repartir 30 € entre 3 da 10,00 y cierra; entre 7 daría 4,285…
-      // Redondeando a la baja la cuenta nunca llegaría a cero.
-      const parte = Math.ceil((cuenta.pendiente / personas) * 100) / 100;
+      // Al alza y con la precisión de la moneda del negocio: repartir 30 € entre
+      // 3 da 10,00 y cierra; entre 7 daría 4,285… y redondeando a la baja la
+      // cuenta no llegaría nunca a cero. En francos CFA, que no tienen
+      // céntimos, la parte sube al franco entero por la misma razón.
+      const parte = S.techoMoneda(cuenta.pendiente / personas);
 
       const cobro = await pedirCobro({
         titulo: `1 de ${personas} · mesa ${cuenta.mesa.numero}`,
@@ -2764,7 +2848,7 @@
       if (!equipo.length) return S.toast('No hay personas activas que exportar.', 'warning');
 
       const rows = [
-        ['Persona', 'Puesto', 'Horas', 'Horas extra', 'Base (€)', 'Extra (€)', 'Total (€)'],
+        ['Persona', 'Puesto', 'Horas', 'Horas extra', `Base (${moneda()})`, `Extra (${moneda()})`, `Total (${moneda()})`],
         ...equipo.map((user) => {
           const n = buildNomina(user, month);
           return [
@@ -2886,7 +2970,7 @@
         size: 'sm',
         submitLabel: 'Registrar',
         fields: [
-          { name: 'importe', label: 'Importe gastado (€)', type: 'number', required: true, min: 0, step: '0.01' },
+          { name: 'importe', label: `Importe gastado (${moneda()})`, type: 'number', required: true, min: 0, step: '0.01' },
           { name: 'registrarVenta', label: 'Registrar también como venta', type: 'checkbox', value: true },
         ],
       });
@@ -3159,7 +3243,7 @@
 
         for (const linea of orden.lineas.filter((l) => l.tipo === 'pieza')) {
           const producto = bucket.productos.find((p) => p.id === linea.refId);
-          if (producto) producto.stock = Math.max(0, Number(producto.stock) - linea.cantidad);
+          if (producto) Store.moverStock(producto.id, -Number(linea.cantidad), 'venta', orden.id);
         }
       }
 
@@ -3381,7 +3465,7 @@
       { name: 'tutorTelefono', label: 'Teléfono de contacto', type: 'tel', width: 'half' },
       { name: 'tutorEmail', label: 'Correo de la familia', type: 'email' },
       {
-        name: 'cuota', label: 'Cuota mensual (€)', type: 'number', min: 0, step: '0.01', width: 'half',
+        name: 'cuota', label: `Cuota mensual (${moneda()})`, type: 'number', min: 0, step: '0.01', width: 'half',
         hint: 'Se usa al emitir los recibos del mes',
       },
       {
@@ -3847,7 +3931,7 @@
         title: `Cobrar a ${Views.alumnoName(recibo.alumnoId)}`,
         size: 'sm',
         fields: [
-          { name: 'importe', label: 'Importe (€)', type: 'number', required: true, min: 0, step: '0.01' },
+          { name: 'importe', label: `Importe (${moneda()})`, type: 'number', required: true, min: 0, step: '0.01' },
           {
             name: 'metodo', label: 'Forma de pago', type: 'select',
             options: [
@@ -5629,16 +5713,37 @@
           { name: 'address', label: 'Dirección', type: 'text' },
           { name: 'phone', label: 'Teléfono', type: 'tel', width: 'half' },
           { name: 'email', label: 'Email de contacto', type: 'email', width: 'half' },
+          {
+            name: 'moneda',
+            label: 'Moneda',
+            type: 'select',
+            width: 'half',
+            options: Object.values(S.MONEDAS).map((m) => ({ value: m.codigo, label: `${m.nombre} (${m.codigo})` })),
+            hint: 'Con la que cobra el negocio a sus clientes.',
+          },
         ],
-        values: business,
+        values: { ...business, moneda: business.config.moneda },
         submitLabel: 'Guardar',
       });
       if (!values) return;
 
-      Object.assign(business, values);
+      // La moneda vive en `config`, no suelta en la ficha: si se colara en el
+      // objeto plano, la siguiente edición la guardaría dos veces y la de
+      // `config` —la que se lee de verdad— se quedaría atrás.
+      const { moneda, ...ficha } = values;
+      Object.assign(business, ficha);
+      business.config.moneda = moneda;
+      S.usarMoneda(moneda);
+
       const stored = Store.data.businesses.find((candidate) => candidate.id === business.id);
-      if (stored) Object.assign(stored, values);
+      if (stored) {
+        Object.assign(stored, ficha);
+        stored.config = stored.config || {};
+        stored.config.moneda = moneda;
+      }
       $('#brand-name').textContent = business.name;
+      // `commit` repinta, que es lo que hace falta para que los importes ya
+      // dibujados dejen de llevar el símbolo viejo.
       commit('Datos actualizados');
     });
 
