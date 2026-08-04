@@ -18,7 +18,7 @@
 
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
-import { readFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { join, extname, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -105,11 +105,57 @@ async function ir(vista) {
   await p.waitForTimeout(700);
 }
 
+/*
+   Las capturas salen en PNG a 2560 px porque el navegador las hace así, pero
+   eso no puede ser lo que se publica: seis PNG de ese tamaño son dos megas de
+   página, y esta web la va a abrir gente con la línea de Guinea — que es
+   justamente el argumento de venta.
+
+   Se reescalan a 1880 px —el hueco más grande donde se enseñan mide 940, así
+   que con el doble sobra hasta en pantallas de retina— y se guardan en WebP,
+   que con capturas de interfaz baja del PNG más de un 80 % sin que se note.
+
+   Se hace dentro del propio navegador, con un lienzo, para no depender de que
+   estén instalados ImageMagick o sharp. Aquí no lo están.
+*/
+const ANCHO_PUBLICADO = 1880;
+const CALIDAD = 0.82;
+
+async function comprimir(rutaPng) {
+  const datos = readFileSync(rutaPng).toString('base64');
+  const webp = await p.evaluate(
+    async ([base64, ancho, calidad]) =>
+      new Promise((listo) => {
+        const img = new Image();
+        img.onload = () => {
+          const escala = Math.min(1, ancho / img.width);
+          const lienzo = document.createElement('canvas');
+          lienzo.width = Math.round(img.width * escala);
+          lienzo.height = Math.round(img.height * escala);
+          const ctx = lienzo.getContext('2d');
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, lienzo.width, lienzo.height);
+          listo(lienzo.toDataURL('image/webp', calidad).split(',')[1]);
+        };
+        img.src = `data:image/png;base64,${base64}`;
+      }),
+    [datos, ANCHO_PUBLICADO, CALIDAD]
+  );
+  return Buffer.from(webp, 'base64');
+}
+
 async function fotografiar(nombre, titulo) {
-  const archivo = join(DESTINO, `${nombre}.png`);
-  await p.screenshot({ path: archivo });
-  const kb = Math.round(statSync(archivo).size / 1024);
-  console.log(`  ✓ ${nombre}.png · ${kb} KB · ${titulo}`);
+  const temporal = join(DESTINO, `${nombre}.png`);
+  await p.screenshot({ path: temporal });
+
+  const antes = statSync(temporal).size;
+  const comprimida = await comprimir(temporal);
+  writeFileSync(join(DESTINO, `${nombre}.webp`), comprimida);
+  unlinkSync(temporal);
+
+  const kb = Math.round(comprimida.length / 1024);
+  const ahorro = Math.round((1 - comprimida.length / antes) * 100);
+  console.log(`  ✓ ${nombre}.webp · ${kb} KB (−${ahorro} %) · ${titulo}`);
 }
 
 console.log('\nCapturando SynkraOS…\n');
@@ -160,8 +206,11 @@ await movil.goto(`${url}/index.html`, { waitUntil: 'domcontentloaded' });
 await movil.waitForTimeout(600);
 await movil.waitForSelector('#app:not([hidden])', { timeout: 20000 }).catch(() => {});
 await movil.waitForTimeout(600);
-await movil.screenshot({ path: join(DESTINO, 'movil.png') });
-console.log('  ✓ movil.png · la misma aplicación en un teléfono');
+const temporalMovil = join(DESTINO, 'movil.png');
+await movil.screenshot({ path: temporalMovil });
+writeFileSync(join(DESTINO, 'movil.webp'), await comprimir(temporalMovil));
+unlinkSync(temporalMovil);
+console.log('  ✓ movil.webp · la misma aplicación en un teléfono');
 
 if (errores.length) {
   console.log(`\n⚠ ${errores.length} errores de JavaScript durante la captura:`);

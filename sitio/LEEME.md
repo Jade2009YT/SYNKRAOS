@@ -179,6 +179,18 @@ Y hay tres cosas nuevas:
    imagen profesional resta. `hola@synkraos.es` no cuesta casi nada y cambia
    cómo te lee un cliente.
 
+### Las capturas
+
+En `assets/capturas/` hay capturas **reales** de SynkraOS: no son montajes ni
+maquetas. Se generan con `node promo/capturas.mjs`, que abre la aplicación de
+verdad con los datos de ejemplo y la fotografía. Si algún día cambia el diseño
+de la app, vuelve a ejecutarlo y se actualizan solas.
+
+Van en WebP a 1880 px de ancho: pesan **257 KB entre las cuatro** en vez de los
+1,4 MB que ocupaban en PNG. Importa más de lo que parece — el argumento de
+venta es que esto funciona con mala conexión, y llegar con dos megas de
+imágenes lo desmiente antes de que nadie lea nada.
+
 ### Una nota sobre las cookies
 
 Comprobado: esta web **no pone ni una cookie** y no carga nada de servidores

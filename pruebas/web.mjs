@@ -91,13 +91,34 @@ await p.waitForTimeout(1200);
 await p.evaluate(() => window.scrollTo(0, 0));
 
 const capturas = await p.$$eval('img[src^="assets/capturas/"]', (n) =>
-  n.map((x) => ({ src: x.getAttribute('src'), alt: (x.getAttribute('alt') || '').length, cargada: x.complete && x.naturalWidth > 0 }))
+  n.map((x) => ({
+    src: x.getAttribute('src'),
+    alt: (x.getAttribute('alt') || '').length,
+    cargada: x.complete && x.naturalWidth > 0,
+    // Si el `width`/`height` declarado no coincide con el real, el navegador
+    // reserva un hueco de otra forma y la página pega un salto al cargar.
+    declaradoBien: Number(x.getAttribute('width')) === x.naturalWidth,
+  }))
 );
 paso('la portada enseña capturas reales del producto', capturas.length >= 4, `${capturas.length} capturas`);
 paso('y todas cargan de verdad', capturas.every((c) => c.cargada),
   capturas.filter((c) => !c.cargada).map((c) => c.src).join(', ') || 'todas');
 paso('cada una lleva texto alternativo que describe lo que se ve',
   capturas.every((c) => c.alt > 40), `mínimo ${Math.min(...capturas.map((c) => c.alt))} caracteres`);
+paso('y declara su tamaño real, para que la página no dé un salto al cargar',
+  capturas.every((c) => c.declaradoBien),
+  capturas.filter((c) => !c.declaradoBien).map((c) => c.src).join(', ') || 'todas');
+
+// Pesar la página importa aquí más que en otras webs: el argumento de venta es
+// que esto funciona con mala conexión, y llegar con dos megas de capturas lo
+// desmiente antes de que nadie lea nada.
+const pesoCapturas = await p.evaluate(() =>
+  performance.getEntriesByType('resource')
+    .filter((r) => r.name.includes('/capturas/'))
+    .reduce((t, r) => t + (r.encodedBodySize || 0), 0)
+);
+paso('las capturas pesan menos de 400 KB entre todas',
+  pesoCapturas > 0 && pesoCapturas < 400 * 1024, `${Math.round(pesoCapturas / 1024)} KB`);
 
 /* ------------------------------------- 3. Las páginas legales se alcanzan */
 
