@@ -129,6 +129,7 @@ const Views = (() => {
     periodo: '1',
     recibosMes: new Date().toISOString().slice(0, 7),
     posTicket: [],
+    albaran: { estado: 'vacio', fase: '', progreso: 0, resultado: null, marcadas: new Set() },
     salaVista: 'plano',
     salaEditando: false,
     selectedMesa: null,
@@ -799,6 +800,118 @@ const Views = (() => {
               title: 'Faltan días medidos',
               text: 'Con una semana de ventas ya se puede empezar a comparar.',
             })
+      )}`;
+  }
+
+  /**
+   * Leer un albarán con la cámara.
+   *
+   * Existe porque la pantalla de Rentabilidad no vale nada si nadie mete los
+   * costes, y nadie los mete a mano. Aquí se hace una foto y salen propuestos.
+   *
+   * Nada se guarda sin que alguien lo mire. No es desconfianza en el
+   * reconocimiento: un coste mal leído se propaga al margen, a la lista de la
+   * compra y a las decisiones del dueño, y para cuando se nota ya lleva
+   * semanas mintiendo. Revisar seis líneas cuesta veinte segundos.
+   */
+  function renderAlbaran() {
+    const a = ui.albaran;
+
+    const cabecera = pageHeader({
+      title: 'Leer albarán',
+      subtitle: 'Una foto del albarán y los costes se rellenan solos',
+    });
+
+    if (a.estado === 'trabajando') {
+      return `
+        ${cabecera}
+        ${section(
+          'Leyendo…',
+          `<p class="panel__text">${esc(a.fase || 'preparando')}…</p>
+           <div class="gauge"><div class="gauge__fill" style="width:${Math.round((a.progreso || 0) * 100)}%"></div></div>
+           <p class="field__hint">Todo esto ocurre dentro de esta tablet: la foto no sale de aquí
+           y funciona igual sin conexión. En un aparato modesto tarda entre cinco y quince segundos.</p>`
+        )}`;
+    }
+
+    if (a.estado !== 'revisando') {
+      return `
+        ${cabecera}
+        ${emptyState({
+          icon: '📸',
+          title: 'Haz una foto del albarán',
+          text: 'Ponlo sobre una superficie lisa, con luz y de frente. Se leerán los productos, las unidades y los precios de compra.',
+          action: { label: 'Hacer foto', action: 'albaran:foto' },
+        })}
+        ${section(
+          'Cómo funciona',
+          `<p class="panel__text">El reconocimiento va dentro de la aplicación. No se manda nada a internet,
+          no hay que contratar nada y no cuesta nada por foto — ni ahora ni dentro de diez años.</p>
+          <p class="panel__text">Los precios de compra de tus proveedores son tu margen.
+          No salen de este aparato.</p>`
+        )}`;
+    }
+
+    const lineas = a.resultado.lineas || [];
+    const marcadas = lineas.filter((l, i) => a.marcadas.has(i) && l.productoId).length;
+
+    const filas = lineas
+      .map((l, i) => {
+        const marcada = a.marcadas.has(i);
+        const cambia = l.costeActual !== null && Math.abs(l.costeActual - l.precio) > 0.005;
+        return `
+        <div class="alb__fila ${l.fiable ? '' : 'no-cuadra'} ${marcada ? 'is-marcada' : ''}">
+          <button class="alb__check" data-action="albaran:marcar" data-id="${i}"
+                  aria-pressed="${marcada}" aria-label="Incluir esta línea">${marcada ? '✓' : ''}</button>
+          <div class="alb__leido">
+            <strong>${esc(l.nombre)}</strong>
+            <span>${esc(l.unidades)} × ${esc(money(l.precio))} = ${esc(money(l.importe))}${l.codigo ? ` · ${esc(l.codigo)}` : ''}</span>
+            ${l.corregido ? '<em class="alb__aviso">coma decimal repuesta al cuadrar las cuentas</em>' : ''}
+            ${!l.fiable ? '<em class="alb__aviso alb__aviso--mal">las cuentas no cuadran, revísala</em>' : ''}
+          </div>
+          <div class="alb__destino">
+            <button class="btn btn--ghost btn--sm" data-action="albaran:asignar" data-id="${i}">
+              ${l.productoId ? esc(l.productoNombre) : '⚠️ Elegir producto'}
+            </button>
+            ${
+              l.productoId
+                ? `<span class="alb__coste">${
+                    cambia
+                      ? `${esc(money(l.costeActual))} → <b>${esc(money(l.precio))}</b>`
+                      : `sin cambio (${esc(money(l.precio))})`
+                  }</span>`
+                : '<span class="alb__coste">sin asignar</span>'
+            }
+          </div>
+        </div>`;
+      })
+      .join('');
+
+    const r = a.resultado;
+    return `
+      ${cabecera}
+      ${statGrid([
+        { icon: '🏭', label: 'Proveedor', value: r.proveedor ? r.proveedor.slice(0, 22) : '—' },
+        { icon: '📅', label: 'Fecha', value: r.fecha || '—' },
+        { icon: '📋', label: 'Líneas leídas', value: String(lineas.length) },
+        { icon: '✅', label: 'Se aplicarán', value: String(marcadas), tone: marcadas ? 'ok' : 'muted' },
+      ])}
+      ${section(
+        'Revisa antes de guardar',
+        `<div class="alb">${filas || '<p class="panel__text">No se ha reconocido ninguna línea de producto.</p>'}</div>
+         <div class="panel__actions">
+           <button class="btn btn--primary" data-action="albaran:aplicar" ${marcadas ? '' : 'disabled'}>
+             💾 Actualizar ${esc(marcadas)} coste${marcadas === 1 ? '' : 's'}
+           </button>
+           <button class="btn btn--ghost" data-action="albaran:foto">📸 Otra foto</button>
+           <button class="btn btn--ghost" data-action="albaran:descartar">Descartar</button>
+         </div>`
+      )}
+      ${section(
+        'Texto reconocido',
+        `<pre class="alb__texto">${esc(r.texto || '')}</pre>
+         <p class="field__hint">Si algo se ha leído mal, aquí se ve por qué.
+         El ángulo detectado fue ${esc((r.angulo || 0).toFixed(1))}°.</p>`
       )}`;
   }
 
@@ -4054,6 +4167,7 @@ const Views = (() => {
     // para quien está detrás del mostrador.
     rentabilidad: { label: 'Rentabilidad', icon: '📈', roles: ['admin'], module: 'inventory', render: renderRentabilidad },
     prevision:   { label: 'Previsión', icon: '🔮', roles: ['admin'], module: 'inventory', render: renderPrevision },
+    albaran:     { label: 'Leer albarán', icon: '📸', roles: ['admin'], module: 'inventory', render: renderAlbaran },
     mesas:       { label: 'Sala', icon: '🍽️', roles: ['admin', 'empleado'], module: 'kitchen', render: renderMesas },
     cocina:      { label: 'Cocina', icon: '🍳', roles: ['admin', 'empleado'], module: 'kitchen', render: renderCocina },
     // Fuera de MENU_ORDER a propósito: se entra desde Cocina, no desde el menú.
@@ -4106,7 +4220,7 @@ const Views = (() => {
   const MENU_ORDER = {
     admin: [
       'inicio', 'agenda', 'alumnos', 'asistencia', 'notas', 'recibos',
-      'vehiculos', 'ordenes', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario', 'prevision', 'rentabilidad',
+      'vehiculos', 'ordenes', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario', 'albaran', 'prevision', 'rentabilidad',
       'clientes', 'servicios', 'equipo', 'turnos', 'tareas', 'ausencias', 'nominasAdmin',
       'bandeja', 'contratos', 'soporte', 'ajustes',
     ],
@@ -4135,7 +4249,7 @@ const Views = (() => {
    * toque, y en el móvil siguen saliendo en «Más».
    */
   const AVANZADAS = new Set([
-    'ventas', 'servicios', 'clientes', 'delivery', 'rentabilidad',
+    'ventas', 'servicios', 'clientes', 'delivery', 'rentabilidad', 'albaran',
     'equipo', 'turnos', 'tareas', 'ausencias', 'nominasAdmin', 'nominas',
     'bandeja', 'contratos', 'documentos', 'vacaciones', 'mensajes',
     // Soporte también: la administración ya tiene el botón flotante de

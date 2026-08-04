@@ -2278,6 +2278,142 @@
       Reports.comanda(pedido);
     });
 
+    /* — Leer albaranes con la cámara — */
+
+    /**
+     * Abre la cámara (o el carrete) y lee el albarán.
+     *
+     * `capture="environment"` hace que en una tablet se abra directamente la
+     * cámara trasera en vez del selector de archivos, que es lo que quiere
+     * quien tiene el papel en la mano.
+     */
+    S.action('albaran:foto', async () => {
+      const entrada = document.createElement('input');
+      entrada.type = 'file';
+      entrada.accept = 'image/*';
+      entrada.capture = 'environment';
+
+      const archivo = await new Promise((listo) => {
+        entrada.onchange = () => listo(entrada.files?.[0] || null);
+        // Si el usuario cancela no salta ningún evento, así que se suelta la
+        // promesa al volver el foco a la ventana.
+        window.addEventListener('focus', () => setTimeout(() => listo(entrada.files?.[0] || null), 400), { once: true });
+        entrada.click();
+      });
+      if (!archivo) return;
+
+      const estado = Views.ui.albaran;
+      estado.estado = 'trabajando';
+      estado.fase = 'preparando la foto';
+      estado.progreso = 0;
+      refresh();
+
+      try {
+        const resultado = await Albaran.procesar(archivo, (fase, progreso) => {
+          estado.fase = fase;
+          estado.progreso = progreso || 0;
+          // Repintar solo la barra: un refresh completo por cada aviso de
+          // progreso dejaría la tablet inservible mientras lee.
+          const barra = S.$('.gauge__fill');
+          const texto = S.$('.panel__text');
+          if (barra) barra.style.width = `${Math.round(estado.progreso * 100)}%`;
+          if (texto) texto.textContent = `${fase}…`;
+        });
+
+        resultado.lineas = Albaran.casar(resultado.lineas, Store.bucket().productos);
+        estado.resultado = resultado;
+        // Vienen marcadas las que se pueden aplicar sin tocar nada; el resto
+        // exige una decisión, y así se ve cuáles son.
+        estado.marcadas = new Set(
+          resultado.lineas.map((l, i) => (l.productoId && l.fiable ? i : -1)).filter((i) => i >= 0)
+        );
+        estado.estado = 'revisando';
+
+        if (!resultado.lineas.length) {
+          S.toast('No se ha reconocido ninguna línea. Prueba con más luz y el papel de frente.', 'warning', 7000);
+        }
+      } catch (error) {
+        estado.estado = 'vacio';
+        S.toast(`No se ha podido leer: ${error.message}`, 'error', 7000);
+      }
+      refresh();
+    });
+
+    S.action('albaran:marcar', ({ id }) => {
+      const marcadas = Views.ui.albaran.marcadas;
+      const i = Number(id);
+      if (marcadas.has(i)) marcadas.delete(i);
+      else marcadas.add(i);
+      refresh();
+    });
+
+    S.action('albaran:asignar', async ({ id }) => {
+      const linea = Views.ui.albaran.resultado?.lineas?.[Number(id)];
+      if (!linea) return;
+      const productos = Store.bucket().productos;
+
+      const values = await S.formModal({
+        title: 'A qué producto corresponde',
+        subtitle: `${linea.nombre} · ${money(linea.precio)} la unidad`,
+        size: 'sm',
+        borrador: false,
+        fields: [
+          {
+            name: 'productoId',
+            label: 'Producto del catálogo',
+            type: 'select',
+            options: [
+              { value: '', label: '— ninguno, no aplicar —' },
+              ...productos.map((p) => ({ value: p.id, label: `${p.nombre}${p.coste ? ` (coste ${money(p.coste)})` : ''}` })),
+            ],
+            value: linea.productoId || '',
+          },
+        ],
+        submitLabel: 'Asignar',
+      });
+      if (!values) return;
+
+      const producto = productos.find((p) => p.id === values.productoId);
+      linea.productoId = producto ? producto.id : null;
+      linea.productoNombre = producto ? producto.nombre : '';
+      linea.costeActual = producto ? Number(producto.coste) || 0 : null;
+      if (!producto) Views.ui.albaran.marcadas.delete(Number(id));
+      else Views.ui.albaran.marcadas.add(Number(id));
+      refresh();
+    });
+
+    S.action('albaran:aplicar', () => {
+      const estado = Views.ui.albaran;
+      const productos = Store.bucket().productos;
+      let cambiados = 0;
+
+      for (const [i, linea] of (estado.resultado?.lineas || []).entries()) {
+        if (!estado.marcadas.has(i) || !linea.productoId) continue;
+        const producto = productos.find((p) => p.id === linea.productoId);
+        if (!producto) continue;
+        producto.coste = linea.precio;
+        producto.updatedAt = new Date().toISOString();
+        Store.track('productos', producto.id);
+        cambiados += 1;
+      }
+
+      // Queda en el registro de auditoría: cambiar costes mueve los márgenes
+      // de todo el negocio, y tiene que poder saberse quién y cuándo.
+      Store.logAction(
+        'albaran_costes',
+        `${cambiados} costes desde albarán${estado.resultado?.proveedor ? ` de ${estado.resultado.proveedor}` : ''}`
+      );
+      estado.estado = 'vacio';
+      estado.resultado = null;
+      estado.marcadas = new Set();
+      commit(`${cambiados} coste${cambiados === 1 ? '' : 's'} actualizado${cambiados === 1 ? '' : 's'}`);
+    });
+
+    S.action('albaran:descartar', () => {
+      Object.assign(Views.ui.albaran, { estado: 'vacio', resultado: null, marcadas: new Set(), progreso: 0 });
+      refresh();
+    });
+
     S.action('prevision:imprimir', () => {
       const compra = Analisis.compras(Store.bucket());
       if (!compra.lineas.length) return S.toast('No hace falta comprar nada ahora mismo.', 'info');
