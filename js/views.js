@@ -143,6 +143,9 @@ const Views = (() => {
     periodo: '1',
     recibosMes: new Date().toISOString().slice(0, 7),
     posTicket: [],
+    // Calendario de fichajes: `null` es «hoy» y «yo», que es lo que hace falta
+    // el 99 % de las veces.
+    fichajes: { userId: null, anio: null, mes: null },
     albaran: {
       estado: 'vacio', fase: '', progreso: 0, resultado: null, marcadas: new Set(),
       // `null` = todavía no se ha mirado si el motor está guardado.
@@ -1562,6 +1565,170 @@ const Views = (() => {
   }
 
   /* --- Fichaje (empleado) -------------------------------------------------- */
+
+  /* ------------------------------------------- CALENDARIO DE FICHAJES --- */
+
+  /*
+     El mes de trabajo de una persona, día a día.
+
+     Hasta ahora los fichajes solo se veían del día de hoy. Eso vale para
+     fichar, pero no para lo que de verdad se pregunta luego: cuánto trabajé el
+     mes pasado, qué día entré tarde, qué pasó el martes que falta media hora.
+     Y sobre todo, para lo que hay que poder enseñar si alguien lo reclama: la
+     firma con la que se cerró cada jornada.
+
+     El empleado ve el suyo. Quien manda puede elegir a cualquiera del equipo,
+     porque es quien tiene que responder por las horas ante una inspección.
+  */
+
+  const DIAS_SEMANA = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+
+  /*
+     Minutos trabajados en un fichaje.
+
+     Una jornada abierta HOY cuenta hasta ahora: es alguien que está trabajando
+     en este momento y quiere ver lo que lleva.
+
+     Una jornada abierta de un día PASADO no cuenta nada. Es alguien que fichó
+     entrada y se fue sin fichar salida, y contar las horas hasta «ahora»
+     daría disparates —una entrada olvidada el martes sumaría cuarenta horas al
+     mes— que además no se pueden defender ante nadie: no se puede afirmar que
+     alguien trabajó hasta una hora que nadie firmó. Se enseña marcada en
+     ámbar para que se corrija, que es lo único honesto que se puede hacer.
+  */
+  function minutosDe(fichaje) {
+    if (!fichaje?.horaEntrada) return 0;
+    if (fichaje.horaSalida) return minutesBetween(fichaje.horaEntrada, fichaje.horaSalida);
+    if (fichaje.fecha !== S.today()) return 0;
+    return minutesBetween(fichaje.horaEntrada, S.nowTime());
+  }
+
+  /** Los fichajes de una persona en un mes, agrupados por día. */
+  function mesDeFichajes(userId, anio, mes) {
+    const porDia = new Map();
+    for (const f of bucket().fichajes) {
+      if (f.userId !== userId || !f.fecha) continue;
+      const [a, m] = f.fecha.split('-').map(Number);
+      if (a !== anio || m !== mes + 1) continue;
+      if (!porDia.has(f.fecha)) porDia.set(f.fecha, []);
+      porDia.get(f.fecha).push(f);
+    }
+    // Ordenados por hora de entrada: una jornada partida se lee en orden.
+    for (const lista of porDia.values()) {
+      lista.sort((a, b) => String(a.horaEntrada).localeCompare(b.horaEntrada));
+    }
+    return porDia;
+  }
+
+  function renderCalendarioFichajes() {
+    const puedeElegir = Store.isBusinessAdmin();
+    const equipo = Store.staff();
+    const quienId = ui.fichajes.userId || Store.user.id;
+    const quien = equipo.find((u) => u.id === quienId) || Store.user;
+
+    const hoy = new Date();
+    const anio = ui.fichajes.anio ?? hoy.getFullYear();
+    const mes = ui.fichajes.mes ?? hoy.getMonth();
+
+    const porDia = mesDeFichajes(quien.id, anio, mes);
+    const diasDelMes = new Date(anio, mes + 1, 0).getDate();
+    // getDay() da 0 para domingo; aquí la semana empieza en lunes.
+    const primerHueco = (new Date(anio, mes, 1).getDay() + 6) % 7;
+
+    let totalMinutos = 0;
+    let diasTrabajados = 0;
+    let sinCerrar = 0;
+    for (const lista of porDia.values()) {
+      diasTrabajados += 1;
+      for (const f of lista) {
+        totalMinutos += minutosDe(f);
+        if (!f.horaSalida) sinCerrar += 1;
+      }
+    }
+
+    const celdas = [];
+    for (let i = 0; i < primerHueco; i += 1) celdas.push('<div class="cal__hueco"></div>');
+
+    for (let dia = 1; dia <= diasDelMes; dia += 1) {
+      const fecha = `${anio}-${String(mes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+      const lista = porDia.get(fecha) || [];
+      const minutos = lista.reduce((t, f) => t + minutosDe(f), 0);
+      const abierto = lista.some((f) => !f.horaSalida);
+      const esHoy = fecha === S.today();
+      const finde = [5, 6].includes((new Date(anio, mes, dia).getDay() + 6) % 7);
+
+      celdas.push(`
+        <button class="cal__dia ${lista.length ? 'cal__dia--con' : ''} ${abierto ? 'cal__dia--abierto' : ''} ${esHoy ? 'cal__dia--hoy' : ''} ${finde ? 'cal__dia--finde' : ''}"
+                ${lista.length ? `data-action="fichajes:dia" data-id="${fecha}"` : 'disabled'}
+                ${lista.length ? `title="${esc(lista.map((f) => `${f.horaEntrada}–${f.horaSalida || 'sin cerrar'}`).join(' · '))}"` : ''}>
+          <span class="cal__num">${dia}</span>
+          ${lista.length ? `<span class="cal__horas">${esc(formatDuration(minutos))}</span>` : ''}
+          ${lista.some((f) => f.firmaEntrada || f.firmaSalida) ? '<span class="cal__firma" aria-label="Con justificante">✍️</span>' : ''}
+        </button>`);
+    }
+
+    const NOMBRE_MES = new Date(anio, mes, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+
+    return `
+      ${pageHeader({
+        title: 'Calendario de fichajes',
+        subtitle: puedeElegir ? `${quien.name} · ${S.capitalize(NOMBRE_MES)}` : S.capitalize(NOMBRE_MES),
+        actions: [{ label: 'Exportar el mes', action: 'fichajes:export', variant: 'btn--ghost', icon: '⬇️' }],
+      })}
+
+      ${statGrid([
+        { icon: '⏱️', label: 'Trabajado este mes', value: formatDuration(totalMinutos), tone: 'ok' },
+        { icon: '📆', label: 'Días con fichaje', value: String(diasTrabajados) },
+        { icon: '📊', label: 'Media por día', value: diasTrabajados ? formatDuration(Math.round(totalMinutos / diasTrabajados)) : '—' },
+        ...(sinCerrar
+          ? [{
+              icon: '⚠️',
+              label: 'Jornadas sin cerrar',
+              value: String(sinCerrar),
+              sub: 'No cuentan horas',
+              tone: 'warn',
+            }]
+          : []),
+      ])}
+
+      <div class="toolbar">
+        <div class="cal__nav">
+          <button class="btn btn--ghost" data-action="fichajes:mes" data-id="-1" aria-label="Mes anterior">‹</button>
+          <strong class="cal__mes">${esc(S.capitalize(NOMBRE_MES))}</strong>
+          <button class="btn btn--ghost" data-action="fichajes:mes" data-id="1" aria-label="Mes siguiente">›</button>
+        </div>
+        ${
+          puedeElegir && equipo.length > 1
+            ? `<label class="campo--linea">
+                 <span>De</span>
+                 <select data-change="fichajes:quien">
+                   ${equipo.map((u) => `<option value="${esc(u.id)}" ${u.id === quien.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}
+                 </select>
+               </label>`
+            : ''
+        }
+      </div>
+
+      ${section(
+        'El mes',
+        `<div class="cal">
+           ${DIAS_SEMANA.map((d) => `<div class="cal__cabecera">${d}</div>`).join('')}
+           ${celdas.join('')}
+         </div>
+         <p class="field__hint">
+           Toca un día con fichaje para ver las horas exactas y el justificante firmado.
+           La ✍️ marca los días que tienen firma guardada.
+         </p>`
+      )}
+
+      ${diasTrabajados === 0
+        ? emptyState({
+            icon: '📆',
+            title: 'Sin fichajes este mes',
+            text: 'Los días aparecerán marcados en cuanto se fiche entrada y salida.',
+          })
+        : ''}`;
+  }
 
   function renderFichaje() {
     const user = Store.user;
@@ -3964,8 +4131,68 @@ const Views = (() => {
        <p class="panel__text panel__text--dim">
          La huella y la cara las guarda el chip seguro del aparato, no SynkraOS: ni nosotros ni nadie
          puede sacarlas de aquí. Caben varias, una por empleado.
-       </p>`
+       </p>
+       ${cuandoBloquear(activo)}`
     );
+  }
+
+  /**
+   * Cuándo se bloquea la tablet sola.
+   *
+   * Solo aparece si hay bloqueo configurado: ofrecer ajustes de un bloqueo que
+   * no existe confunde más que ayuda.
+   */
+  function cuandoBloquear(activo) {
+    if (!activo) return '';
+    const c = Seguridad.config();
+
+    return `
+      <hr class="sep-sutil">
+      <p class="panel__sub">¿Cuándo se bloquea sola?</p>
+
+      <label class="opcion">
+        <input type="checkbox" data-change="seguridad:al-salir" ${c.alSalir ? 'checked' : ''}>
+        <span>
+          <strong>Al salir de la aplicación</strong>
+          <em>Si alguien la minimiza o cambia de app, al volver pide huella o PIN.</em>
+        </span>
+      </label>
+
+      ${
+        c.alSalir
+          ? `<label class="campo campo--linea">
+               <span>Margen antes de bloquear</span>
+               <select data-change="seguridad:margen">
+                 ${[0, 5, 10, 30, 60]
+                   .map(
+                     (sg) =>
+                       `<option value="${sg}" ${Number(c.margenSegundos) === sg ? 'selected' : ''}>${
+                         sg === 0 ? 'Al instante' : `${sg} segundos`
+                       }</option>`
+                   )
+                   .join('')}
+               </select>
+             </label>
+             <p class="field__hint">
+               El navegador <strong>no puede distinguir</strong> apagar la pantalla de cambiar de
+               aplicación: las dos cosas le llegan igual. Por eso se decide por tiempo. Con este
+               margen, apagar la pantalla un momento y volver no molesta; dejar la tablet en la
+               barra y marcharse, sí bloquea.
+             </p>`
+          : ''
+      }
+
+      <label class="campo campo--linea">
+        <span>Y sin tocarla, a los</span>
+        <select data-change="seguridad:inactividad">
+          ${[1, 2, 5, 10, 15, 30]
+            .map(
+              (m) =>
+                `<option value="${m}" ${Number(c.inactividadMin) === m ? 'selected' : ''}>${m} min</option>`
+            )
+            .join('')}
+        </select>
+      </label>`;
   }
 
   /**
@@ -4258,6 +4485,7 @@ const Views = (() => {
 
     espacio:     { label: 'Mi espacio', icon: '🏠', roles: ['empleado'], render: renderMiEspacio },
     fichaje:     { label: 'Fichaje', icon: '⏰', roles: ['empleado'], render: renderFichaje },
+    fichajes:    { label: 'Mis fichajes', icon: '📆', roles: ['admin', 'empleado'], render: renderCalendarioFichajes },
     tareas:      { label: 'Tareas', icon: '✅', roles: ['admin', 'empleado'], render: renderTareas },
     vacaciones:  { label: 'Vacaciones', icon: '🏖️', roles: ['empleado'], render: renderVacaciones },
     nominas:     { label: 'Nóminas', icon: '💳', roles: ['empleado'], render: renderNominas },
@@ -4288,11 +4516,11 @@ const Views = (() => {
     admin: [
       'inicio', 'agenda', 'alumnos', 'asistencia', 'notas', 'recibos',
       'vehiculos', 'ordenes', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario', 'albaran', 'prevision', 'rentabilidad',
-      'clientes', 'servicios', 'equipo', 'turnos', 'tareas', 'ausencias', 'nominasAdmin',
+      'clientes', 'servicios', 'equipo', 'turnos', 'fichajes', 'tareas', 'ausencias', 'nominasAdmin',
       'bandeja', 'contratos', 'soporte', 'ajustes',
     ],
     empleado: [
-      'espacio', 'fichaje', 'agenda', 'asistencia', 'alumnos', 'notas',
+      'espacio', 'fichaje', 'fichajes', 'agenda', 'asistencia', 'alumnos', 'notas',
       'vehiculos', 'ordenes', 'pos', 'cocina', 'mesas', 'delivery', 'inventario',
       'clientes', 'tareas', 'vacaciones', 'nominas', 'documentos', 'mensajes', 'ajustes',
     ],

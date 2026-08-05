@@ -1195,33 +1195,111 @@ const Store = (() => {
 
   /* ------------------------------------------------- INTENTOS DE ACCESO -- */
 
-  const MAX_LOGIN_ATTEMPTS = 5;
-  const LOGIN_COOLDOWN_MS = 10 * 60 * 1000;
+  /*
+     Frenar a quien prueba contraseñas a mano.
 
-  /** El contador se persiste; en memoria se perdía al recargar la página. */
+     Antes esto contaba por email: cinco fallos y diez minutos de espera. El
+     agujero era rotar el correo. Se prueban cinco contraseñas contra
+     ana@negocio.com, cinco contra luis@negocio.com, y así: la espera no llega
+     nunca porque cada cuenta tiene su contador propio. En un negocio con ocho
+     empleados eso son cuarenta intentos seguidos sin frenar una sola vez.
+
+     Ahora hay dos contadores y basta con que salte uno:
+
+       · Por cuenta, que protege a la persona a la que van dirigidos los
+         intentos.
+       · Por aparato, que protege al negocio entero de quien va probando
+         nombres. Rotar el correo ya no sirve de nada.
+
+     Y la espera crece: a la quinta, un minuto; a la décima, cinco; a la
+     decimoquinta, media hora; y así hasta un tope de dos horas. Una persona
+     que se equivoca de contraseña dos veces ni se entera; alguien probando
+     mil pasa de mil intentos por día a menos de cien.
+
+     Honesto hasta el final: los contadores viven en este aparato. Quien pueda
+     abrir las herramientas de desarrollo puede borrarlos. Eso no tiene arreglo
+     en una aplicación que corre entera en el navegador — el freno de verdad
+     contra alguien así es que la tablet esté en modo kiosco y bloqueada, y que
+     las contraseñas no sean de cuatro dígitos. Esto para lo que sirve, y sirve,
+     es para el caso real: alguien con la tablet en la mano probando lo que se
+     le ocurre.
+  */
+
+  const MAX_LOGIN_ATTEMPTS = 5;
+
+  /** Cuánto se espera según los fallos acumulados. En minutos. */
+  const ESCALERA_ESPERA = [
+    { desde: 20, minutos: 120 },
+    { desde: 15, minutos: 30 },
+    { desde: 10, minutos: 5 },
+    { desde: 5, minutos: 1 },
+  ];
+
+  const esperaPorFallos = (fallos) =>
+    (ESCALERA_ESPERA.find((tramo) => fallos >= tramo.desde)?.minutos || 0) * 60000;
+
+  /** Todos los intentos de este aparato, sin mirar contra qué cuenta. */
+  const CLAVE_APARATO = '__aparato__';
+
+  function registroIntentos(clave) {
+    return data.security.loginAttempts[clave] || { count: 0, lastAttempt: 0 };
+  }
+
+  /**
+   * Minutos que faltan para poder volver a probar. Cero si se puede ya.
+   *
+   * Devuelve el mayor de los dos frenos: si la cuenta está libre pero el
+   * aparato lleva veinte fallos, se espera igual.
+   */
   function loginBlockedMinutes(email) {
-    const record = data.security.loginAttempts[email];
-    if (!record || record.count < MAX_LOGIN_ATTEMPTS) return 0;
-    const elapsed = Date.now() - record.lastAttempt;
-    if (elapsed >= LOGIN_COOLDOWN_MS) {
-      delete data.security.loginAttempts[email];
-      save();
-      return 0;
+    let masLargo = 0;
+    let limpiado = false;
+
+    for (const clave of [email, CLAVE_APARATO]) {
+      const registro = registroIntentos(clave);
+      if (registro.count < MAX_LOGIN_ATTEMPTS) continue;
+
+      const espera = esperaPorFallos(registro.count);
+      const pasado = Date.now() - registro.lastAttempt;
+
+      if (pasado >= espera) {
+        // Cumplida la espera se perdona, pero no del todo: se deja el contador
+        // en el escalón anterior. Si no, bastaría con esperar el primer minuto
+        // para volver a tener cinco intentos gratis una y otra vez.
+        registro.count = Math.max(0, registro.count - 1);
+        registro.lastAttempt = 0;
+        data.security.loginAttempts[clave] = registro;
+        limpiado = true;
+        continue;
+      }
+      masLargo = Math.max(masLargo, Math.ceil((espera - pasado) / 60000));
     }
-    return Math.ceil((LOGIN_COOLDOWN_MS - elapsed) / 60000);
+
+    if (limpiado) save();
+    return masLargo;
   }
 
   function recordLoginAttempt(email, success) {
     if (success) {
+      // Acertar limpia la cuenta, pero no el contador del aparato: si no,
+      // bastaría con entrar en la cuenta propia para desbloquear los intentos
+      // contra las demás.
       delete data.security.loginAttempts[email];
-    } else {
-      const record = data.security.loginAttempts[email] || { count: 0, lastAttempt: 0 };
-      record.count += 1;
-      record.lastAttempt = Date.now();
-      data.security.loginAttempts[email] = record;
+      save();
+      return;
+    }
+
+    for (const clave of [email, CLAVE_APARATO]) {
+      const registro = registroIntentos(clave);
+      registro.count += 1;
+      registro.lastAttempt = Date.now();
+      data.security.loginAttempts[clave] = registro;
     }
     save();
   }
+
+  /** Cuántos fallos seguidos lleva este aparato. Para avisar en pantalla. */
+  const fallosDelAparato = () => registroIntentos(CLAVE_APARATO).count;
 
   /* ------------------------------------------------- BASE DE SINCRONIZACIÓN */
 
@@ -2803,7 +2881,7 @@ const Store = (() => {
     // Sesión y seguridad
     saveSession, restoreSession, clearSession,
     hashPassword, verifyPassword,
-    loginBlockedMinutes, recordLoginAttempt,
+    loginBlockedMinutes, recordLoginAttempt, fallosDelAparato, MAX_LOGIN_ATTEMPTS,
 
     // Consultas
     bucket, staff, hasModule, isSynkraAdmin, isBusinessAdmin, esPropietario, cuentaPropietaria, nextBusinessCode,

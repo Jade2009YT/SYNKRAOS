@@ -2935,3 +2935,181 @@ body.tv-mode .view { padding: 0; gap: 0; }
   font-weight: 500;
   text-decoration-thickness: 2px;
 }
+
+/* ------------------------------------------------- AJUSTES DE BLOQUEO ----
+   Las opciones de cuándo se bloquea la tablet sola. Van dentro del panel de
+   seguridad, debajo de las huellas.
+*/
+.sep-sutil {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 22px 0 16px;
+}
+
+.panel__sub {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 12px;
+}
+
+/* La casilla y su explicación. El texto de debajo va más pequeño y apagado
+   porque explica la consecuencia, no la opción: quien ya lo sabe no lo lee. */
+.opcion {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  cursor: pointer;
+  margin-bottom: 12px;
+}
+.opcion:hover { border-color: var(--border-strong); }
+.opcion input { width: 18px; height: 18px; flex-shrink: 0; margin-top: 1px; accent-color: var(--accent); }
+.opcion strong { display: block; font-size: 14px; font-weight: 600; color: var(--text); }
+.opcion em { display: block; font-size: 12.5px; color: var(--text-muted); font-style: normal; margin-top: 3px; }
+
+/* Etiqueta y desplegable en la misma línea, que es como se lee una frase:
+   «y sin tocarla, a los [5 min]». */
+.campo--linea {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+.campo--linea select {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13.5px;
+}
+.campo--linea select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ------------------------------------------- CALENDARIO DE FICHAJES ------
+   El mes de trabajo de una persona. Se lee de un vistazo: los días con
+   fichaje resaltan, los vacíos no.
+*/
+.cal {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.cal__cabecera {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-subtle);
+  padding-bottom: 6px;
+}
+
+.cal__hueco { aspect-ratio: 1; }
+
+/* Un día del mes. Los que no tienen fichaje van deshabilitados: pulsarlos no
+   abre nada, y que no respondan es la forma más clara de decirlo. */
+.cal__dia {
+  position: relative;
+  aspect-ratio: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--text-subtle);
+  font: inherit;
+  cursor: default;
+  padding: 4px;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.cal__num { font-size: 13px; font-weight: 600; }
+
+.cal__dia--finde { background: var(--surface); }
+
+/* Con fichaje: se puede pulsar y se nota. */
+.cal__dia--con {
+  cursor: pointer;
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--ok) 34%, transparent);
+  background: color-mix(in srgb, var(--ok) 9%, var(--surface-2));
+}
+.cal__dia--con:hover { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, var(--surface-2)); }
+.cal__dia--con:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.cal__horas { font-size: 10.5px; font-weight: 600; color: var(--ok); line-height: 1; }
+
+/* Jornada sin cerrar: alguien fichó entrada y se fue sin fichar salida. Hay
+   que verlo, porque esas horas no cuentan bien en la nómina. */
+.cal__dia--abierto {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface-2));
+}
+.cal__dia--abierto .cal__horas { color: var(--warn); }
+
+.cal__dia--hoy { box-shadow: 0 0 0 2px var(--accent) inset; }
+
+.cal__firma { position: absolute; top: 3px; right: 4px; font-size: 9px; opacity: 0.75; }
+
+.cal__nav { display: flex; align-items: center; gap: 10px; }
+.cal__mes { font-size: 14px; min-width: 150px; text-align: center; }
+
+@media (max-width: 520px) {
+  .cal { gap: 4px; }
+  .cal__num { font-size: 12px; }
+  .cal__horas { font-size: 9.5px; }
+  .cal__mes { min-width: 120px; font-size: 13px; }
+}
+
+/* --- Detalle de un día ------------------------------------------------- */
+
+.tramos { display: grid; gap: 14px; }
+
+.tramo {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  background: var(--surface-2);
+}
+
+.tramo__horas {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 16px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.tramo__horas em { color: var(--warn); font-style: normal; font-weight: 600; font-size: 14px; }
+.tramo__total { margin-left: auto; font-size: 13px; color: var(--text-muted); font-weight: 600; }
+
+/* El justificante firmado. Es la razón de ser de la pantalla: sin firma, un
+   registro de jornada es la palabra de uno contra la del otro. */
+.justif { margin-top: 10px; }
+.justif > span {
+  display: block;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-subtle);
+  margin-bottom: 5px;
+}
+.justif svg {
+  background: var(--surface-3);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 5px 9px;
+  max-width: 100%;
+}

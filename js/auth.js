@@ -59,6 +59,34 @@ const Auth = (() => {
     button.textContent = isBusy ? 'Comprobando…' : 'Entrar';
   }
 
+  /*
+     Un solo mensaje para «ese correo no existe» y «esa contraseña está mal».
+
+     Antes se distinguían, y eso le regala media respuesta a quien prueba: con
+     el mensaje de «no existe ninguna cuenta» se puede ir tanteando correos
+     hasta dar con los que sí valen, y solo entonces empezar con las
+     contraseñas. Diciendo lo mismo en los dos casos hay que adivinar las dos
+     cosas a la vez.
+
+     El precio es que a quien se equivoca de correo se le ayuda menos. Por eso
+     el mensaje menciona las dos posibilidades: quien se ha equivocado de
+     verdad sabe qué mirar, y quien está probando no saca nada.
+  */
+  const CREDENCIALES_MAL = 'El email o la contraseña no son correctos. Revisa los dos.';
+
+  /*
+     Un momento de espera en cada fallo.
+
+     Sin esto, cada intento tarda milisegundos y se pueden encadenar todos los
+     que quepan antes de que salte el bloqueo. Medio segundo no lo nota quien
+     se ha equivocado escribiendo, y a quien va probando le multiplica el
+     tiempo por mil.
+
+     Se aplica DESPUÉS de apuntar el fallo, no antes, para que cerrar la
+     pestaña a mitad no sirva para saltárselo.
+  */
+  const castigo = () => new Promise((listo) => setTimeout(listo, 600));
+
   async function handleLogin(event) {
     event.preventDefault();
     setError('');
@@ -74,7 +102,10 @@ const Auth = (() => {
 
     const blockedMinutes = Store.loginBlockedMinutes(email);
     if (blockedMinutes > 0) {
-      setError(`Demasiados intentos fallidos. Vuelve a probar en ${blockedMinutes} min.`);
+      setError(
+        `Demasiados intentos fallidos. Vuelve a probar en ${blockedMinutes} min. ` +
+          'Si no recuerdas la contraseña, pídele a tu responsable que te la restablezca.'
+      );
       return;
     }
 
@@ -85,7 +116,8 @@ const Auth = (() => {
       if (synkraUser) {
         if (!(await checkPassword(synkraUser, password))) {
           Store.recordLoginAttempt(email, false);
-          setError('Contraseña incorrecta.');
+          await castigo();
+          setError(CREDENCIALES_MAL);
           return;
         }
         Store.recordLoginAttempt(email, true);
@@ -102,7 +134,8 @@ const Auth = (() => {
       let candidates = findBusinessUsers(email);
       if (!candidates.length) {
         Store.recordLoginAttempt(email, false);
-        setError('No existe ninguna cuenta con ese email.');
+        await castigo();
+        setError(CREDENCIALES_MAL);
         return;
       }
 
@@ -118,6 +151,7 @@ const Auth = (() => {
         });
         if (!candidates.length) {
           Store.recordLoginAttempt(email, false);
+          await castigo();
           setError('El código de negocio no corresponde a esa cuenta.');
           return;
         }
@@ -143,7 +177,8 @@ const Auth = (() => {
 
       if (!(await checkPassword(user, password))) {
         Store.recordLoginAttempt(email, false);
-        setError('Contraseña incorrecta.');
+        await castigo();
+        setError(CREDENCIALES_MAL);
         return;
       }
 

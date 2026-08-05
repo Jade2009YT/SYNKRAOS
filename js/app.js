@@ -338,6 +338,44 @@
       document.addEventListener(ev, reiniciar, { passive: true });
     }
     reiniciar();
+    vigilarSalida();
+  }
+
+  /*
+     Bloquear al salir de la aplicación.
+
+     El caso real: el camarero deja la tablet en la barra con la app abierta y
+     se va a la cocina. El bloqueo por inactividad tarda minutos, y en una
+     barra eso es tiempo de sobra para que otro cobre, anule una venta o mire
+     las nóminas siendo él.
+
+     Lo que hay que saber antes de tocar esto: **el navegador no distingue
+     apagar la pantalla de cambiar de aplicación.** Las dos llegan como el
+     mismo aviso (`visibilitychange` a `hidden`) y no existe ninguna API que
+     diga cuál fue. Se ha buscado; no la hay.
+
+     Así que se resuelve por tiempo fuera, no por causa: si se vuelve dentro
+     del margen no se bloquea, y si se tarda más, sí. Apagar la pantalla para
+     mirar quién llama y volver no molesta. Dejar la tablet y marcharse
+     bloquea. Es lo mismo que hacen las aplicaciones de banco, y por la misma
+     razón.
+  */
+  let salioEn = 0;
+
+  function vigilarSalida() {
+    document.addEventListener('visibilitychange', () => {
+      if (!Seguridad.bloqueoActivo() || !Seguridad.config().alSalir) return;
+
+      if (document.visibilityState === 'hidden') {
+        salioEn = Date.now();
+        return;
+      }
+
+      // Al volver: si se tardó más que el margen, se bloquea.
+      const margen = (Number(Seguridad.config().margenSegundos) ?? 10) * 1000;
+      if (salioEn && Date.now() - salioEn > margen && !bloqueada) pantallaBloqueo();
+      salioEn = 0;
+    });
   }
 
   /**
@@ -5934,6 +5972,135 @@
       if (!(await S.confirm({ title: 'Quitar PIN', message: 'Se quitará el PIN de reserva.', confirmLabel: 'Quitar' }))) return;
       Seguridad.quitarPin();
       commit('PIN quitado');
+    });
+
+    /*
+       Cuándo se bloquea la tablet sola.
+
+       Los tres ajustes se guardan al momento y repintan, para que se vea el
+       efecto: marcar «al salir» hace aparecer el margen justo debajo.
+    */
+    S.action('seguridad:al-salir', (_datos, control) => {
+      Seguridad.guardarConfig({ alSalir: Boolean(control.checked) });
+      commit(control.checked ? 'Se bloqueará al salir de la aplicación' : 'Ya no se bloquea al salir');
+    });
+
+    S.action('seguridad:margen', (_datos, control) => {
+      Seguridad.guardarConfig({ margenSegundos: Number(control.value) || 0 });
+      Store.save();
+      refresh();
+    });
+
+    S.action('seguridad:inactividad', (_datos, control) => {
+      Seguridad.guardarConfig({ inactividadMin: Number(control.value) || 5 });
+      Store.save();
+      refresh();
+    });
+
+    /* — Calendario de fichajes — */
+
+    S.action('fichajes:mes', ({ id }) => {
+      const u = Views.ui.fichajes;
+      const hoy = new Date();
+      const base = new Date(u.anio ?? hoy.getFullYear(), (u.mes ?? hoy.getMonth()) + Number(id), 1);
+      u.anio = base.getFullYear();
+      u.mes = base.getMonth();
+      refresh();
+    });
+
+    S.action('fichajes:quien', (_datos, control) => {
+      Views.ui.fichajes.userId = control.value;
+      refresh();
+    });
+
+    /**
+     * El detalle de un día: de qué hora a qué hora, y el justificante.
+     *
+     * La firma es la razón de ser de todo esto. Un registro de jornada sin
+     * ella es la palabra del negocio contra la del trabajador; con ella hay
+     * constancia de que esa persona cerró esa jornada a esa hora.
+     */
+    S.action('fichajes:dia', ({ id }) => {
+      const quienId = Views.ui.fichajes.userId || Store.user.id;
+      const delDia = Store.bucket()
+        .fichajes.filter((f) => f.userId === quienId && f.fecha === id)
+        .sort((a, b) => String(a.horaEntrada).localeCompare(b.horaEntrada));
+      if (!delDia.length) return;
+
+      const total = delDia.reduce(
+        (t, f) => t + (f.horaEntrada ? S.minutesBetween(f.horaEntrada, f.horaSalida || S.nowTime()) : 0),
+        0
+      );
+
+      const tramos = delDia
+        .map((f) => {
+          const minutos = f.horaEntrada ? S.minutesBetween(f.horaEntrada, f.horaSalida || S.nowTime()) : 0;
+          const firmas = [
+            f.firmaEntrada ? `<div class="justif"><span>Firma de entrada</span>${S.signatureSvg(f.firmaEntrada, 46)}</div>` : '',
+            f.firmaSalida ? `<div class="justif"><span>Firma de salida</span>${S.signatureSvg(f.firmaSalida, 46)}</div>` : '',
+          ].join('');
+
+          return `
+            <div class="tramo">
+              <div class="tramo__horas">
+                <strong>${S.esc(f.horaEntrada)}</strong>
+                <span>→</span>
+                <strong>${f.horaSalida ? S.esc(f.horaSalida) : '<em>sin cerrar</em>'}</strong>
+                <span class="tramo__total">${S.esc(S.formatDuration(minutos))}</span>
+              </div>
+              ${firmas || '<p class="field__hint">Esta jornada no tiene firma guardada.</p>'}
+            </div>`;
+        })
+        .join('');
+
+      S.Modal.open({
+        title: S.capitalize(S.formatDateLong(id)),
+        subtitle: `${S.formatDuration(total)} en total · ${delDia.length} ${delDia.length === 1 ? 'jornada' : 'jornadas'}`,
+        size: 'sm',
+        build: () => S.el('div', { class: 'modal__body tramos', html: tramos }),
+      });
+    });
+
+    /**
+     * El mes en CSV. Es lo que se le pasa a la gestoría o lo que se enseña si
+     * alguien reclama: en España el registro de jornada hay que conservarlo
+     * cuatro años y poder entregarlo.
+     */
+    S.action('fichajes:export', () => {
+      const u = Views.ui.fichajes;
+      const hoy = new Date();
+      const anio = u.anio ?? hoy.getFullYear();
+      const mes = u.mes ?? hoy.getMonth();
+      const quienId = u.userId || Store.user.id;
+      const quien = Store.staff().find((x) => x.id === quienId) || Store.user;
+
+      const filas = Store.bucket()
+        .fichajes.filter((f) => {
+          if (f.userId !== quienId || !f.fecha) return false;
+          const [a, m] = f.fecha.split('-').map(Number);
+          return a === anio && m === mes + 1;
+        })
+        .sort((a, b) => `${a.fecha}${a.horaEntrada}`.localeCompare(`${b.fecha}${b.horaEntrada}`))
+        .map((f) => [
+          f.fecha,
+          f.horaEntrada || '',
+          f.horaSalida || '',
+          S.formatDuration(f.horaEntrada ? S.minutesBetween(f.horaEntrada, f.horaSalida || S.nowTime()) : 0),
+          f.firmaEntrada ? 'sí' : 'no',
+          f.firmaSalida ? 'sí' : 'no',
+        ]);
+
+      if (!filas.length) return S.toast('No hay fichajes ese mes.', 'info');
+
+      const nombreMes = new Date(anio, mes, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+      S.downloadFile(
+        S.safeFilename(`fichajes_${quien.name}_${nombreMes}.csv`),
+        [['Fecha', 'Entrada', 'Salida', 'Trabajado', 'Firma entrada', 'Firma salida'], ...filas]
+          .map((fila) => fila.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
+          .join('\n'),
+        'text/csv;charset=utf-8'
+      );
+      Store.logAction('fichajes_export', `Registro de jornada de ${quien.name} · ${nombreMes}`);
     });
 
     /* — Dispositivos y localización — */
