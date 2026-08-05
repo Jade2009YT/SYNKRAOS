@@ -301,14 +301,9 @@ a { color: inherit; }
 /* La captura va enmarcada como una pantalla, con el mismo marco que tenía la
    maqueta dibujada: sin marco, una imagen oscura sobre fondo oscuro se
    confunde con la página y deja de leerse como «esto es el producto». */
-.hero-device img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: 12px;
-  border: 1px solid var(--border2);
-  box-shadow: 0 40px 100px rgba(0, 0, 0, 0.8);
-}
+/* El marco de dispositivo pone el borde y la sombra; aquí solo queda que la
+   imagen ocupe su hueco. */
+.hero-device img { display: block; width: 100%; height: auto; }
 
 .hero-device figcaption {
   margin-top: 14px;
@@ -822,14 +817,7 @@ textarea.form-input { resize: vertical; min-height: 110px; }
 
 .capturas figure { margin: 0; }
 
-.capturas img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: 12px;
-  border: 1px solid var(--border2);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
-}
+.capturas img { display: block; width: 100%; height: auto; }
 
 .capturas figcaption {
   margin-top: 14px;
@@ -840,3 +828,106 @@ textarea.form-input { resize: vertical; min-height: 110px; }
 }
 
 .capturas figcaption strong { color: var(--text); font-weight: 600; }
+
+/* ------------------------------------------------------------ BETA -------
+   El aviso de que esto está en pruebas. Va arriba del todo y en todas las
+   páginas, y por eso empuja la barra de navegación hacia abajo en vez de
+   flotar encima: un aviso que se pueda tapar con el desplazamiento no cumple
+   su función.
+*/
+.beta-bar {
+  position: relative;
+  z-index: 60;
+  background: color-mix(in srgb, var(--amber) 12%, var(--bg));
+  border-bottom: 1px solid color-mix(in srgb, var(--amber) 32%, transparent);
+  color: var(--text2);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: center;
+  padding: 9px 20px;
+}
+.beta-bar strong { color: var(--amber); font-weight: 600; }
+
+/* La navegación va fija arriba; con el aviso delante tiene que empezar por
+   debajo de él, o lo tapa. */
+body:has(.beta-bar) .nav { top: 39px; }
+@media (max-width: 620px) {
+  .beta-bar { font-size: 11.5px; padding: 8px 14px; }
+  body:has(.beta-bar) .nav { top: 54px; }
+}
+
+/* ------------------------------------------------------------- MARCOS ----
+   Las capturas van dentro de un dispositivo dibujado.
+
+   No es adorno: una captura suelta sobre fondo oscuro se confunde con la
+   página y el visitante no termina de leerla como «esto es un programa de
+   verdad, funcionando». Metida en una tablet, se entiende de un vistazo qué
+   es y dónde se usa — que además es el argumento: esto vive en el mostrador,
+   no en un ordenador de oficina.
+
+   Está hecho con CSS y no con una imagen de marco por dos razones: pesa cero
+   y se adapta solo a cualquier proporción de captura.
+*/
+.marco {
+  position: relative;
+  border-radius: 22px;
+  padding: 14px;
+  background: linear-gradient(160deg, #2a2a2a 0%, #141414 40%, #1c1c1c 100%);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 2px 0 rgba(255, 255, 255, 0.04) inset,
+    0 40px 90px rgba(0, 0, 0, 0.75);
+}
+
+/* El brillo del borde superior, que es lo que hace que parezca un objeto y no
+   un rectángulo gris. */
+.marco::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.16), transparent 35%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.marco__pantalla {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0a0a0a;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.9) inset;
+}
+
+.marco__pantalla img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* La cámara de la tablet, arriba al centro. Un detalle pequeño, pero es el que
+   convierte «un rectángulo con borde» en «una tablet». */
+.marco--tablet .marco__pantalla::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #000;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+  z-index: 2;
+}
+
+@media (max-width: 620px) {
+  .marco { padding: 8px; border-radius: 16px; }
+  .marco__pantalla { border-radius: 7px; }
+}

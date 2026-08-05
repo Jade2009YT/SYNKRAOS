@@ -17,8 +17,14 @@ privacidad.html
 cookies.html
 robots.txt
 sitemap.xml
+_headers            ← cabeceras de seguridad (Netlify, Cloudflare Pages)
+.htaccess           ← las mismas, para Apache/Hostinger
 assets/    css/    fonts/    js/
 ```
+
+`.htaccess` empieza por punto, así que en algunos gestores de archivos hay que
+activar «mostrar archivos ocultos» para verlo. Si no lo subes, la web funciona
+igual pero sin las cabeceras de seguridad.
 
 Vale cualquier alojamiento estático: Netlify o Cloudflare Pages (gratis,
 arrastrando la carpeta), Hostinger, o el propio NAS cuando lo tengas montado.
@@ -178,6 +184,46 @@ Y hay tres cosas nuevas:
 3. **Un correo con tu dominio.** `synkraos@gmail.com` en una web que vende
    imagen profesional resta. `hola@synkraos.es` no cuesta casi nada y cambia
    cómo te lee un cliente.
+
+### Seguridad
+
+Lo primero, porque suele preocupar más de lo que toca: **esta web no guarda
+ningún dato de ningún cliente.** No pone cookies, no usa el almacenamiento del
+navegador, no carga nada de servidores ajenos y no mete texto del visitante
+dentro del HTML. Lo único personal que pasa por aquí es lo que alguien escribe
+en el formulario, y va directo por HTTPS al servicio de formularios.
+
+Los datos de los negocios —sus clientes, sus ventas, su personal— **no están
+aquí**. Viven dentro de SynkraOS, en los dispositivos del local. Esta web ni los
+toca ni los ve.
+
+Aun así se añaden `_headers` (Netlify, Cloudflare Pages) y `.htaccess` (Apache,
+Hostinger) con las cabeceras que cierran los ataques que no dependen de lo que
+guarde el sitio:
+
+| Cabecera | Para qué |
+|---|---|
+| `Content-Security-Policy` | El navegador solo ejecuta lo que viene de tu dominio. Si algún día se cuela un script ajeno, se niega a ejecutarlo. |
+| `Strict-Transport-Security` | Obliga a HTTPS durante un año. Sin esto, la primera visita puede ir en claro. |
+| `X-Frame-Options: DENY` | Que nadie meta tu web dentro de un marco para poner botones falsos encima. |
+| `X-Content-Type-Options` | El navegador no adivina tipos de archivo. |
+| `Referrer-Policy` | Al salir de la web solo se manda el dominio, no la página concreta. |
+| `Permissions-Policy` | Cámara, micrófono y ubicación apagados. |
+
+Sube **los dos archivos**: cada alojamiento usa el suyo e ignora el otro. Si al
+subir `.htaccess` la web da error 500, ese alojamiento no tiene los módulos de
+Apache activados — bórralo y quédate con `_headers`, o pega las cabeceras en el
+panel.
+
+> **Ojo con una cosa.** Si cambias de servicio de formularios, hay que cambiar
+> `formspree.io` por el nuevo en `connect-src` y `form-action` de los dos
+> archivos. Si no, el formulario dejará de enviar y no dirá por qué.
+
+**Dónde está el riesgo de verdad**, ya que preguntas: no en la web, sino en tu
+bandeja de correo —ahí sí llegan nombres y teléfonos de gente que te ha
+escrito— y en las tablets de los clientes. Para lo primero, verificación en dos
+pasos en la cuenta. Para lo segundo, lo que ya hay: contraseñas cifradas, copias
+cifradas y el registro encadenado.
 
 ### Las capturas
 

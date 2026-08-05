@@ -120,8 +120,32 @@ const pesoCapturas = await p.evaluate(() =>
 paso('las capturas pesan menos de 400 KB entre todas',
   pesoCapturas > 0 && pesoCapturas < 400 * 1024, `${Math.round(pesoCapturas / 1024)} KB`);
 
+/* ------------------------- 2c. La web dice que esto es una beta gratuita */
+// Esto no es cosmética. SynkraOS todavía no se vende y detrás no hay ninguna
+// empresa dada de alta: una web que promete «tres años de soporte incluidos»
+// crea una obligación que responde una persona física con su patrimonio.
+// Decir lo que hay protege a las dos partes.
+
+for (const pagina of ['/', '/aviso-legal.html', '/privacidad.html', '/cookies.html']) {
+  await p.goto(url + pagina, { waitUntil: 'networkidle' });
+  const aviso = await p.$eval('.beta-bar', (e) => e.innerText).catch(() => '');
+  paso(`${pagina} avisa de que está en pruebas`, /en pruebas/i.test(aviso) && /no se cobra/i.test(aviso));
+}
+
+await p.goto(`${url}/`, { waitUntil: 'networkidle' });
+const promesas = await p.evaluate(() => document.body.innerText);
+paso('ya no promete tres años de soporte incluidos', !/tres años de soporte/i.test(promesas));
+paso('ni pide presupuestos, que es lo que no puede cobrar', !/presupuesto/i.test(promesas));
+// La navegación va fuera del `paso`: metida dentro, se cancelaba la descarga
+// del icono a medias y la prueba lo contaba como recurso roto.
+await p.goto(`${url}/aviso-legal.html`, { waitUntil: 'networkidle' });
+const legal = await p.evaluate(() => document.body.innerText);
+paso('el aviso legal dice que puede fallar y que no hay garantía comprometida',
+  /puede fallar/i.test(legal) && /sin.{0,20}garant|no hay garant/i.test(legal));
+
 /* ------------------------------------- 3. Las páginas legales se alcanzan */
 
+await p.goto(`${url}/`, { waitUntil: 'networkidle' });
 const enlaces = await p.$$eval('.footer-links a', (n) => n.map((x) => x.getAttribute('href')));
 paso('el pie enlaza aviso legal, privacidad y cookies',
   ['aviso-legal.html', 'privacidad.html', 'cookies.html'].every((h) => enlaces.includes(h)),
@@ -156,9 +180,12 @@ paso('la web no pone ni una cookie, como promete su política',
 // Estas páginas no cumplen mientras lleven huecos. Que se vean en rojo es lo
 // único que impide publicarlas así sin darse cuenta.
 
+// Mientras el proyecto no cobre no hace falta publicar NIF ni domicilio: basta
+// con identificar al responsable. Por eso queda un solo hueco donde antes
+// había cuatro — menos datos personales expuestos, y sigue cumpliendo.
 await p.goto(`${url}/aviso-legal.html`, { waitUntil: 'networkidle' });
 const huecos = await p.$$eval('.pendiente', (n) => n.length);
-paso('los datos fiscales por rellenar están marcados', huecos >= 3, `${huecos} huecos`);
+paso('el dato del titular que falta sigue marcado en rojo', huecos >= 1, `${huecos} hueco(s)`);
 
 /* ------------------------------- 7. Datos estructurados que digan la verdad */
 // Marcar preguntas que el visitante no ve es motivo de penalización, así que
