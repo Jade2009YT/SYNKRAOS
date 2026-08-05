@@ -5,7 +5,7 @@
    y el formulario seguiría teniendo el correo escrito debajo.
    ========================================================================== */
 
-const EMAIL = 'rodrigorodrigoalvaro723@gmail.com';
+const EMAIL = 'synkraos@gmail.com';
 
 /*
    A dónde se manda el formulario.

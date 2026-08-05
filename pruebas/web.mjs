@@ -164,12 +164,33 @@ await p.goto(`${url}/`, { waitUntil: 'networkidle' });
 const portada = await p.evaluate(() => document.documentElement.outerHTML);
 paso('el nombre del titular no aparece en la portada', !/Álvaro Rodrigo/.test(portada));
 
-// Un solo correo en toda la web: con dos, los mensajes acaban en la bandeja
-// que no se mira.
-const correos = await p.$$eval('a[href^="mailto:"]', (n) =>
+/*
+   Dos correos, y cada uno en su sitio a propósito.
+
+   El de la empresa es el de cara al público: el formulario, el pie, todo lo
+   que tiene que ver con probar SynkraOS. El personal aparece solo en las
+   páginas legales, porque ahí la ley pide identificar a una persona concreta
+   y un buzón de marca no identifica a nadie.
+
+   Que el personal NO salga en la portada es una decisión del titular, y esta
+   prueba la defiende: si algún cambio futuro lo mezcla, salta aquí.
+*/
+const EMPRESA = 'synkraos@gmail.com';
+const TITULAR = 'rodrigorodrigoalvaro723@gmail.com';
+
+const correosPortada = await p.$$eval('a[href^="mailto:"]', (n) =>
   [...new Set(n.map((x) => x.getAttribute('href').replace('mailto:', '').split('?')[0]))]
 );
-paso('hay una sola dirección de contacto en toda la web', correos.length === 1, correos.join(', '));
+paso('la portada solo enseña el correo de la empresa',
+  correosPortada.length === 1 && correosPortada[0] === EMPRESA, correosPortada.join(', '));
+
+// Y para ejercer derechos hay que dar la dirección que de verdad se lee: un
+// derecho que se ejerce contra un buzón que nadie mira no se ha ejercido.
+await p.goto(`${url}/privacidad.html`, { waitUntil: 'networkidle' });
+const priv = await p.evaluate(() => document.body.innerText);
+paso('privacidad identifica al responsable con su correo', priv.includes(TITULAR));
+paso('y para ejercer derechos da el correo que se atiende a diario',
+  new RegExp(`ejercerlos, escribe a ${EMPRESA.replace('.', '\\.')}`).test(priv));
 
 /* ------------------------------------- 3. Las páginas legales se alcanzan */
 
