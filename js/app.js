@@ -1216,8 +1216,27 @@
         devueltas += Number(linea.quantity) || 0;
       }
 
+      // El registro fiscal de esta venta no desaparece: se añade uno nuevo
+      // que dice que queda anulado, encadenado al anterior. El de alta sigue
+      // ahí para siempre, solo que ya no cuenta.
+      Facturacion.anular(Store.bucket(), venta, Store.business, motivo.motivo);
+
       Store.logAction('venta_anular', `Venta ${id} anulada: ${motivo.motivo}`);
       commit(devueltas ? `Venta anulada. ${devueltas} uds. devueltas al stock.` : 'Venta anulada.');
+    });
+
+    /**
+     * Imprime el ticket fiscal de una venta, con su QR.
+     *
+     * No se ofrece sobre una venta anulada: lo que se entrega en mano es el
+     * registro de anulación, no un ticket que finja que la venta sigue en
+     * pie. `Reports.facturaVenta` avisa solo si el negocio no tiene NIF.
+     */
+    S.action('ventas:factura', ({ id }) => {
+      const venta = findIn('ventas', id);
+      if (!venta) return;
+      if (venta.anulada) return S.toast('Esta venta está anulada. No se imprime como factura vigente.', 'info');
+      Reports.facturaVenta(venta);
     });
 
     S.action('ventas:export', () => {
@@ -5832,6 +5851,11 @@
           { name: 'address', label: 'Dirección', type: 'text' },
           { name: 'phone', label: 'Teléfono', type: 'tel', width: 'half' },
           { name: 'email', label: 'Email de contacto', type: 'email', width: 'half' },
+          {
+            name: 'nif', label: 'NIF / CIF', type: 'text', width: 'half',
+            placeholder: 'Ej. B12345678',
+            hint: 'Va en cada ticket y en su registro de facturación. Sin él no se puede emitir ninguno.',
+          },
           {
             name: 'moneda',
             label: 'Moneda',

@@ -26,7 +26,12 @@ import { readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync, cpSync 
  * index.html es lo que el navegador ejecuta de verdad, así que es la única
  * lista que no puede mentir.
  */
-const ORDEN_SCRIPTS = [...readFileSync('index.html', 'utf8').matchAll(/<script src="(js\/[^"]+)"><\/script>/g)]
+// No solo `js/`: `assets/qr/qrcode.js` es una librería vendorizada, no un
+// módulo propio, y también tiene que acabar dentro del único <script> del
+// archivo suelto. Cualquier script local que index.html cargue por `src`
+// entra en el empaquetado; lo único que queda fuera son etiquetas sin `src`
+// (como la que marca que hay JavaScript, ver más abajo).
+const ORDEN_SCRIPTS = [...readFileSync('index.html', 'utf8').matchAll(/<script src="([^"]+\.js)"><\/script>/g)]
   .map((coincidencia) => coincidencia[1]);
 
 if (!ORDEN_SCRIPTS.length) {
@@ -118,10 +123,11 @@ const cabecera = plantilla
   .replace(/\n\s*<link rel="(manifest|icon|apple-touch-icon)"[^>]*>/g, '')
   .replace(/\n\s*<link rel="stylesheet"[^>]*>/, '');
 
-// El marcado del cuerpo, sin las etiquetas <script src> del proyecto.
+// El marcado del cuerpo, sin las etiquetas <script src> del proyecto —
+// mismo criterio que `ORDEN_SCRIPTS` arriba: cualquier script local por src.
 const marcado = plantilla
   .match(/<body>([\s\S]*?)<\/body>/)[1]
-  .replace(/\n\s*<script src="js\/[^"]+"><\/script>/g, '')
+  .replace(/\n\s*<script src="[^"]+\.js"><\/script>/g, '')
   .trimEnd();
 
 const estilos = `<style>\n${css}\n</style>`;

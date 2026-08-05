@@ -551,7 +551,12 @@ const Views = (() => {
             trailing: v.anulada
               ? `<s class="row__amount row__amount--anulada">${esc(money(v.importe))}</s>`
               : `<strong class="row__amount">${esc(money(v.importe))}</strong>`,
-            actions: v.anulada ? [] : [{ icon: '🚫', label: 'Anular venta', action: 'ventas:delete', id: v.id, tone: 'danger' }],
+            actions: v.anulada
+              ? []
+              : [
+                  { icon: '🧾', label: 'Imprimir factura', action: 'ventas:factura', id: v.id },
+                  { icon: '🚫', label: 'Anular venta', action: 'ventas:delete', id: v.id, tone: 'danger' },
+                ],
           }),
         { icon: '💰', title: 'Aún no hay ventas hoy', text: 'Las ventas del TPV también aparecen aquí.', action: { label: 'Registrar venta', action: 'ventas:new' } }
       )}`;

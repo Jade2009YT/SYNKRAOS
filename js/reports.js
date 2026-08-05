@@ -1190,6 +1190,11 @@ const Reports = (() => {
     .alerg { text-transform: uppercase; }
     .pase { margin-top: 5px; border-top: 1px solid #000; padding-top: 3px; font-weight: bold; }
     .pie { margin-top: 8px; text-align: center; font-size: 11px; }
+    /* El QR fiscal: centrado, con el número de factura debajo en letra
+       pequeña — es lo que alguien teclearía a mano si el escáner falla. */
+    .qr-fiscal { text-align: center; margin: 6px 0; }
+    .qr-fiscal svg { width: 26mm; height: 26mm; }
+    .qr-fiscal__num { font-size: 9px; letter-spacing: 0.02em; margin-top: 2px; }
     @media print { .noprint { display: none !important; } body { padding: 0; } }
   `;
 
@@ -1290,6 +1295,57 @@ const Reports = (() => {
   }
 
   /**
+   * El ticket fiscal de una venta ya cerrada, con su código QR.
+   *
+   * Se pide explícitamente sobre una venta y no sobre una cuenta de mesa a
+   * propósito: una cuenta puede seguir abierta, con parte cobrado y parte
+   * pendiente, y el QR fiscal es de una venta YA hecha, no de una previsión
+   * de cobro. Meterlo en el ticket de una cuenta a medio pagar sería peor
+   * que no ponerlo: estaría afirmando algo que todavía no es verdad.
+   *
+   * Si la venta no tiene registro de facturación —negocio sin NIF puesto
+   * todavía, por ejemplo— se imprime igual, sin el QR y avisando por qué.
+   */
+  function facturaVenta(venta) {
+    const negocio = Store.business;
+    const bucket = Store.bucket();
+    const registro = (bucket.registrosFacturacion || []).find((r) => r.id === venta.registroFacturaId);
+
+    const lineas = (venta.items || [])
+      .map(
+        (item) => `<div class="linea">
+          <span class="linea__nombre">
+            <span>${esc(item.quantity ?? item.cantidad ?? 1)}× ${esc(item.nombre || '')}</span>
+            <span>${esc(money((item.price ?? item.precio ?? 0) * (item.quantity ?? item.cantidad ?? 1)))}</span>
+          </span>
+        </div>`
+      )
+      .join('');
+
+    const qr = registro
+      ? `<div class="qr-fiscal">
+           ${Facturacion.qrSvg(registro, 110)}
+           <p class="qr-fiscal__num">${esc(registro.numSerie)}</p>
+         </div>`
+      : `<p class="nota">Sin registro de facturación: comprueba que el negocio tenga el NIF puesto en Ajustes.</p>`;
+
+    return ticket(`Factura · ${venta.concepto || ''}`, `
+      <h1>${esc(negocio?.name || 'SynkraOS')}</h1>
+      <p class="sub">${esc(negocio?.nif ? `NIF ${negocio.nif}` : '')}</p>
+      <p class="sub">${esc(negocio?.address || '')}</p>
+      <hr>
+      <div class="fila"><span>${esc(venta.fecha || '')}</span><span>${esc(venta.hora || '')}</span></div>
+      <hr>
+      ${lineas || `<div class="linea"><span class="linea__nombre"><span>${esc(venta.concepto || 'Venta')}</span><span>${esc(money(venta.importe))}</span></span></div>`}
+      <hr>
+      <div class="fila fila--total"><span>TOTAL</span><span>${esc(money(venta.total ?? venta.importe))}</span></div>
+      <p class="sub">${esc(S.capitalize(venta.metodo || ''))}</p>
+      <hr>
+      ${qr}
+      <p class="pie">Gracias por su visita</p>`);
+  }
+
+  /**
    * La lista de la compra, en papel.
    *
    * En papel y no en el móvil a propósito: quien va al mercado en Malabo va
@@ -1323,6 +1379,6 @@ const Reports = (() => {
 
   return {
     daily, monthly, invoice, planSheet, priceSheet, proposal, contract, boletines, accessAuth, open,
-    ticket, comanda, cuentaMesa, listaCompra,
+    ticket, comanda, cuentaMesa, facturaVenta, listaCompra,
   };
 })();

@@ -44,6 +44,9 @@ const Store = (() => {
     // merma —qué desapareció sin venderse— y ahora además es de donde sale el
     // stock: ver `moverStock`.
     'movimientos',
+    // La cadena de facturación (VeriFactu). Ver `js/facturacion.js`: se
+    // rellena sola, no hace falta tocarla desde aquí.
+    'registrosFacturacion',
   ];
 
   /**
@@ -1009,6 +1012,7 @@ const Store = (() => {
   }
 
   function save() {
+    reconciliarFacturacion();
     clearTimeout(guardadoPendiente);
     guardadoPendiente = setTimeout(() => {
       guardadoPendiente = null;
@@ -1017,6 +1021,30 @@ const Store = (() => {
     // Lo que devuelve es si el guardado anterior fue bien. Quien necesite la
     // respuesta de verdad tiene que llamar a `guardarYa()`.
     return ultimoResultado;
+  }
+
+  /*
+     Antes de cada guardado, toda venta nueva de cualquier negocio cargado en
+     este aparato pasa a tener su registro de facturación.
+
+     Va aquí y no en cada sitio donde se crea una venta a propósito: con
+     media docena de puntos de creación distintos (TPV, sala, delivery,
+     altas manuales…) hacerlo a mano es fácil de olvidar en el séptimo sitio
+     que se añada dentro de un año. `save()` es el único paso por el que
+     tiene que cruzar cualquier cambio antes de persistirse — así que es el
+     único sitio donde esto no se puede olvidar.
+
+     El coste es prácticamente nulo cuando no hay nada nuevo: cada negocio
+     lleva su propio cursor, y sin ventas nuevas la vuelta no hace más que
+     comprobarlo.
+  */
+  function reconciliarFacturacion() {
+    for (const businessId of Object.keys(data.businessData || {})) {
+      const bucket = data.businessData[businessId];
+      if (!bucket || !Array.isArray(bucket.ventas) || !bucket.ventas.length) continue;
+      const business = data.businesses.find((b) => b.id === businessId);
+      Facturacion.reconciliar(bucket, business);
+    }
   }
 
   function guardarYa() {
