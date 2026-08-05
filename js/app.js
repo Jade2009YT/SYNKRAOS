@@ -5866,6 +5866,64 @@
       commit('Datos actualizados');
     });
 
+    /*
+       Conectar la cuenta de cobro del negocio.
+
+       Esto NO abre una sesión real todavía: sin el puente nativo (ver
+       `js/pagos.js`), no hay nada de verdad con lo que conectar. Lo que hace
+       es guardar que el negocio ya tiene su cuenta abierta con el proveedor,
+       para que el panel deje de pedirlo. `Pagos.disponible()` sigue exigiendo
+       el puente nativo antes de ofrecer cobrar por NFC en ningún sitio, así
+       que marcar esto no puede hacer que se intente un cobro que no existe.
+    */
+    S.action('pagos:conectar', async () => {
+      const opciones = Object.values(Pagos.PROVEEDORES).map((p) => ({ value: p.id, label: p.nombre }));
+      const values = await S.formModal({
+        title: 'Conectar cuenta de cobro',
+        subtitle: 'El dinero irá directo a esta cuenta. Synkra no interviene ni cobra nada.',
+        fields: [
+          { name: 'proveedor', label: 'Proveedor', type: 'select', options: opciones, required: true },
+          {
+            name: 'referencia', label: 'Referencia (opcional)', type: 'text',
+            placeholder: 'Ej. cuenta SumUp del restaurante',
+            hint: 'Solo para que la reconozcáis vosotros en este panel. No es ninguna clave.',
+          },
+        ],
+        submitLabel: 'Conectar',
+      });
+      if (!values) return;
+
+      Pagos.conectar(Store.business, values.proveedor, values.referencia);
+      // Los datos del negocio no viajan por el mismo registro de cambios que
+      // las colecciones (ventas, productos…): se guardan en los dos sitios a
+      // mano, igual que hace `config:business` con el nombre o el horario.
+      const stored = Store.data.businesses.find((b) => b.id === Store.business.id);
+      if (stored) stored.config.pagos = Store.business.config.pagos;
+
+      Store.logAction('pagos_conectar', `Cuenta de cobro conectada: ${Pagos.PROVEEDORES[values.proveedor].nombre}`);
+      commit(
+        Pagos.aparatoCapaz()
+          ? 'Cuenta conectada. Ya se puede cobrar por NFC desde este aparato.'
+          : 'Cuenta conectada. En esta tablet en concreto no está disponible: hace falta la aplicación instalada en Android con NFC.'
+      );
+    });
+
+    S.action('pagos:desconectar', async () => {
+      if (!(await S.confirm({
+        title: 'Desconectar cuenta de cobro',
+        message: 'Se dejará de poder cobrar por NFC en todas las tablets de este negocio hasta que se vuelva a conectar.',
+        confirmLabel: 'Desconectar',
+        tone: 'danger',
+      }))) return;
+
+      Pagos.desconectar(Store.business);
+      const stored = Store.data.businesses.find((b) => b.id === Store.business.id);
+      if (stored?.config) delete stored.config.pagos;
+
+      Store.logAction('pagos_desconectar', 'Cuenta de cobro desconectada');
+      commit('Cuenta desconectada');
+    });
+
     S.action('config:hours', async () => {
       const business = Store.business;
       const days = [

@@ -4087,6 +4087,71 @@ const Views = (() => {
   }
 
   /**
+   * Cobro con tarjeta acercándola a la tablet, sin datáfono aparte.
+   *
+   * Lo primero que dice este panel es a quién pertenece el dinero, porque es
+   * lo que hay que dejar clarísimo: **directo a la cuenta del negocio,
+   * Synkra no interviene y no cobra nada por ello.** No es un matiz legal
+   * de letra pequeña, es la frase que evita que alguien piense que Synkra
+   * está de por medio.
+   */
+  function cobroNfcPanel(business) {
+    const conectada = Pagos.conectada(business);
+    const capaz = Pagos.aparatoCapaz();
+    const cfg = business.config?.pagos;
+    const proveedor = cfg ? Pagos.PROVEEDORES[cfg.proveedor] : null;
+
+    if (conectada) {
+      return section(
+        'Cobro con tarjeta (Tap to Pay)',
+        `<p class="panel__text">
+           <span class="sello sello--ok">✅ Conectado</span>
+           ${proveedor ? esc(proveedor.nombre) : 'Cuenta conectada'} desde el
+           ${esc(formatDate(cfg.conectadaEl?.slice(0, 10)))}.
+         </p>
+         <p class="panel__text panel__text--dim">
+           El dinero de cada cobro va directo a la cuenta que conectasteis con ${proveedor ? esc(proveedor.nombre) : 'el proveedor'}.
+           Synkra no lo ve pasar y no se lleva nada.
+         </p>
+         ${
+           capaz
+             ? ''
+             : `<p class="panel__text panel__text--dim">⚠️ Esta tablet en concreto no puede usarlo ahora mismo:
+                hace falta la aplicación instalada (no el navegador) en un aparato Android con NFC.
+                El cobro a mano de siempre sigue funcionando igual.</p>`
+         }
+         <div class="panel__actions">
+           <button class="btn btn--ghost" data-action="pagos:desconectar">Desconectar cuenta</button>
+         </div>`
+      );
+    }
+
+    return section(
+      'Cobro con tarjeta (Tap to Pay)',
+      `<p class="panel__text">
+         El cliente acerca su tarjeta o su móvil a la tablet, sin datáfono aparte.
+         <strong>El dinero va directo a vuestra cuenta</strong>: Synkra no interviene en el cobro ni se lleva comisión.
+       </p>
+       <p class="panel__text panel__text--dim">
+         Hace falta abrir una cuenta con un proveedor de cobro (fuera de SynkraOS, es trámite del negocio) y,
+         desde este aparato, conectarla. Sin ella no aparece la opción de cobrar por NFC y todo sigue
+         funcionando como hasta ahora: efectivo, tarjeta con datáfono aparte o Bizum, a mano.
+       </p>
+       <div class="panel__actions">
+         ${Object.values(Pagos.PROVEEDORES)
+           .map(
+             (p) =>
+               `<a class="btn btn--ghost" href="${esc(p.urlAlta)}" target="_blank" rel="noopener">
+                  Abrir cuenta en ${esc(p.nombre)} ↗
+                </a>`
+           )
+           .join('')}
+         <button class="btn btn--primary" data-action="pagos:conectar">Ya tengo cuenta, conectarla</button>
+       </div>`
+    );
+  }
+
+  /**
    * Bloqueo del aparato: huellas y caras registradas, PIN de reserva.
    *
    * Cualquiera con la tablet en la mano puede llegar aquí, así que este panel
@@ -4357,6 +4422,7 @@ const Views = (() => {
         </dl>
         ${Store.isBusinessAdmin() ? `<div class="panel__actions"><button class="btn btn--primary" data-action="config:business">Editar datos</button></div>` : ''}`
       )}
+      ${(Store.hasModule('pos') || Store.hasModule('sales')) && Store.isBusinessAdmin() ? cobroNfcPanel(business) : ''}
       ${section(
         'Horario de apertura',
         `<div class="hours">
