@@ -1377,8 +1377,163 @@ const Reports = (() => {
       <p class="pie">Calculado con el ritmo de venta de los últimos ${esc(compra.dias)} días con actividad</p>`);
   }
 
+  /* ---------------------------------------------------------- CARTA DIGITAL */
+
+  /*
+     La carta que ve el cliente al escanear el código de la mesa.
+
+     Es un HTML de un único archivo, sin ninguna pieza externa: nada de
+     tipografías de Google, nada de un CDN, nada que dependa de que un
+     servidor de terceros siga vivo dentro de un año. El motivo no es solo
+     principio: el cliente lo abre con SUS datos móviles, en un restaurante
+     donde la cobertura es la que es, y una carta que tarda en cargar porque
+     está esperando media docena de recursos ajenos es peor que no tenerla.
+
+     No la sirve SynkraOS ni ningún servidor de Synkra. Se descarga como
+     archivo y el propio negocio la sube donde quiera —su web, un Netlify
+     Drop de treinta segundos, su NAS—: la misma filosofía de «tú eliges
+     dónde vive esto» que ya usa el propio programa (ver DISTRIBUCION.md).
+  */
+  function cartaDigitalHtml() {
+    const negocio = Store.business;
+    const productos = (Store.bucket().productos || []).filter((p) => p.showInPos !== false);
+
+    const porCategoria = new Map();
+    for (const p of productos) {
+      const clave = p.categoria || 'Carta';
+      if (!porCategoria.has(clave)) porCategoria.set(clave, []);
+      porCategoria.get(clave).push(p);
+    }
+
+    const secciones = [...porCategoria.entries()]
+      .map(([categoria, platos]) => {
+        const filas = platos
+          .map((p) => {
+            const alergenos = Store.alergenosDe(p);
+            return `<div class="plato">
+              <div class="plato__linea">
+                <span class="plato__nombre">${esc(p.nombre)}</span>
+                <span class="plato__precio">${esc(money(p.precio))}</span>
+              </div>
+              ${
+                alergenos.length
+                  ? `<div class="plato__alergenos">${alergenos
+                      .map((a) => `<span title="${esc(a.nombre)}">${a.icono}</span>`)
+                      .join(' ')}</div>`
+                  : ''
+              }
+            </div>`;
+          })
+          .join('');
+        return `<section class="cat"><h2>${esc(categoria)}</h2>${filas}</section>`;
+      })
+      .join('');
+
+    // La leyenda solo enseña los alérgenos que de verdad aparecen en algún
+    // plato: una carta de una hamburguesería no necesita explicar el
+    // símbolo de los moluscos si ninguno de sus platos los lleva.
+    const usados = new Set(productos.flatMap((p) => Store.alergenosDe(p).map((a) => a.icono + '·' + a.nombre)));
+    const leyenda = [...usados]
+      .map((par) => par.split('·'))
+      .map(([icono, nombre]) => `<span>${icono} ${esc(nombre)}</span>`)
+      .join(' ');
+
+    return `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(negocio?.name || 'Carta')}</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px 16px 40px; max-width: 480px; margin-inline: auto;
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #1a1a1a; background: #fafaf8;
+  }
+  header { text-align: center; margin-bottom: 24px; }
+  header h1 { font-size: 24px; margin: 0 0 4px; }
+  header p { margin: 0; color: #666; font-size: 13px; }
+  .cat { margin-bottom: 22px; }
+  .cat h2 {
+    font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em;
+    color: #a08030; border-bottom: 1px solid #e5e0d5; padding-bottom: 6px; margin: 0 0 10px;
+  }
+  .plato { padding: 8px 0; border-bottom: 1px dotted #e5e0d5; }
+  .plato:last-child { border-bottom: none; }
+  .plato__linea { display: flex; justify-content: space-between; gap: 10px; }
+  .plato__nombre { font-weight: 500; }
+  .plato__precio { white-space: nowrap; color: #555; }
+  .plato__alergenos { font-size: 13px; margin-top: 3px; opacity: 0.75; }
+  footer { margin-top: 30px; padding-top: 14px; border-top: 1px solid #e5e0d5; font-size: 11.5px; color: #888; text-align: center; }
+  footer .leyenda { margin: 6px 0; line-height: 1.9; }
+  footer .leyenda span { display: inline-block; margin: 0 6px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>${esc(negocio?.name || 'Carta')}</h1>
+    ${negocio?.address ? `<p>${esc(negocio.address)}</p>` : ''}
+  </header>
+  ${secciones || '<p style="text-align:center;color:#888">Todavía no hay platos en la carta.</p>'}
+  <footer>
+    ${leyenda ? `<div class="leyenda">${leyenda}</div>` : ''}
+    <p>Alérgenos declarados según el Reglamento (UE) 1169/2011. Pregunta a tu camarero si tienes cualquier duda.</p>
+  </footer>
+</body>
+</html>`;
+  }
+
+  /** Descarga la carta como archivo, lista para subir donde el negocio elija. */
+  function descargarCarta() {
+    const negocio = Store.business;
+    S.downloadFile(cartaDigitalHtml(), `carta-${negocio?.code || 'negocio'}.html`, 'text/html;charset=utf-8');
+  }
+
+  /**
+   * El cartel con el QR para la mesa: página normal (no de ticket térmico),
+   * pensada para imprimir en A4 y recortar o plastificar.
+   */
+  function cartelQr(url, nombreNegocio) {
+    const win = window.open('', '_blank');
+    if (!win) {
+      S.toast('El navegador ha bloqueado la ventana. Permite las ventanas emergentes para imprimir.', 'error', 7000);
+      return null;
+    }
+    win.document.write(`<!doctype html><html lang="es"><head><meta charset="UTF-8">
+      <title>Carta · ${esc(nombreNegocio || '')}</title>
+      <style>
+        @page { size: A4; margin: 20mm; }
+        body { font-family: -apple-system, sans-serif; text-align: center; }
+        .noprint { margin-bottom: 20px; display: flex; gap: 8px; justify-content: center; }
+        .noprint button { padding: 10px 18px; font: inherit; cursor: pointer; }
+        h1 { font-size: 22px; margin: 0 0 6px; }
+        p.sub { color: #666; margin: 0 0 30px; }
+        .marco { display: inline-block; padding: 20px; border: 2px solid #1a1a1a; border-radius: 16px; }
+        .marco svg { width: 200px; height: 200px; display: block; }
+        p.cta { margin-top: 24px; font-size: 15px; font-weight: 600; }
+        p.url { margin-top: 8px; font-size: 11px; color: #888; word-break: break-all; }
+        @media print { .noprint { display: none !important; } }
+      </style></head><body>
+      <div class="noprint">
+        <button onclick="window.print()">Imprimir</button>
+        <button onclick="window.close()">Cerrar</button>
+      </div>
+      <h1>${esc(nombreNegocio || '')}</h1>
+      <p class="sub">Carta digital</p>
+      <div class="marco">${S.qrSvg(url, 200)}</div>
+      <p class="cta">📱 Escanea para ver la carta</p>
+      <p class="url">${esc(url)}</p>
+      </body></html>`);
+    win.document.close();
+    setTimeout(() => { try { win.print(); } catch (_) { /* la cerró el usuario */ } }, 250);
+    return win;
+  }
+
   return {
     daily, monthly, invoice, planSheet, priceSheet, proposal, contract, boletines, accessAuth, open,
     ticket, comanda, cuentaMesa, facturaVenta, listaCompra,
+    cartaDigitalHtml, descargarCarta, cartelQr,
   };
 })();

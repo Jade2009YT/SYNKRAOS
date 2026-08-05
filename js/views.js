@@ -842,6 +842,67 @@ const Views = (() => {
   }
 
   /**
+   * La carta digital: el cliente la ve al escanear un código en la mesa.
+   *
+   * No la sirve SynkraOS. Se descarga como un archivo autocontenido —sin
+   * tipografías de terceros, sin CDN, sin nada que dependa de un servidor
+   * ajeno— y el negocio la sube donde quiera. El QR se genera después,
+   * cuando ya se sabe dónde vive.
+   */
+  function renderCarta() {
+    const negocio = Store.business;
+    const productos = (bucket().productos || []).filter((p) => p.showInPos !== false);
+    const url = negocio?.config?.cartaUrl || '';
+    const conAlergenos = productos.some((p) => Store.alergenosDe(p).length > 0);
+
+    return `
+      ${pageHeader({
+        title: 'Carta digital',
+        subtitle: `${productos.length} platos en la carta actual`,
+      })}
+      ${section(
+        '1 · Descarga la carta',
+        `<p class="panel__text">
+           Un único archivo con todos los platos, sus precios${conAlergenos ? ' y sus alérgenos' : ''}.
+           Se actualiza sola cada vez que cambies algo en Inventario: solo hay que volver a descargarla y
+           volver a subirla donde esté.
+         </p>
+         <div class="panel__actions">
+           <button class="btn btn--primary" data-action="carta:descargar">⬇️ Descargar carta.html</button>
+         </div>`
+      )}
+      ${section(
+        '2 · Súbela a algún sitio',
+        `<p class="panel__text">
+           Es un archivo suelto, como cualquier página web: hace falta un sitio que lo sirva por
+           internet. La forma más rápida y gratuita:
+         </p>
+         <ol style="margin:0 0 12px;padding-left:20px;line-height:1.9">
+           <li>Entra en <a href="https://app.netlify.com/drop" target="_blank" rel="noopener">app.netlify.com/drop</a> desde un ordenador.</li>
+           <li>Arrastra el archivo que acabas de descargar.</li>
+           <li>Copia la dirección que te da y pégala aquí abajo.</li>
+         </ol>
+         <p class="panel__text panel__text--dim">
+           También vale tu propia web, tu NAS si es accesible desde fuera, o cualquier sitio que
+           sirva archivos. Lo único que hace falta es una dirección a la que apunte el QR.
+         </p>`
+      )}
+      ${section(
+        '3 · Genera el QR para la mesa',
+        `<div class="field">
+           <label class="field__label" for="f_carta_url">Dirección donde está la carta</label>
+           <input class="field__control" type="url" id="f_carta_url" name="cartaUrl"
+                  placeholder="https://tu-carta.netlify.app" value="${esc(url)}">
+         </div>
+         <div class="panel__actions">
+           <button class="btn btn--primary" data-action="carta:guardar-y-qr">Guardar y generar cartel con QR</button>
+           ${url ? `<button class="btn btn--ghost" data-action="carta:qr">🖨️ Volver a imprimir el cartel</button>` : ''}
+         </div>
+         ${!url ? `<p class="field__hint">El botón de imprimir aparece en cuanto se guarde una dirección.</p>` : ''}`
+      )}`;
+  }
+
+  /**
    * Leer un albarán con la cámara.
    *
    * Existe porque la pantalla de Rentabilidad no vale nada si nadie mete los
@@ -4535,6 +4596,7 @@ const Views = (() => {
     // para quien está detrás del mostrador.
     rentabilidad: { label: 'Rentabilidad', icon: '📈', roles: ['admin'], module: 'inventory', render: renderRentabilidad },
     prevision:   { label: 'Previsión', icon: '🔮', roles: ['admin'], module: 'inventory', render: renderPrevision },
+    carta:       { label: 'Carta digital', icon: '📋', roles: ['admin'], module: 'inventory', render: renderCarta },
     albaran:     { label: 'Leer albarán', icon: '📸', roles: ['admin'], module: 'inventory', render: renderAlbaran },
     mesas:       { label: 'Sala', icon: '🍽️', roles: ['admin', 'empleado'], module: 'kitchen', render: renderMesas },
     cocina:      { label: 'Cocina', icon: '🍳', roles: ['admin', 'empleado'], module: 'kitchen', render: renderCocina },
@@ -4589,7 +4651,7 @@ const Views = (() => {
   const MENU_ORDER = {
     admin: [
       'inicio', 'agenda', 'alumnos', 'asistencia', 'notas', 'recibos',
-      'vehiculos', 'ordenes', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario', 'albaran', 'prevision', 'rentabilidad',
+      'vehiculos', 'ordenes', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario', 'albaran', 'prevision', 'rentabilidad', 'carta',
       'clientes', 'servicios', 'equipo', 'turnos', 'fichajes', 'tareas', 'ausencias', 'nominasAdmin',
       'bandeja', 'contratos', 'soporte', 'ajustes',
     ],
@@ -4618,7 +4680,7 @@ const Views = (() => {
    * toque, y en el móvil siguen saliendo en «Más».
    */
   const AVANZADAS = new Set([
-    'ventas', 'servicios', 'clientes', 'delivery', 'rentabilidad', 'albaran',
+    'ventas', 'servicios', 'clientes', 'delivery', 'rentabilidad', 'albaran', 'carta',
     'equipo', 'turnos', 'tareas', 'ausencias', 'nominasAdmin', 'nominas',
     'bandeja', 'contratos', 'documentos', 'vacaciones', 'mensajes',
     // Soporte también: la administración ya tiene el botón flotante de

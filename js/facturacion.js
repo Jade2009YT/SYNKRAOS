@@ -223,22 +223,12 @@ const Facturacion = (() => {
   }
 
   /**
-   * El QR como SVG, listo para meter en un ticket impreso.
-   *
-   * Se usa `qrcode-generator` (vendorizado en `assets/qr/`, ver su LEEME):
-   * un codificador QR es fácil de escribir mal de forma que el resultado
-   * *parezca* un QR y no escanee, y eso es peor que no tener QR — se nota
-   * tarde y en el peor sitio. Mejor una librería con más de una década de
-   * uso real que una versión propia sin probar contra lectores de verdad.
+   * El QR de un registro fiscal, como SVG. El codificador en sí es genérico
+   * y vive en `S.qrSvg` (core.js), porque no es cosa solo de facturación: la
+   * carta digital de un restaurante también necesita generar QR, y un
+   * codificador se escribe una vez, no dos.
    */
-  function qrSvg(registro, tamano = 120) {
-    if (typeof qrcode === 'undefined') return '';
-    const qr = qrcode(0, 'M'); // 0 = ajusta el tamaño solo; M = corrección media
-    qr.addData(urlVerificacion(registro));
-    qr.make();
-    const celda = Math.max(1, Math.floor(tamano / qr.getModuleCount()));
-    return qr.createSvgTag({ cellSize: celda, margin: 4 });
-  }
+  const qrSvg = (registro, tamano = 120) => S.qrSvg(urlVerificacion(registro), tamano);
 
   return {
     reconciliar,

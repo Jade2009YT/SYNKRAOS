@@ -955,6 +955,7 @@
     registerAgendaActions();
     registerSalesActions();
     registerInventoryActions();
+    registerCartaActions();
     registerStaffActions();
     registerEmployeeActions();
     registerRestaurantActions();
@@ -1516,6 +1517,42 @@
       if (producto.stock <= producto.min && Store.business.config.notifications.stock) {
         S.toast(`${producto.nombre}: quedan ${producto.stock} uds.`, 'warning');
       }
+    });
+  }
+
+  /* --- Carta digital --------------------------------------------------------
+     No hay servidor de Synkra de por medio: se descarga un archivo suelto y
+     el propio negocio lo aloja donde quiera. Ver `Reports.cartaDigitalHtml`
+     para el porqué de que sea un único archivo sin piezas externas. */
+
+  function registerCartaActions() {
+    S.action('carta:descargar', () => {
+      Reports.descargarCarta();
+      Store.logAction('carta_descargar', 'Carta digital descargada');
+    });
+
+    /** Guarda la dirección donde vive la carta y, con ella ya guardada, imprime el cartel. */
+    S.action('carta:guardar-y-qr', () => {
+      const url = ($('#f_carta_url')?.value || '').trim();
+      if (!url) return S.toast('Pega primero la dirección donde has subido la carta.', 'warning');
+      if (!/^https?:\/\//i.test(url)) return S.toast('Tiene que ser una dirección completa, empezando por https://', 'warning');
+
+      const business = Store.business;
+      business.config.cartaUrl = url;
+      const stored = Store.data.businesses.find((b) => b.id === business.id);
+      if (stored) {
+        stored.config = stored.config || {};
+        stored.config.cartaUrl = url;
+      }
+      commit('Dirección guardada');
+      Reports.cartelQr(url, business.name);
+      Store.logAction('carta_qr', `Cartel de carta generado: ${url}`);
+    });
+
+    S.action('carta:qr', () => {
+      const url = Store.business?.config?.cartaUrl;
+      if (!url) return S.toast('Todavía no hay ninguna dirección guardada.', 'warning');
+      Reports.cartelQr(url, Store.business.name);
     });
   }
 

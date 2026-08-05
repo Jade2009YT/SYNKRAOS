@@ -1477,6 +1477,28 @@ const S = (() => {
     });
   }
 
+  /**
+   * Un código QR, como SVG, a partir de cualquier texto o URL.
+   *
+   * Usa `qrcode-generator` (vendorizado en `assets/qr/`, ver su LEEME): un
+   * codificador QR es fácil de escribir mal de forma que el resultado
+   * *parezca* un QR y no escanee al probarlo de verdad, y eso es peor que no
+   * tener QR — se nota tarde y en el peor sitio, con el cliente delante.
+   * Mejor una librería con más de una década de uso real que una versión
+   * propia sin probar contra lectores de verdad.
+   *
+   * Devuelve cadena vacía si la librería no ha cargado (no debería pasar,
+   * pero un QR que falta se nota; uno que revienta la pantalla, no).
+   */
+  function qrSvg(texto, tamano = 120) {
+    if (typeof qrcode === 'undefined' || !texto) return '';
+    const qr = qrcode(0, 'M'); // 0 = ajusta el tamaño solo; M = corrección media
+    qr.addData(String(texto));
+    qr.make();
+    const celda = Math.max(1, Math.floor(tamano / qr.getModuleCount()));
+    return qr.createSvgTag({ cellSize: celda, margin: 4 });
+  }
+
   /* ------------------------------------------------------------- PÚBLICO -- */
 
   return {
@@ -1486,7 +1508,7 @@ const S = (() => {
     MONEDAS, usarMoneda, monedaDelNegocio, redondearMoneda, techoMoneda,
     minutesBetween, formatDuration, capitalize, normalize, compararTexto, sha256Hex, debounce,
     storage, almacen, pedirEspacioPermanente, medirEspacio,
-    toast, beep, Modal, confirm: confirmDialog, formModal, signatureModal, signatureSvg,
+    toast, beep, Modal, confirm: confirmDialog, formModal, signatureModal, signatureSvg, qrSvg,
     action, bindDelegation,
     downloadFile, safeFilename, readFileAsDataURL, readFileAsText,
   };
