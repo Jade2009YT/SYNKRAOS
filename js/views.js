@@ -1369,7 +1369,10 @@ const Views = (() => {
             actions: [
               o.estado === 'pendiente' && { icon: '🚴', label: 'Enviar a reparto', action: 'delivery:advance', id: o.id },
               o.estado === 'en_reparto' && { icon: '✅', label: 'Marcar entregado', action: 'delivery:advance', id: o.id, tone: 'ok' },
-              { icon: '🗑️', label: 'Eliminar', action: 'delivery:delete', id: o.id, tone: 'danger' },
+              // Uno ya entregado tiene una venta hecha: no se borra desde
+              // aquí, se anula desde Ventas si hace falta. Ni se ofrece el
+              // botón, para no invitar a intentarlo.
+              o.estado !== 'entregado' && { icon: '🗑️', label: 'Eliminar', action: 'delivery:delete', id: o.id, tone: 'danger' },
             ],
           }),
         { icon: '🚴', title: 'Sin pedidos', text: 'Los pedidos a domicilio aparecerán aquí.', action: { label: 'Nuevo pedido', action: 'delivery:new' } }

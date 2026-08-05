@@ -2682,12 +2682,15 @@
       if (!values) return;
 
       // El total se calcula de verdad: antes se guardaba siempre 0 €.
+      // `productId` es lo que faltaba para que este pedido contara en algo
+      // más que su propia lista: sin él, ni el almacén se enteraba de que
+      // salían ingredientes, ni Rentabilidad ni Previsión veían estas ventas.
       const items = productos
-        .map((p) => ({ nombre: p.nombre, precio: Number(p.precio), cantidad: Number(values[`p_${p.id}`]) || 0 }))
+        .map((p) => ({ productId: p.id, nombre: p.nombre, precio: Number(p.precio), cantidad: Number(values[`p_${p.id}`]) || 0 }))
         .filter((item) => item.cantidad > 0)
         .map((item) => ({ ...item, subtotal: item.precio * item.cantidad }));
 
-      Store.bucket().deliveryOrders.push({
+      const pedido = {
         id: S.uid('dlv'),
         cliente: values.cliente,
         telefono: values.telefono,
@@ -2699,33 +2702,70 @@
         fecha: S.today(),
         hora: S.nowTime(),
         createdAt: new Date().toISOString(),
-      });
+      };
+      Store.bucket().deliveryOrders.push(pedido);
+
+      // El ingrediente sale del almacén al aceptar el pedido, no al
+      // entregarlo: es cuando cocina se compromete a prepararlo. Si el
+      // pedido se cancela después, `delivery:delete` lo devuelve.
+      for (const item of items) Store.moverStock(item.productId, -item.cantidad, 'venta', pedido.id);
+
       commit('Pedido creado');
     });
 
-    S.action('delivery:advance', ({ id }) => {
+    S.action('delivery:advance', async ({ id }) => {
       const order = findIn('deliveryOrders', id);
       if (!order) return;
-      order.estado = order.estado === 'pendiente' ? 'en_reparto' : 'entregado';
 
-      if (order.estado === 'entregado') {
-        Store.bucket().ventas.push({
-          id: S.uid('vta'),
-          concepto: `Delivery · ${order.cliente}`,
-          importe: order.total,
-          metodo: 'efectivo',
-          fecha: S.today(),
-          hora: S.nowTime(),
-          createdBy: Store.user.id,
-        });
+      if (order.estado === 'pendiente') {
+        order.estado = 'en_reparto';
+        return commit('Pedido en reparto');
       }
-      commit(order.estado === 'entregado' ? 'Pedido entregado y facturado' : 'Pedido en reparto');
+
+      // Al entregarlo se pregunta cómo ha pagado, igual que en la sala: antes
+      // se apuntaba siempre como efectivo aunque hubiera pagado con tarjeta,
+      // y eso desmontaba el desglose de formas de pago en Ventas.
+      const cobro = await pedirCobro({ titulo: `Entrega · ${order.cliente}`, aCobrar: order.total });
+      if (!cobro) return;
+
+      order.estado = 'entregado';
+      // Los `items` viajan a la venta: sin ellos, esta entrega no contaría
+      // para Rentabilidad ni para Previsión, que leen `venta.items`.
+      Store.bucket().ventas.push({
+        id: S.uid('vta'),
+        concepto: `Delivery · ${order.cliente}`,
+        importe: order.total,
+        metodo: cobro.metodo,
+        propina: cobro.propina,
+        items: order.items.map((item) => ({ productId: item.productId, nombre: item.nombre, quantity: item.cantidad, price: item.precio })),
+        fecha: S.today(),
+        hora: S.nowTime(),
+        createdBy: Store.user.id,
+      });
+      commit('Pedido entregado y facturado');
     });
 
     S.action('delivery:delete', async ({ id }) => {
+      const order = findIn('deliveryOrders', id);
+      if (!order) return;
+
+      // Uno ya entregado tiene una venta hecha y facturada: borrarlo aquí la
+      // dejaría huérfana, con un ingreso en los libros que ya no se puede
+      // explicar. Esa venta se anula desde Ventas, con su motivo por escrito.
+      if (order.estado === 'entregado') {
+        return S.toast('Este pedido ya está entregado y facturado. Anula la venta desde Ventas si hace falta.', 'info');
+      }
+
       if (!(await confirmDelete('este pedido'))) return;
+
+      // El ingrediente había salido del almacén al crear el pedido: cancelar
+      // sin devolverlo dejaría el inventario corto sin que nadie supiera por qué.
+      for (const item of order.items || []) {
+        if (item.productId) Store.moverStock(item.productId, item.cantidad, 'anulacion', order.id);
+      }
+
       removeFrom('deliveryOrders', id);
-      commit('Pedido eliminado');
+      commit('Pedido eliminado y stock repuesto');
     });
   }
 
