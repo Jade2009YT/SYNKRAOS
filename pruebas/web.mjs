@@ -143,6 +143,34 @@ const legal = await p.evaluate(() => document.body.innerText);
 paso('el aviso legal dice que puede fallar y que no hay garantía comprometida',
   /puede fallar/i.test(legal) && /sin.{0,20}garant|no hay garant/i.test(legal));
 
+/* ----------------------------- 2d. El titular está identificado de verdad */
+// Sin un responsable identificable no hay aviso legal que valga, y en una beta
+// que lleva una persona sola, el nombre también es lo que hace que alguien se
+// fíe lo bastante como para dejar su teléfono.
+
+await p.goto(`${url}/aviso-legal.html`, { waitUntil: 'networkidle' });
+const identificacion = await p.evaluate(() => document.body.innerText);
+paso('el aviso legal identifica al responsable por su nombre',
+  /Álvaro Rodrigo/.test(identificacion));
+paso('y da un correo de contacto directo',
+  /rodrigorodrigoalvaro723@gmail\.com/.test(identificacion));
+paso('ya no le quedan datos por rellenar',
+  (await p.$$eval('.pendiente', (n) => n.length)) === 0);
+
+// El nombre va SOLO en las páginas legales, que es donde la ley lo pide. En la
+// portada no: es una decisión del titular y la prueba la defiende, para que no
+// se cuele otra vez en un cambio futuro.
+await p.goto(`${url}/`, { waitUntil: 'networkidle' });
+const portada = await p.evaluate(() => document.documentElement.outerHTML);
+paso('el nombre del titular no aparece en la portada', !/Álvaro Rodrigo/.test(portada));
+
+// Un solo correo en toda la web: con dos, los mensajes acaban en la bandeja
+// que no se mira.
+const correos = await p.$$eval('a[href^="mailto:"]', (n) =>
+  [...new Set(n.map((x) => x.getAttribute('href').replace('mailto:', '').split('?')[0]))]
+);
+paso('hay una sola dirección de contacto en toda la web', correos.length === 1, correos.join(', '));
+
 /* ------------------------------------- 3. Las páginas legales se alcanzan */
 
 await p.goto(`${url}/`, { waitUntil: 'networkidle' });
@@ -180,12 +208,12 @@ paso('la web no pone ni una cookie, como promete su política',
 // Estas páginas no cumplen mientras lleven huecos. Que se vean en rojo es lo
 // único que impide publicarlas así sin darse cuenta.
 
-// Mientras el proyecto no cobre no hace falta publicar NIF ni domicilio: basta
-// con identificar al responsable. Por eso queda un solo hueco donde antes
-// había cuatro — menos datos personales expuestos, y sigue cumpliendo.
-await p.goto(`${url}/aviso-legal.html`, { waitUntil: 'networkidle' });
+// En privacidad queda un hueco a propósito: el nombre del servicio al que se
+// manda el formulario, que depende de cuál se acabe contratando. Mientras siga
+// marcado en rojo, se ve que falta.
+await p.goto(`${url}/privacidad.html`, { waitUntil: 'networkidle' });
 const huecos = await p.$$eval('.pendiente', (n) => n.length);
-paso('el dato del titular que falta sigue marcado en rojo', huecos >= 1, `${huecos} hueco(s)`);
+paso('lo que queda por confirmar sigue marcado en rojo', huecos === 1, `${huecos} hueco(s)`);
 
 /* ------------------------------- 7. Datos estructurados que digan la verdad */
 // Marcar preguntas que el visitante no ve es motivo de penalización, así que

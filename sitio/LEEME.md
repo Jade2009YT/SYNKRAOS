@@ -31,10 +31,14 @@ arrastrando la carpeta), Hostinger, o el propio NAS cuando lo tengas montado.
 
 ### Dos cosas que tienes que rellenar tú
 
-**1. Los datos fiscales.** En `aviso-legal.html` y `privacidad.html` hay huecos
-marcados en rojo con un aviso arriba: razón social, NIF y domicilio fiscal. Un
-NIF no me lo puedo inventar. **Mientras sigan ahí, esas páginas no cumplen la
-ley**, así que rellénalos antes de subir. Búscalos por la palabra `pendiente`.
+**1. Los datos del titular — ya están.** El aviso legal identifica a Álvaro
+Rodrigo como responsable, con su correo de contacto. No hace falta NIF ni
+domicilio: mientras el proyecto no cobre no hay actividad económica, y la LSSI
+no lo exige. **El día que se empiece a cobrar sí habrá que ampliarlo**, y la
+propia página lo dice.
+
+Queda un solo hueco marcado en rojo, en `privacidad.html`: el nombre del
+servicio al que se manda el formulario. Se rellena al hacer el paso 2.
 
 **2. La dirección del formulario.** Abre `js/main.js` y busca `const ENVIO`.
 Está vacío. Para que el formulario envíe de verdad:
