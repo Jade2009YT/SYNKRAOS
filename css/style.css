@@ -2294,6 +2294,7 @@ body.tv-mode .view { padding: 0; gap: 0; }
 }
 .sello--ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
 .sello--danger { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+.sello--dim { background: color-mix(in srgb, var(--text-muted) 20%, transparent); color: var(--text-muted); }
 
 /* Pantalla de bloqueo del aparato. Tapa todo: sin desbloquear no se ve nada. */
 .bloqueo {

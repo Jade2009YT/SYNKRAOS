@@ -4311,6 +4311,35 @@ const Views = (() => {
   }
 
   /**
+   * Llamadas automáticas con IA — preparado, no activo.
+   *
+   * A diferencia del cobro con tarjeta, aquí no hay todavía ningún proveedor
+   * real que abrir: montarlo de verdad exige un servidor propio que no se
+   * apaga nunca y coste por minuto, y eso no encaja antes de tener ingresos
+   * que lo paguen (ver conversación de CEO sobre WhatsApp y llamadas con
+   * IA). Este panel no manda ninguna llamada ni cuesta nada: solo dice que
+   * la idea sigue en pie y deja el sitio reservado en Ajustes para el día
+   * que haya un proveedor de verdad que conectar, sin tener que rediseñar
+   * nada — igual que ya se hizo con el Tap to Pay.
+   */
+  function llamadasIaPanel() {
+    return section(
+      'Llamadas automáticas con IA',
+      `<p class="panel__text">
+         <span class="sello sello--dim">🔧 En preparación</span>
+         Confirmar citas, recordar recibos o avisar de pedidos por llamada,
+         sin que nadie del negocio tenga que descolgar.
+       </p>
+       <p class="panel__text panel__text--dim">
+         Todavía no hay ningún proveedor conectado ni servidor detrás de esto:
+         no se hace ninguna llamada real y no tiene ningún coste. El día que
+         se conecte un proveedor, se activará desde aquí — como pasó con el
+         cobro con tarjeta.
+       </p>`
+    );
+  }
+
+  /**
    * Bloqueo del aparato: huellas y caras registradas, PIN de reserva.
    *
    * Cualquiera con la tablet en la mano puede llegar aquí, así que este panel
@@ -4582,6 +4611,7 @@ const Views = (() => {
         ${Store.isBusinessAdmin() ? `<div class="panel__actions"><button class="btn btn--primary" data-action="config:business">Editar datos</button></div>` : ''}`
       )}
       ${(Store.hasModule('pos') || Store.hasModule('sales')) && Store.isBusinessAdmin() ? cobroNfcPanel(business) : ''}
+      ${Store.isBusinessAdmin() ? llamadasIaPanel() : ''}
       ${section(
         'Horario de apertura',
         `<div class="hours">
