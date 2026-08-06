@@ -226,6 +226,72 @@ const Views = (() => {
 
   /* --- Inicio (administración de negocio) -------------------------------- */
 
+  /**
+   * A quién le toca escribir hoy, con el botón de WhatsApp ya puesto.
+   *
+   * No manda nada solo: eso exigiría la API de pago de Meta y un servidor
+   * que nunca se apaga, que es justo lo que esta app evita. Lo que sí puede
+   * hacer sin coste ni servidor es acordarse por ti — que es el trabajo de
+   * verdad, más que apretar el botón — y dejar la conversación abierta con
+   * un toque. Dos casos, porque son los que de verdad se olvidan:
+   *
+   *   · Citas o reservas de mañana que siguen sin confirmar. Un aviso hoy
+   *     evita una silla vacía mañana.
+   *   · Recibos de meses anteriores todavía sin cobrar. Los de este mes
+   *     recién emitido no entran: acaban de salir, no están atrasados.
+   */
+  function avisosWhatsapp() {
+    const data = bucket();
+    const today = S.today();
+    const avisos = [];
+
+    if (Store.hasModule('appointments')) {
+      const manana = S.parseDate(today);
+      manana.setDate(manana.getDate() + 1);
+      // Mismo ajuste de zona horaria que `S.today()`: sin él, en un huso por
+      // delante de UTC (como Guinea Ecuatorial) `toISOString()` podía devolver
+      // todavía el día de hoy en vez de mañana.
+      manana.setMinutes(manana.getMinutes() - manana.getTimezoneOffset());
+      const mananaIso = manana.toISOString().slice(0, 10);
+      const label = isRestaurant() ? 'Reserva' : 'Cita';
+      agendaItems()
+        .filter((item) => item.fecha === mananaIso && item.estado === 'pendiente' && item.telefono)
+        .forEach((item) => {
+          avisos.push({
+            title: item.cliente,
+            sub: `${label} mañana a las ${item.hora} · sin confirmar`,
+            action: 'agenda:whatsapp',
+            id: item.id,
+          });
+        });
+    }
+
+    if (Store.hasModule('tuition')) {
+      const mesActual = today.slice(0, 7);
+      data.recibos
+        .filter((r) => r.estado !== 'cobrado' && r.mes < mesActual)
+        .forEach((r) => {
+          const alumno = data.alumnos.find((a) => a.id === r.alumnoId);
+          if (!alumno?.tutorTelefono) return;
+          avisos.push({
+            title: alumnoName(r.alumnoId),
+            sub: `Recibo de ${nombreMesCorto(r.mes)} sin cobrar · ${money(r.importe)}`,
+            action: 'recibos:whatsapp',
+            id: r.id,
+          });
+        });
+    }
+
+    return avisos;
+  }
+
+  /** '2026-07' → 'julio', para una lista donde ya se sabe el año por contexto. */
+  function nombreMesCorto(mesIso) {
+    const [anio, m] = String(mesIso || '').split('-');
+    if (!anio || !m) return mesIso || '';
+    return new Date(Number(anio), Number(m) - 1, 1).toLocaleDateString('es-ES', { month: 'long' });
+  }
+
   function renderInicio() {
     const data = bucket();
     const today = S.today();
@@ -234,6 +300,11 @@ const Views = (() => {
 
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
+    // Mismo ajuste que `S.today()`: sin él, de madrugada en un huso por
+    // delante de UTC (Guinea Ecuatorial, España…) esto podía calcular
+    // «ayer» dos días atrás en vez de uno, y el «+X% vs. ayer» salía mal
+    // justo a primera hora, que es cuando más se mira esa cifra.
+    yesterday.setMinutes(yesterday.getMinutes() - yesterday.getTimezoneOffset());
     const yesterdayIso = yesterday.toISOString().slice(0, 10);
     const totalAyer = data.ventas
       .filter((v) => v.fecha === yesterdayIso)
@@ -320,6 +391,8 @@ const Views = (() => {
       .sort(byDateTime)
       .slice(0, 4);
 
+    const avisos = avisosWhatsapp();
+
     return `
       ${pageHeader({ title: `Hola, ${Store.user.name.split(' ')[0]}`, subtitle: S.capitalize(S.formatDateLong(today)) })}
       ${stats.length ? statGrid(stats) : ''}
@@ -334,6 +407,23 @@ const Views = (() => {
           )
           .join('')}
       </div>
+
+      ${
+        avisos.length
+          ? section(
+              `Por avisar hoy · ${avisos.length}`,
+              listOf(
+                avisos.slice(0, 6),
+                (a) => listRow({
+                  title: a.title,
+                  sub: a.sub,
+                  actions: [{ icon: '📲', label: 'Avisar por WhatsApp', action: a.action, id: a.id }],
+                }),
+                { icon: '📲', title: 'Nada por avisar', text: '' }
+              )
+            )
+          : ''
+      }
 
       <div class="grid-2">
         ${
@@ -405,6 +495,7 @@ const Views = (() => {
             badge: stateBadge(item.estado),
             actions: [
               item.estado !== 'completada' && { icon: '✓', label: 'Marcar completada', action: 'agenda:complete', id: item.id, tone: 'ok' },
+              item.telefono && { icon: '📲', label: `Confirmar por WhatsApp`, action: 'agenda:whatsapp', id: item.id },
               { icon: '✏️', label: 'Editar', action: 'agenda:edit', id: item.id },
               { icon: '🗑️', label: 'Eliminar', action: 'agenda:delete', id: item.id, tone: 'danger' },
             ],
@@ -1435,6 +1526,7 @@ const Views = (() => {
             actions: [
               o.estado === 'pendiente' && { icon: '🚴', label: 'Enviar a reparto', action: 'delivery:advance', id: o.id },
               o.estado === 'en_reparto' && { icon: '✅', label: 'Marcar entregado', action: 'delivery:advance', id: o.id, tone: 'ok' },
+              o.telefono && { icon: '📲', label: 'Avisar por WhatsApp', action: 'delivery:whatsapp', id: o.id },
               // Uno ya entregado tiene una venta hecha: no se borra desde
               // aquí, se anula desde Ventas si hace falta. Ni se ofrece el
               // botón, para no invitar a intentarlo.
@@ -3085,6 +3177,7 @@ const Views = (() => {
               : '<span class="badge badge--warn">Pendiente</span>',
             actions: [
               r.estado !== 'cobrado' && { icon: '💶', label: 'Marcar cobrado', action: 'recibos:cobrar', id: r.id, tone: 'ok' },
+              r.estado !== 'cobrado' && alumno?.tutorTelefono && { icon: '📲', label: 'Recordar por WhatsApp', action: 'recibos:whatsapp', id: r.id },
               { icon: '🗑️', label: 'Eliminar', action: 'recibos:delete', id: r.id, tone: 'danger' },
             ],
           });

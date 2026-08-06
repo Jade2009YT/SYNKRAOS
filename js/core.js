@@ -1499,6 +1499,25 @@ const S = (() => {
     return qr.createSvgTag({ cellSize: celda, margin: 4 });
   }
 
+  /**
+   * Enlace para abrir WhatsApp con un número y un mensaje ya escritos.
+   *
+   * WhatsApp exige el número en formato internacional sin espacios ni
+   * signos, así que se quita todo lo que no sea un dígito (el `+`, los
+   * espacios, los guiones). Los teléfonos de la app siempre se guardan con
+   * prefijo de país (+34, +240…), así que basta con eso.
+   *
+   * Menos de 9 dígitos no es un teléfono real — es una ficha sin rellenar o
+   * un número a medias — así que se devuelve cadena vacía en vez de un
+   * enlace que WhatsApp va a rechazar. Quien llama debe comprobar el
+   * resultado antes de mostrar el botón.
+   */
+  function waLink(telefono, mensaje) {
+    const digitos = String(telefono || '').replace(/\D/g, '');
+    if (digitos.length < 9) return '';
+    return `https://wa.me/${digitos}?text=${encodeURIComponent(mensaje || '')}`;
+  }
+
   /* ------------------------------------------------------------- PÚBLICO -- */
 
   return {
@@ -1510,6 +1529,6 @@ const S = (() => {
     storage, almacen, pedirEspacioPermanente, medirEspacio,
     toast, beep, Modal, confirm: confirmDialog, formModal, signatureModal, signatureSvg, qrSvg,
     action, bindDelegation,
-    downloadFile, safeFilename, readFileAsDataURL, readFileAsText,
+    downloadFile, safeFilename, readFileAsDataURL, readFileAsText, waLink,
   };
 })();

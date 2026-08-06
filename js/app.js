@@ -1025,6 +1025,7 @@
     const servicios = Store.bucket().servicios.filter((s) => s.activo);
     const base = [
       { name: 'cliente', label: 'Cliente', type: 'text', required: true, placeholder: 'Nombre y apellidos' },
+      { name: 'telefono', label: 'Teléfono (opcional)', type: 'tel', width: 'half', placeholder: '+240 222 100 200' },
       { name: 'fecha', label: 'Fecha', type: 'date', required: true, width: 'half', value: S.today() },
       { name: 'hora', label: 'Hora', type: 'time', required: true, width: 'half' },
     ];
@@ -1123,6 +1124,20 @@
       removeFrom(agendaCollection(), id);
       Store.logAction('agenda_delete', `${label()} eliminada`);
       commit(`${S.capitalize(label())} eliminada`);
+    });
+
+    // Confirmar por WhatsApp en vez de solo esperar a que aparezcan reduce
+    // el porcentaje de gente que no se presenta — que en una clínica es una
+    // hora de consulta pagada a nadie, y en un restaurante una mesa
+    // reservada que se queda vacía. El teléfono es opcional al crear la
+    // cita: si no se apuntó, el botón simplemente no aparece en la lista.
+    S.action('agenda:whatsapp', ({ id }) => {
+      const item = findIn(agendaCollection(), id);
+      if (!item) return;
+      const mensaje = `Hola ${item.cliente}, te confirmamos tu ${label()} en ${Store.business.name} el ${S.formatDate(item.fecha)} a las ${item.hora}.`;
+      const url = S.waLink(item.telefono, mensaje);
+      if (!url) return S.toast(`Esta ${label()} no tiene teléfono guardado.`, 'warning', 5000);
+      window.open(url, '_blank', 'noopener');
     });
   }
 
@@ -2801,6 +2816,23 @@
       commit('Pedido entregado y facturado');
     });
 
+    // El teléfono del pedido ya se pedía al crearlo y no se usaba para nada
+    // más que enseñarlo en la lista. Avisar de que el pedido va de camino
+    // reduce las llamadas de "¿dónde está mi pedido?" a mitad de reparto, que
+    // es tiempo del repartidor y del que está en caja.
+    S.action('delivery:whatsapp', ({ id }) => {
+      const order = findIn('deliveryOrders', id);
+      if (!order) return;
+      const mensajes = {
+        pendiente: `Hola ${order.cliente}, hemos recibido tu pedido de ${Store.business.name} por ${money(order.total)}. Te avisamos cuando salga.`,
+        en_reparto: `Hola ${order.cliente}, tu pedido de ${Store.business.name} ya va de camino a ${order.direccion}.`,
+        entregado: `Hola ${order.cliente}, gracias por tu pedido en ${Store.business.name}.`,
+      };
+      const url = S.waLink(order.telefono, mensajes[order.estado] || mensajes.pendiente);
+      if (!url) return S.toast('Este pedido no tiene un teléfono válido.', 'warning', 5000);
+      window.open(url, '_blank', 'noopener');
+    });
+
     S.action('delivery:delete', async ({ id }) => {
       const order = findIn('deliveryOrders', id);
       if (!order) return;
@@ -4135,6 +4167,28 @@
       removeFrom('recibos', id);
       commit('Recibo eliminado');
     });
+
+    // El teléfono del tutor ya estaba en la ficha del alumno; el botón solo
+    // faltaba. En un colegio de 200 alumnos, perseguir cuotas sin cobrar es
+    // trabajo de todos los meses — que sea un toque en vez de copiar el
+    // número a mano a otra aplicación es la diferencia entre hacerlo y no.
+    S.action('recibos:whatsapp', ({ id }) => {
+      const recibo = Store.bucket().recibos.find((r) => r.id === id);
+      if (!recibo) return;
+      const alumno = Store.bucket().alumnos.find((a) => a.id === recibo.alumnoId);
+      const telefono = alumno?.tutorTelefono;
+      const mensaje = `Hola${alumno?.tutor ? ' ' + alumno.tutor : ''}, le escribimos de ${Store.business.name} para recordarle el recibo de ${Views.alumnoName(recibo.alumnoId)} (${nombreDelMes(recibo.mes)}) por ${money(recibo.importe)}, aún pendiente de cobro. Gracias.`;
+      const url = S.waLink(telefono, mensaje);
+      if (!url) return S.toast('Este alumno no tiene teléfono de contacto en su ficha.', 'warning', 5000);
+      window.open(url, '_blank', 'noopener');
+    });
+  }
+
+  /** '2026-08' → 'agosto de 2026', para meter el mes en un mensaje escrito. */
+  function nombreDelMes(mesIso) {
+    const [anio, m] = String(mesIso || '').split('-');
+    if (!anio || !m) return mesIso || '';
+    return new Date(Number(anio), Number(m) - 1, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
   }
 
 
