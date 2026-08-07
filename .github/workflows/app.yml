@@ -20,10 +20,54 @@ on:
   workflow_dispatch:
 
 jobs:
+  # ------------------------------------------------------------- PRUEBAS --
+  #
+  # Va antes que los tres empaquetados y ellos dependen de que pase (`needs:
+  # pruebas`). No tiene sentido gastar los minutos de firmar un Android, un
+  # Windows y un iOS con un fallo que ya se sabía antes de compilar nada — y
+  # desde que el TPV cobra dinero de verdad, un fallo aquí no es cosmético.
+  pruebas:
+    name: Pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci --no-audit --no-fund
+
+      - name: Instalar Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Comprobar que el código no tiene errores de sintaxis
+        run: |
+          for f in js/*.js sw.js build.mjs pruebas/*.mjs; do
+            node --check "$f" || exit 1
+          done
+          echo "Sintaxis correcta en todos los archivos."
+
+      - name: Generar la versión de un solo archivo
+        # También sirve de prueba: `build.mjs` para el empaquetado si al
+        # service worker le falta un módulo o si el HTML final queda con
+        # etiquetas de script descompensadas.
+        run: node build.mjs
+
+      - name: Ejecutar las pruebas
+        # El arnés compartido (`pruebas/ayuda.mjs`) prueba primero la ruta fija
+        # de este contenedor de desarrollo; si no existe —como aquí, en el
+        # runner de GitHub— cae solo en el Chromium que acaba de instalar
+        # `playwright install`. No hace falta indicarle nada por variable.
+        run: node pruebas/ejecutar.mjs
+
   # ------------------------------------------------------------- ANDROID --
   android:
     name: Android · APK
     runs-on: ubuntu-latest
+    needs: pruebas
     steps:
       - uses: actions/checkout@v4
 
@@ -120,6 +164,7 @@ jobs:
   windows:
     name: Windows · instalador
     runs-on: windows-latest
+    needs: pruebas
     steps:
       - uses: actions/checkout@v4
 
@@ -213,6 +258,7 @@ jobs:
   ios:
     name: iOS · IPA
     runs-on: macos-14
+    needs: pruebas
     steps:
       - uses: actions/checkout@v4
 
