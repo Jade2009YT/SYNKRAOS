@@ -31,6 +31,11 @@ const SHELL = [
   './js/store.js',
   './js/auth.js',
   './js/views.js',
+  './js/analisis.js',
+  './js/albaran.js',
+  './js/pagos.js',
+  './assets/qr/qrcode.js',
+  './js/facturacion.js',
   './js/reports.js',
   './js/seguridad.js',
   './js/geo.js',
@@ -56,11 +61,25 @@ self.addEventListener('install', (event) => {
   );
 });
 
+/*
+   El motor de lectura de albaranes vive en su propia caché y NO se borra al
+   actualizar.
+
+   Son seis megas que el cliente descargó a propósito, con un botón, para poder
+   leer albaranes sin cobertura. Tirarlos en cada actualización dejaría la
+   tablet sin lector justo cuando no hay línea para recuperarlo, que es el único
+   momento en que esto importa. Son archivos con nombre de versión: si algún día
+   cambian, cambia el nombre y el viejo deja de pedirse.
+*/
+const CACHE_OCR = 'synkraos-ocr';
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== VERSION).map((key) => caches.delete(key))))
+      .then((keys) =>
+        Promise.all(keys.filter((key) => key !== VERSION && key !== CACHE_OCR).map((key) => caches.delete(key)))
+      )
       .then(() => self.clients.claim())
   );
 });
@@ -85,13 +104,20 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // El motor de lectura tiene su propia caché y se sirve solo desde ahí. Si se
+  // guardara además en la de la versión, esos seis megas se duplicarían en cada
+  // actualización de la aplicación.
+  const esDelLector = url.pathname.includes('/assets/ocr/');
+
   event.respondWith(
     caches.match(request).then((cached) => {
+      if (cached && esDelLector) return cached;
+
       const network = fetch(request)
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
-            caches.open(VERSION).then((cache) => cache.put(request, copy));
+            caches.open(esDelLector ? CACHE_OCR : VERSION).then((cache) => cache.put(request, copy));
           }
           return response;
         })

@@ -1,0 +1,62 @@
+# Cabeceras de seguridad para synkraos.es
+#
+# Formato de Netlify y Cloudflare Pages: se sube este archivo a la raíz y lo
+# aplican solos. Para Apache (Hostinger y similares) está el mismo contenido en
+# `.htaccess`. Si el alojamiento no admite ninguno de los dos, hay que pegar
+# estas cabeceras en su panel.
+#
+# Contexto de por qué importan tan poco y tanto a la vez: esta web NO guarda
+# datos de nadie. No pone cookies, no usa almacenamiento del navegador, no
+# carga recursos de terceros y no mete texto del visitante dentro del HTML. Lo
+# único personal que pasa por aquí es lo que alguien escribe en el formulario,
+# y va directo a un servicio de formularios por HTTPS.
+#
+# Aun así estas cabeceras hacen falta, porque cierran los ataques que no
+# dependen de lo que guarde el sitio: que alguien lo meta en un marco invisible
+# para engañar al visitante, que un intermediario degrade la conexión a HTTP, o
+# que un fallo futuro permita inyectar un script.
+
+/*
+  # Nada se carga de fuera de este dominio. Si alguien consigue inyectar un
+  # `<script src="...">` de otro sitio, el navegador se niega a ejecutarlo.
+  # El único script en línea es la línea que marca que hay JavaScript, y va
+  # autorizada por su huella exacta: cualquier otra cosa en línea queda fuera.
+  # `connect-src` incluye formspree.io porque es donde se manda el formulario;
+  # si cambias de servicio, cámbialo aquí o el envío dejará de funcionar.
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-/x7W7R75k8Roq0WaVRQX9blP4OufE5xbAdzklGxsgpw='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://formspree.io; form-action 'self' https://formspree.io; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; upgrade-insecure-requests
+
+  # Obliga a HTTPS durante un año. Sin esto, la primera visita puede ir por
+  # HTTP y ahí sí se puede leer o modificar lo que viaja.
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+
+  # Que nadie meta la web dentro de un marco. Es como se monta el engaño de
+  # poner un botón invisible encima de otro.
+  X-Frame-Options: DENY
+
+  # El navegador no adivina el tipo de un archivo: si se sube algo por error,
+  # no se ejecuta como si fuera un script.
+  X-Content-Type-Options: nosniff
+
+  # Al salir de la web solo se manda el dominio, no la página concreta ni sus
+  # parámetros.
+  Referrer-Policy: strict-origin-when-cross-origin
+
+  # Esta web no necesita cámara, micrófono ni ubicación. Se apagan.
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()
+
+  # Aísla la pestaña de otras del mismo navegador.
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Resource-Policy: same-origin
+
+# Los recursos con nombre estable se cachean un año; el HTML nunca, para que un
+# cambio en el texto legal se vea el mismo día.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+/css/*
+  Cache-Control: public, max-age=604800
+/js/*
+  Cache-Control: public, max-age=604800
+/*.html
+  Cache-Control: public, max-age=0, must-revalidate

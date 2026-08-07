@@ -26,7 +26,7 @@ export const RAIZ = resolve(fileURLToPath(new URL('..', import.meta.url)));
 /* Dónde está Chromium. En este contenedor viene preinstalado; en CI lo pone
    `playwright install`, que lo deja donde Playwright lo busca solo. */
 const CHROMIUM = process.env.CHROMIUM_PATH || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome';
-const ejecutable = existsSync(CHROMIUM) ? CHROMIUM : undefined;
+export const ejecutable = existsSync(CHROMIUM) ? CHROMIUM : undefined;
 
 const TIPOS = {
   '.html': 'text/html; charset=utf-8',

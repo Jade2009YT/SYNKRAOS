@@ -12,6 +12,19 @@
 
   const { $, esc, money } = S;
 
+  /**
+   * Código de la moneda del negocio, para las etiquetas de los formularios.
+   *
+   * Se pide en el momento de dibujar y no se guarda en una constante: la
+   * moneda cambia al abrir otro negocio, y una etiqueta que se hubiera
+   * quedado con el símbolo del anterior pediría euros donde se cobran francos.
+   *
+   * Solo lo usan las pantallas del negocio. La tarifa de Synkra, sus facturas
+   * y sus nóminas siguen en euros a propósito: eso lo factura Synkra desde
+   * España, no el cliente desde su local.
+   */
+  const moneda = () => S.monedaDelNegocio().codigo;
+
   let currentView = null;
   let clockTimer = null;
 
@@ -39,6 +52,7 @@
     S.bindDelegation();
     registerActions();
     applyTheme(Store.getPrefs().theme || 'dark');
+    aplicarColor(Store.getPrefs().color);
     ponerVersion();
 
     await Store.cargar();
@@ -324,6 +338,44 @@
       document.addEventListener(ev, reiniciar, { passive: true });
     }
     reiniciar();
+    vigilarSalida();
+  }
+
+  /*
+     Bloquear al salir de la aplicación.
+
+     El caso real: el camarero deja la tablet en la barra con la app abierta y
+     se va a la cocina. El bloqueo por inactividad tarda minutos, y en una
+     barra eso es tiempo de sobra para que otro cobre, anule una venta o mire
+     las nóminas siendo él.
+
+     Lo que hay que saber antes de tocar esto: **el navegador no distingue
+     apagar la pantalla de cambiar de aplicación.** Las dos llegan como el
+     mismo aviso (`visibilitychange` a `hidden`) y no existe ninguna API que
+     diga cuál fue. Se ha buscado; no la hay.
+
+     Así que se resuelve por tiempo fuera, no por causa: si se vuelve dentro
+     del margen no se bloquea, y si se tarda más, sí. Apagar la pantalla para
+     mirar quién llama y volver no molesta. Dejar la tablet y marcharse
+     bloquea. Es lo mismo que hacen las aplicaciones de banco, y por la misma
+     razón.
+  */
+  let salioEn = 0;
+
+  function vigilarSalida() {
+    document.addEventListener('visibilitychange', () => {
+      if (!Seguridad.bloqueoActivo() || !Seguridad.config().alSalir) return;
+
+      if (document.visibilityState === 'hidden') {
+        salioEn = Date.now();
+        return;
+      }
+
+      // Al volver: si se tardó más que el margen, se bloquea.
+      const margen = (Number(Seguridad.config().margenSegundos) ?? 10) * 1000;
+      if (salioEn && Date.now() - salioEn > margen && !bloqueada) pantallaBloqueo();
+      salioEn = 0;
+    });
   }
 
   /**
@@ -577,6 +629,18 @@
     lienzo.scrollTop = sitio;
     if (foco) devolverFoco(foco);
 
+    // Mirar si el lector de albaranes está guardado hay que hacerlo fuera del
+    // dibujado, porque consultar la caché es asíncrono y `render` tiene que
+    // devolver texto ya. Se pregunta una sola vez por sesión.
+    if (viewId === 'albaran' && Views.ui.albaran.sinConexion === null && !Views.ui.albaran.descargando) {
+      Views.ui.albaran.sinConexion = false; // evita volver a lanzarlo mientras responde
+      Albaran.estaListoSinConexion().then((listo) => {
+        if (!listo) return;
+        Views.ui.albaran.sinConexion = true;
+        if (currentView === 'albaran') refresh();
+      });
+    }
+
     for (const node of S.$$('[data-view]')) {
       node.classList.toggle('is-active', node.dataset.view === viewId);
     }
@@ -781,6 +845,19 @@
 
   /* -------------------------------------------------------------- TEMA ---- */
 
+  /**
+   * El color de la marca elegido en este aparato.
+   *
+   * Es un atributo en la raíz y nada más: las paletas completas están en la
+   * hoja de estilos, una por tema. Aquí no se calcula ningún color, que es lo
+   * que evita acabar con un botón cuyo texto no se lee.
+   */
+  function aplicarColor(color) {
+    const raiz = document.documentElement;
+    if (!color || color === 'esmeralda') delete raiz.dataset.color;
+    else raiz.dataset.color = color;
+  }
+
   function applyTheme(theme) {
     const resolved =
       theme === 'auto' ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : theme;
@@ -878,6 +955,7 @@
     registerAgendaActions();
     registerSalesActions();
     registerInventoryActions();
+    registerCartaActions();
     registerStaffActions();
     registerEmployeeActions();
     registerRestaurantActions();
@@ -947,6 +1025,7 @@
     const servicios = Store.bucket().servicios.filter((s) => s.activo);
     const base = [
       { name: 'cliente', label: 'Cliente', type: 'text', required: true, placeholder: 'Nombre y apellidos' },
+      { name: 'telefono', label: 'Teléfono (opcional)', type: 'tel', width: 'half', placeholder: '+240 222 100 200' },
       { name: 'fecha', label: 'Fecha', type: 'date', required: true, width: 'half', value: S.today() },
       { name: 'hora', label: 'Hora', type: 'time', required: true, width: 'half' },
     ];
@@ -1046,6 +1125,20 @@
       Store.logAction('agenda_delete', `${label()} eliminada`);
       commit(`${S.capitalize(label())} eliminada`);
     });
+
+    // Confirmar por WhatsApp en vez de solo esperar a que aparezcan reduce
+    // el porcentaje de gente que no se presenta — que en una clínica es una
+    // hora de consulta pagada a nadie, y en un restaurante una mesa
+    // reservada que se queda vacía. El teléfono es opcional al crear la
+    // cita: si no se apuntó, el botón simplemente no aparece en la lista.
+    S.action('agenda:whatsapp', ({ id }) => {
+      const item = findIn(agendaCollection(), id);
+      if (!item) return;
+      const mensaje = `Hola ${item.cliente}, te confirmamos tu ${label()} en ${Store.business.name} el ${S.formatDate(item.fecha)} a las ${item.hora}.`;
+      const url = S.waLink(item.telefono, mensaje);
+      if (!url) return S.toast(`Esta ${label()} no tiene teléfono guardado.`, 'warning', 5000);
+      window.open(url, '_blank', 'noopener');
+    });
   }
 
   /* --- Ventas y TPV -------------------------------------------------------- */
@@ -1056,7 +1149,7 @@
         title: 'Registrar venta',
         fields: [
           { name: 'concepto', label: 'Concepto', type: 'text', required: true, placeholder: 'Producto o servicio' },
-          { name: 'importe', label: 'Importe (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
+          { name: 'importe', label: `Importe (${moneda()})`, type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
           {
             name: 'metodo', label: 'Método de pago', type: 'select', width: 'half',
             options: [
@@ -1083,11 +1176,83 @@
       commit(`Venta de ${money(values.importe)} registrada`);
     });
 
+    /**
+     * Anula una venta sin borrarla.
+     *
+     * Antes esto la quitaba de la lista, y eso está mal por dos motivos
+     * distintos y los dos serios.
+     *
+     * El primero es de almacén: la venta había descontado género, y al
+     * desaparecer nadie lo devolvía. El inventario se quedaba corto para
+     * siempre y sin rastro de por qué.
+     *
+     * El segundo es de contabilidad. Un apunte que se esfuma cambia el total
+     * del día sin dejar constancia, y eso es justo lo que ninguna inspección
+     * acepta: los registros de venta se corrigen con un apunte que dice «esta
+     * venta queda anulada», no haciéndolos desaparecer. Vendemos trazabilidad
+     * y registro encadenado; borrar ventas era lo único de la aplicación que
+     * remaba en contra de ese argumento.
+     *
+     * Así que la venta se queda, marcada, y se apunta su contraria.
+     */
     S.action('ventas:delete', async ({ id }) => {
-      if (!(await confirmDelete('esta venta'))) return;
-      removeFrom('ventas', id);
-      Store.logAction('venta_delete', `Venta ${id} anulada`);
-      commit('Venta anulada');
+      const venta = findIn('ventas', id);
+      if (!venta) return;
+      if (venta.anulada) return S.toast('Esta venta ya estaba anulada.', 'info');
+
+      const motivo = await S.formModal({
+        title: 'Anular venta',
+        subtitle: `${venta.concepto || 'Venta'} · ${money(venta.total ?? venta.importe ?? 0)}`,
+        size: 'sm',
+        borrador: false,
+        fields: [
+          {
+            name: 'motivo', label: '¿Por qué se anula?', type: 'text', required: true,
+            placeholder: 'Ej. cobrada dos veces, error de importe…',
+            hint: 'Queda escrito en el registro. No se borra nada.',
+          },
+        ],
+        submitLabel: 'Anular la venta',
+        submitTone: 'danger',
+      });
+      if (!motivo) return;
+
+      venta.anulada = {
+        motivo: motivo.motivo,
+        at: new Date().toISOString(),
+        por: Store.user?.id || null,
+      };
+      Store.touch('ventas', venta);
+
+      // Y el género vuelve al almacén, apunte por apunte.
+      let devueltas = 0;
+      for (const linea of venta.items || []) {
+        if (!linea.productId) continue;
+        Store.moverStock(linea.productId, Number(linea.quantity) || 0, 'anulacion', venta.id);
+        devueltas += Number(linea.quantity) || 0;
+      }
+
+      // El registro fiscal de esta venta no desaparece: se añade uno nuevo
+      // que dice que queda anulado, encadenado al anterior. El de alta sigue
+      // ahí para siempre, solo que ya no cuenta.
+      Facturacion.anular(Store.bucket(), venta, Store.business, motivo.motivo);
+
+      Store.logAction('venta_anular', `Venta ${id} anulada: ${motivo.motivo}`);
+      commit(devueltas ? `Venta anulada. ${devueltas} uds. devueltas al stock.` : 'Venta anulada.');
+    });
+
+    /**
+     * Imprime el ticket fiscal de una venta, con su QR.
+     *
+     * No se ofrece sobre una venta anulada: lo que se entrega en mano es el
+     * registro de anulación, no un ticket que finja que la venta sigue en
+     * pie. `Reports.facturaVenta` avisa solo si el negocio no tiene NIF.
+     */
+    S.action('ventas:factura', ({ id }) => {
+      const venta = findIn('ventas', id);
+      if (!venta) return;
+      if (venta.anulada) return S.toast('Esta venta está anulada. No se imprime como factura vigente.', 'info');
+      Reports.facturaVenta(venta);
     });
 
     S.action('ventas:export', () => {
@@ -1096,7 +1261,7 @@
       if (!ventas.length) return S.toast('No hay ventas que exportar hoy.', 'warning');
 
       const rows = [
-        ['Hora', 'Concepto', 'Método', 'Importe (€)'],
+        ['Hora', 'Concepto', 'Método', `Importe (${moneda()})`],
         ...ventas.map((v) => [v.hora, v.concepto, v.metodo, Number(v.importe).toFixed(2)]),
         [],
         ['', '', 'TOTAL', ventas.reduce((sum, v) => sum + Number(v.importe || 0), 0).toFixed(2)],
@@ -1203,7 +1368,7 @@
           submitLabel: 'Cobrar',
           fields: [
             {
-              name: 'entregado', label: 'Entregado por el cliente (€)', type: 'number', required: true,
+              name: 'entregado', label: `Entregado por el cliente (${moneda()})`, type: 'number', required: true,
               min: 0, step: '0.01',
               validate: (value) => (value < total ? `Importe insuficiente, faltan ${money(total - value)}` : null),
             },
@@ -1227,9 +1392,10 @@
         createdAt: new Date().toISOString(),
       });
 
+      // Cada salida se apunta en el libro en vez de reescribir el número: dos
+      // cajas cobrando a la vez suman sus dos apuntes, y ninguna pisa a la otra.
       for (const line of lines) {
-        const producto = bucket.productos.find((p) => p.id === line.productId);
-        if (producto) producto.stock = Math.max(0, Number(producto.stock) - line.quantity);
+        Store.moverStock(line.productId, -Number(line.quantity), 'venta', venta.id);
       }
 
       Views.ui.posTicket = [];
@@ -1239,6 +1405,38 @@
   }
 
   /* --- Inventario ---------------------------------------------------------- */
+
+  /**
+   * Deja constancia de un ajuste de stock hecho a mano.
+   *
+   * Las bajadas de stock por venta ya están en `ventas`; lo que no estaba en
+   * ninguna parte son las que hace una persona con los botones. Y esas son
+   * justo las que interesan: lo que baja sin haberse vendido es merma —
+   * roturas, caducados, lo que se lleva alguien— y es de lo que más margen se
+   * come sin que nadie lo mire.
+   */
+  /**
+   * Apunta un movimiento de almacén.
+   *
+   * Delega en `Store.moverStock`, que es quien manda: el stock del producto es
+   * la suma de su libro, no un número que se escriba aparte. Aquí se añade lo
+   * que hace falta para los informes y que el libro por sí solo no sabe: el
+   * nombre y el coste **del momento**, porque si mañana cambia el coste el
+   * histórico tiene que seguir diciendo lo que costó entonces.
+   */
+  function anotarMovimiento(producto, delta, motivo = 'ajuste') {
+    if (!delta) return null;
+    const movimiento = Store.moverStock(producto.id, Number(delta), motivo || 'ajuste');
+    if (!movimiento) return null;
+    Object.assign(movimiento, {
+      nombre: producto.nombre,
+      coste: Number(producto.coste) || 0,
+      fecha: S.today(),
+      hora: S.nowTime(),
+      by: Store.user?.id,
+    });
+    return movimiento;
+  }
 
   /**
    * Los campos de cocina (tiempo y alérgenos) solo aparecen si el negocio
@@ -1251,11 +1449,11 @@
     { name: 'categoria', label: 'Categoría', type: 'text', placeholder: 'Ej. Bebidas, Herramientas…' },
     { name: 'stock', label: 'Stock actual', type: 'number', required: true, min: 0, width: 'half' },
     { name: 'min', label: 'Stock mínimo', type: 'number', required: true, min: 0, width: 'half', hint: 'Avisaremos al bajar de aquí' },
-    { name: 'precio', label: 'Precio de venta (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
+    { name: 'precio', label: `Precio de venta (${moneda()})`, type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
     // El coste es lo que convierte «he vendido mucho» en «he ganado dinero».
     // Opcional a propósito: quien no lo sepa todavía puede rellenarlo después.
     {
-      name: 'coste', label: 'Coste (€)', type: 'number', min: 0, step: '0.01', width: 'half',
+      name: 'coste', label: `Coste (${moneda()})`, type: 'number', min: 0, step: '0.01', width: 'half',
       hint: 'Lo que te cuesta a ti. Con esto calculamos el margen',
     },
     ...(Store.hasModule('kitchen')
@@ -1286,7 +1484,12 @@
       });
       if (!values) return;
 
-      Store.bucket().productos.push({ id: S.uid('prd'), ...values, createdAt: new Date().toISOString() });
+      const nuevo = { id: S.uid('prd'), ...values, stock: 0, createdAt: new Date().toISOString() };
+      Store.bucket().productos.push(nuevo);
+      Store.touch('productos', nuevo);
+      // Las existencias con las que se da de alta son el primer apunte de su
+      // libro, no un número escrito en la ficha.
+      Store.moverStock(nuevo.id, Number(values.stock) || 0, 'alta');
       commit('Producto añadido');
       if (values.stock <= values.min && Store.business.config.notifications.stock) {
         S.toast(`${values.nombre} ya está por debajo del mínimo.`, 'warning');
@@ -1303,7 +1506,12 @@
         submitLabel: 'Guardar cambios',
       });
       if (!values) return;
-      Object.assign(producto, values, { updatedAt: new Date().toISOString() });
+      // El stock del formulario no se copia encima: se apunta la diferencia,
+      // que es lo que sabe viajar sin perderse al sincronizar.
+      const { stock, ...ficha } = values;
+      Object.assign(producto, ficha, { updatedAt: new Date().toISOString() });
+      Store.touch('productos', producto);
+      Store.ajustarStock(producto.id, Number(stock) || 0, 'ajuste');
       commit('Producto actualizado');
     });
 
@@ -1318,12 +1526,48 @@
       if (!producto) return;
       const next = Number(producto.stock) + Number(delta);
       if (next < 0) return;
-      producto.stock = next;
+      anotarMovimiento(producto, Number(delta));
       Store.save();
       refresh();
       if (producto.stock <= producto.min && Store.business.config.notifications.stock) {
         S.toast(`${producto.nombre}: quedan ${producto.stock} uds.`, 'warning');
       }
+    });
+  }
+
+  /* --- Carta digital --------------------------------------------------------
+     No hay servidor de Synkra de por medio: se descarga un archivo suelto y
+     el propio negocio lo aloja donde quiera. Ver `Reports.cartaDigitalHtml`
+     para el porqué de que sea un único archivo sin piezas externas. */
+
+  function registerCartaActions() {
+    S.action('carta:descargar', () => {
+      Reports.descargarCarta();
+      Store.logAction('carta_descargar', 'Carta digital descargada');
+    });
+
+    /** Guarda la dirección donde vive la carta y, con ella ya guardada, imprime el cartel. */
+    S.action('carta:guardar-y-qr', () => {
+      const url = ($('#f_carta_url')?.value || '').trim();
+      if (!url) return S.toast('Pega primero la dirección donde has subido la carta.', 'warning');
+      if (!/^https?:\/\//i.test(url)) return S.toast('Tiene que ser una dirección completa, empezando por https://', 'warning');
+
+      const business = Store.business;
+      business.config.cartaUrl = url;
+      const stored = Store.data.businesses.find((b) => b.id === business.id);
+      if (stored) {
+        stored.config = stored.config || {};
+        stored.config.cartaUrl = url;
+      }
+      commit('Dirección guardada');
+      Reports.cartelQr(url, business.name);
+      Store.logAction('carta_qr', `Cartel de carta generado: ${url}`);
+    });
+
+    S.action('carta:qr', () => {
+      const url = Store.business?.config?.cartaUrl;
+      if (!url) return S.toast('Todavía no hay ninguna dirección guardada.', 'warning');
+      Reports.cartelQr(url, Store.business.name);
     });
   }
 
@@ -1342,7 +1586,7 @@
           { value: 'admin', label: 'Administrador' },
         ],
       },
-      { name: 'salary', label: 'Salario bruto mensual (€)', type: 'number', min: 0, step: '0.01', width: 'half' },
+      { name: 'salary', label: `Salario bruto mensual (${moneda()})`, type: 'number', min: 0, step: '0.01', width: 'half' },
       {
         name: 'status', label: 'Estado', type: 'select', width: 'half',
         options: [
@@ -1491,7 +1735,7 @@
           { name: 'horas', label: 'Horas semanales', type: 'number', required: true, min: 1, max: 48, width: 'half' },
           { name: 'fechaInicio', label: 'Fecha de inicio', type: 'date', required: true, width: 'half' },
           { name: 'fechaFin', label: 'Fecha de fin', type: 'date', width: 'half', hint: 'Vacío si es indefinido' },
-          { name: 'salario', label: 'Salario bruto mensual (€)', type: 'number', required: true, min: 0, step: '0.01' },
+          { name: 'salario', label: `Salario bruto mensual (${moneda()})`, type: 'number', required: true, min: 0, step: '0.01' },
           { name: 'archivo', label: 'Documento PDF', type: 'file', accept: '.pdf', hint: 'Solo se guarda el nombre del archivo' },
         ],
         values: { tipo: 'indefinido', horas: 40, fechaInicio: S.today() },
@@ -1547,7 +1791,7 @@
     const serviceFields = [
       { name: 'nombre', label: 'Nombre del servicio', type: 'text', required: true },
       { name: 'descripcion', label: 'Descripción', type: 'textarea', rows: 2 },
-      { name: 'precio', label: 'Precio (€)', type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
+      { name: 'precio', label: `Precio (${moneda()})`, type: 'number', required: true, min: 0, step: '0.01', width: 'half' },
       { name: 'duracion', label: 'Duración (min)', type: 'number', required: true, min: 5, step: 5, width: 'half' },
     ];
 
@@ -1802,6 +2046,9 @@
 
   function registerRestaurantActions() {
     S.action('mesas:select', ({ id }) => {
+      // Colocando el plano, tocar una mesa es agarrarla, no abrirla: si no, al
+      // soltarla se abría su cuenta encima y había que cerrarla cada vez.
+      if (Views.ui.salaEditando) return;
       Views.ui.selectedMesa = Views.ui.selectedMesa === id ? null : id;
       refresh();
     });
@@ -1814,16 +2061,125 @@
         fields: [
           { name: 'numero', label: 'Número', type: 'number', required: true, min: 1, width: 'half' },
           { name: 'capacidad', label: 'Comensales', type: 'number', required: true, min: 1, max: 20, width: 'half' },
+          {
+            name: 'zona', label: 'Zona', type: 'select', width: 'half',
+            options: [
+              { value: 'interior', label: 'Interior' },
+              { value: 'terraza', label: 'Terraza' },
+              { value: 'barra', label: 'Barra' },
+              { value: 'privado', label: 'Reservado' },
+            ],
+            value: 'interior',
+          },
+          {
+            name: 'forma', label: 'Forma', type: 'select', width: 'half',
+            options: [
+              { value: 'cuadrada', label: 'Cuadrada' },
+              { value: 'redonda', label: 'Redonda' },
+              { value: 'alargada', label: 'Alargada' },
+            ],
+            value: 'cuadrada',
+          },
         ],
-        values: { numero: mesas.length + 1, capacidad: 4 },
+        values: { numero: mesas.length + 1, capacidad: 4, zona: 'interior', forma: 'cuadrada' },
         submitLabel: 'Añadir',
         onValidate: (data) =>
           mesas.some((m) => Number(m.numero) === Number(data.numero)) ? { numero: 'Ya existe una mesa con ese número' } : null,
       });
       if (!values) return;
-      mesas.push({ id: S.uid('msa'), numero: values.numero, capacidad: values.capacidad, estado: 'libre' });
+      mesas.push({
+        id: S.uid('msa'),
+        numero: values.numero,
+        capacidad: values.capacidad,
+        zona: values.zona,
+        forma: values.forma,
+        estado: 'libre',
+      });
       commit('Mesa añadida');
     });
+
+    /* — El plano de la sala — */
+
+    S.action('sala:vista', () => {
+      Views.ui.salaVista = Views.ui.salaVista === 'lista' ? 'plano' : 'lista';
+      // Colocar mesas solo tiene sentido sobre el plano.
+      if (Views.ui.salaVista === 'lista') Views.ui.salaEditando = false;
+      refresh();
+    });
+
+    S.action('sala:editar', () => {
+      Views.ui.salaEditando = !Views.ui.salaEditando;
+      if (Views.ui.salaEditando) Views.ui.salaVista = 'plano';
+      refresh();
+      if (Views.ui.salaEditando) S.toast('Arrastra las mesas hasta dejarlas como en tu local.', 'info', 5000);
+    });
+
+    /**
+     * Arrastrar mesas por el plano.
+     *
+     * Va con eventos de puntero y no de ratón porque esto se usa sobre todo en
+     * una tablet, con el dedo. Las coordenadas se guardan en porcentaje del
+     * contenedor: así el plano se ve igual en el móvil del camarero, en la
+     * tablet de la barra y en la pantalla del despacho, que tienen tres
+     * anchuras distintas.
+     */
+    (function habilitarArrastre() {
+      let arrastrando = null;
+
+      const dentro = (valor) => Math.max(0, Math.min(92, valor));
+
+      document.addEventListener('pointerdown', (evento) => {
+        if (!Views.ui.salaEditando) return;
+        const mesa = evento.target.closest('[data-mesa]');
+        const plano = evento.target.closest('[data-plano]');
+        if (!mesa || !plano) return;
+
+        const caja = plano.getBoundingClientRect();
+        arrastrando = {
+          id: mesa.dataset.id,
+          nodo: mesa,
+          caja,
+          // Se guarda el punto agarrado dentro de la mesa para que no dé un
+          // salto al empezar: se mueve desde donde la tocaste, no centrada.
+          dx: evento.clientX - mesa.getBoundingClientRect().left,
+          dy: evento.clientY - mesa.getBoundingClientRect().top,
+          movida: false,
+        };
+        mesa.setPointerCapture?.(evento.pointerId);
+        mesa.classList.add('is-arrastrando');
+      });
+
+      document.addEventListener('pointermove', (evento) => {
+        if (!arrastrando) return;
+        evento.preventDefault();
+        const { caja, nodo, dx, dy } = arrastrando;
+        const x = dentro(((evento.clientX - dx - caja.left) / caja.width) * 100);
+        const y = dentro(((evento.clientY - dy - caja.top) / caja.height) * 100);
+        nodo.style.left = `${x}%`;
+        nodo.style.top = `${y}%`;
+        arrastrando.x = x;
+        arrastrando.y = y;
+        arrastrando.movida = true;
+      });
+
+      const soltar = () => {
+        if (!arrastrando) return;
+        const { id, nodo, x, y, movida } = arrastrando;
+        nodo.classList.remove('is-arrastrando');
+        arrastrando = null;
+        if (!movida) return;
+
+        const mesa = Store.bucket()?.mesas?.find((m) => m.id === id);
+        if (!mesa) return;
+        mesa.x = Math.round(x * 10) / 10;
+        mesa.y = Math.round(y * 10) / 10;
+        Store.track('mesas', mesa.id);
+        Store.save();
+      };
+
+      document.addEventListener('pointerup', soltar);
+      document.addEventListener('pointercancel', soltar);
+    })();
 
     S.action('mesas:state', ({ id, state }) => {
       const mesa = findIn('mesas', id);
@@ -1942,9 +2298,9 @@
         borrador: false,
         fields: [
           { name: 'metodo', label: 'Forma de pago', type: 'select', options: METODOS, value: 'tarjeta' },
-          { name: 'propina', label: 'Propina (€)', type: 'number', min: 0, step: '0.01', width: 'half', hint: 'Opcional' },
+          { name: 'propina', label: `Propina (${moneda()})`, type: 'number', min: 0, step: '0.01', width: 'half', hint: 'Opcional' },
           {
-            name: 'entregado', label: 'Entregado en efectivo (€)', type: 'number', min: 0, step: '0.01', width: 'half',
+            name: 'entregado', label: `Entregado en efectivo (${moneda()})`, type: 'number', min: 0, step: '0.01', width: 'half',
             hint: 'Solo si paga en efectivo, para calcular el cambio',
           },
         ],
@@ -2018,9 +2374,11 @@
       if (!reparto) return;
 
       const personas = Math.max(2, Number(reparto.personas) || 2);
-      // Al alza: repartir 30 € entre 3 da 10,00 y cierra; entre 7 daría 4,285…
-      // Redondeando a la baja la cuenta nunca llegaría a cero.
-      const parte = Math.ceil((cuenta.pendiente / personas) * 100) / 100;
+      // Al alza y con la precisión de la moneda del negocio: repartir 30 € entre
+      // 3 da 10,00 y cierra; entre 7 daría 4,285… y redondeando a la baja la
+      // cuenta no llegaría nunca a cero. En francos CFA, que no tienen
+      // céntimos, la parte sube al franco entero por la misma razón.
+      const parte = S.techoMoneda(cuenta.pendiente / personas);
 
       const cobro = await pedirCobro({
         titulo: `1 de ${personas} · mesa ${cuenta.mesa.numero}`,
@@ -2123,6 +2481,172 @@
       const pedido = findIn('pedidos', id);
       if (!pedido) return;
       Reports.comanda(pedido);
+    });
+
+    /* — Leer albaranes con la cámara — */
+
+    /**
+     * Abre la cámara (o el carrete) y lee el albarán.
+     *
+     * `capture="environment"` hace que en una tablet se abra directamente la
+     * cámara trasera en vez del selector de archivos, que es lo que quiere
+     * quien tiene el papel en la mano.
+     */
+    S.action('albaran:foto', async () => {
+      const entrada = document.createElement('input');
+      entrada.type = 'file';
+      entrada.accept = 'image/*';
+      entrada.capture = 'environment';
+
+      const archivo = await new Promise((listo) => {
+        entrada.onchange = () => listo(entrada.files?.[0] || null);
+        // Si el usuario cancela no salta ningún evento, así que se suelta la
+        // promesa al volver el foco a la ventana.
+        window.addEventListener('focus', () => setTimeout(() => listo(entrada.files?.[0] || null), 400), { once: true });
+        entrada.click();
+      });
+      if (!archivo) return;
+
+      const estado = Views.ui.albaran;
+      estado.estado = 'trabajando';
+      estado.fase = 'preparando la foto';
+      estado.progreso = 0;
+      refresh();
+
+      try {
+        const resultado = await Albaran.procesar(archivo, (fase, progreso) => {
+          estado.fase = fase;
+          estado.progreso = progreso || 0;
+          // Repintar solo la barra: un refresh completo por cada aviso de
+          // progreso dejaría la tablet inservible mientras lee.
+          const barra = S.$('.gauge__fill');
+          const texto = S.$('.panel__text');
+          if (barra) barra.style.width = `${Math.round(estado.progreso * 100)}%`;
+          if (texto) texto.textContent = `${fase}…`;
+        });
+
+        resultado.lineas = Albaran.casar(resultado.lineas, Store.bucket().productos);
+        estado.resultado = resultado;
+        // Vienen marcadas las que se pueden aplicar sin tocar nada; el resto
+        // exige una decisión, y así se ve cuáles son.
+        estado.marcadas = new Set(
+          resultado.lineas.map((l, i) => (l.productoId && l.fiable ? i : -1)).filter((i) => i >= 0)
+        );
+        estado.estado = 'revisando';
+
+        if (!resultado.lineas.length) {
+          S.toast('No se ha reconocido ninguna línea. Prueba con más luz y el papel de frente.', 'warning', 7000);
+        }
+      } catch (error) {
+        estado.estado = 'vacio';
+        S.toast(`No se ha podido leer: ${error.message}`, 'error', 7000);
+      }
+      refresh();
+    });
+
+    S.action('albaran:marcar', ({ id }) => {
+      const marcadas = Views.ui.albaran.marcadas;
+      const i = Number(id);
+      if (marcadas.has(i)) marcadas.delete(i);
+      else marcadas.add(i);
+      refresh();
+    });
+
+    S.action('albaran:asignar', async ({ id }) => {
+      const linea = Views.ui.albaran.resultado?.lineas?.[Number(id)];
+      if (!linea) return;
+      const productos = Store.bucket().productos;
+
+      const values = await S.formModal({
+        title: 'A qué producto corresponde',
+        subtitle: `${linea.nombre} · ${money(linea.precio)} la unidad`,
+        size: 'sm',
+        borrador: false,
+        fields: [
+          {
+            name: 'productoId',
+            label: 'Producto del catálogo',
+            type: 'select',
+            options: [
+              { value: '', label: '— ninguno, no aplicar —' },
+              ...productos.map((p) => ({ value: p.id, label: `${p.nombre}${p.coste ? ` (coste ${money(p.coste)})` : ''}` })),
+            ],
+            value: linea.productoId || '',
+          },
+        ],
+        submitLabel: 'Asignar',
+      });
+      if (!values) return;
+
+      const producto = productos.find((p) => p.id === values.productoId);
+      linea.productoId = producto ? producto.id : null;
+      linea.productoNombre = producto ? producto.nombre : '';
+      linea.costeActual = producto ? Number(producto.coste) || 0 : null;
+      if (!producto) Views.ui.albaran.marcadas.delete(Number(id));
+      else Views.ui.albaran.marcadas.add(Number(id));
+      refresh();
+    });
+
+    S.action('albaran:aplicar', () => {
+      const estado = Views.ui.albaran;
+      const productos = Store.bucket().productos;
+      let cambiados = 0;
+
+      for (const [i, linea] of (estado.resultado?.lineas || []).entries()) {
+        if (!estado.marcadas.has(i) || !linea.productoId) continue;
+        const producto = productos.find((p) => p.id === linea.productoId);
+        if (!producto) continue;
+        producto.coste = linea.precio;
+        producto.updatedAt = new Date().toISOString();
+        Store.track('productos', producto.id);
+        cambiados += 1;
+      }
+
+      // Queda en el registro de auditoría: cambiar costes mueve los márgenes
+      // de todo el negocio, y tiene que poder saberse quién y cuándo.
+      Store.logAction(
+        'albaran_costes',
+        `${cambiados} costes desde albarán${estado.resultado?.proveedor ? ` de ${estado.resultado.proveedor}` : ''}`
+      );
+      estado.estado = 'vacio';
+      estado.resultado = null;
+      estado.marcadas = new Set();
+      commit(`${cambiados} coste${cambiados === 1 ? '' : 's'} actualizado${cambiados === 1 ? '' : 's'}`);
+    });
+
+    S.action('albaran:descartar', () => {
+      Object.assign(Views.ui.albaran, { estado: 'vacio', resultado: null, marcadas: new Set(), progreso: 0 });
+      refresh();
+    });
+
+    S.action('albaran:sin-conexion', async () => {
+      const a = Views.ui.albaran;
+      a.descargando = true;
+      a.descarga = 0;
+      refresh();
+
+      try {
+        await Albaran.prepararSinConexion((hechas, total) => {
+          a.descarga = hechas / total;
+          refresh();
+        });
+        a.sinConexion = true;
+        S.toast('Listo. El lector ya funciona sin conexión.', 'success');
+      } catch (error) {
+        // Decir por qué ha fallado importa: casi siempre es que se ha caído la
+        // línea a mitad, y entonces basta con volver a darle.
+        a.sinConexion = false;
+        S.toast(`No se pudo descargar el lector: ${error.message}. Inténtalo otra vez con línea.`, 'error', 9000);
+      } finally {
+        a.descargando = false;
+        refresh();
+      }
+    });
+
+    S.action('prevision:imprimir', () => {
+      const compra = Analisis.compras(Store.bucket());
+      if (!compra.lineas.length) return S.toast('No hace falta comprar nada ahora mismo.', 'info');
+      Reports.listaCompra(compra);
     });
 
     S.action('mesas:imprimir', ({ id }) => {
@@ -2229,12 +2753,15 @@
       if (!values) return;
 
       // El total se calcula de verdad: antes se guardaba siempre 0 €.
+      // `productId` es lo que faltaba para que este pedido contara en algo
+      // más que su propia lista: sin él, ni el almacén se enteraba de que
+      // salían ingredientes, ni Rentabilidad ni Previsión veían estas ventas.
       const items = productos
-        .map((p) => ({ nombre: p.nombre, precio: Number(p.precio), cantidad: Number(values[`p_${p.id}`]) || 0 }))
+        .map((p) => ({ productId: p.id, nombre: p.nombre, precio: Number(p.precio), cantidad: Number(values[`p_${p.id}`]) || 0 }))
         .filter((item) => item.cantidad > 0)
         .map((item) => ({ ...item, subtotal: item.precio * item.cantidad }));
 
-      Store.bucket().deliveryOrders.push({
+      const pedido = {
         id: S.uid('dlv'),
         cliente: values.cliente,
         telefono: values.telefono,
@@ -2246,33 +2773,87 @@
         fecha: S.today(),
         hora: S.nowTime(),
         createdAt: new Date().toISOString(),
-      });
+      };
+      Store.bucket().deliveryOrders.push(pedido);
+
+      // El ingrediente sale del almacén al aceptar el pedido, no al
+      // entregarlo: es cuando cocina se compromete a prepararlo. Si el
+      // pedido se cancela después, `delivery:delete` lo devuelve.
+      for (const item of items) Store.moverStock(item.productId, -item.cantidad, 'venta', pedido.id);
+
       commit('Pedido creado');
     });
 
-    S.action('delivery:advance', ({ id }) => {
+    S.action('delivery:advance', async ({ id }) => {
       const order = findIn('deliveryOrders', id);
       if (!order) return;
-      order.estado = order.estado === 'pendiente' ? 'en_reparto' : 'entregado';
 
-      if (order.estado === 'entregado') {
-        Store.bucket().ventas.push({
-          id: S.uid('vta'),
-          concepto: `Delivery · ${order.cliente}`,
-          importe: order.total,
-          metodo: 'efectivo',
-          fecha: S.today(),
-          hora: S.nowTime(),
-          createdBy: Store.user.id,
-        });
+      if (order.estado === 'pendiente') {
+        order.estado = 'en_reparto';
+        return commit('Pedido en reparto');
       }
-      commit(order.estado === 'entregado' ? 'Pedido entregado y facturado' : 'Pedido en reparto');
+
+      // Al entregarlo se pregunta cómo ha pagado, igual que en la sala: antes
+      // se apuntaba siempre como efectivo aunque hubiera pagado con tarjeta,
+      // y eso desmontaba el desglose de formas de pago en Ventas.
+      const cobro = await pedirCobro({ titulo: `Entrega · ${order.cliente}`, aCobrar: order.total });
+      if (!cobro) return;
+
+      order.estado = 'entregado';
+      // Los `items` viajan a la venta: sin ellos, esta entrega no contaría
+      // para Rentabilidad ni para Previsión, que leen `venta.items`.
+      Store.bucket().ventas.push({
+        id: S.uid('vta'),
+        concepto: `Delivery · ${order.cliente}`,
+        importe: order.total,
+        metodo: cobro.metodo,
+        propina: cobro.propina,
+        items: order.items.map((item) => ({ productId: item.productId, nombre: item.nombre, quantity: item.cantidad, price: item.precio })),
+        fecha: S.today(),
+        hora: S.nowTime(),
+        createdBy: Store.user.id,
+      });
+      commit('Pedido entregado y facturado');
+    });
+
+    // El teléfono del pedido ya se pedía al crearlo y no se usaba para nada
+    // más que enseñarlo en la lista. Avisar de que el pedido va de camino
+    // reduce las llamadas de "¿dónde está mi pedido?" a mitad de reparto, que
+    // es tiempo del repartidor y del que está en caja.
+    S.action('delivery:whatsapp', ({ id }) => {
+      const order = findIn('deliveryOrders', id);
+      if (!order) return;
+      const mensajes = {
+        pendiente: `Hola ${order.cliente}, hemos recibido tu pedido de ${Store.business.name} por ${money(order.total)}. Te avisamos cuando salga.`,
+        en_reparto: `Hola ${order.cliente}, tu pedido de ${Store.business.name} ya va de camino a ${order.direccion}.`,
+        entregado: `Hola ${order.cliente}, gracias por tu pedido en ${Store.business.name}.`,
+      };
+      const url = S.waLink(order.telefono, mensajes[order.estado] || mensajes.pendiente);
+      if (!url) return S.toast('Este pedido no tiene un teléfono válido.', 'warning', 5000);
+      window.open(url, '_blank', 'noopener');
     });
 
     S.action('delivery:delete', async ({ id }) => {
+      const order = findIn('deliveryOrders', id);
+      if (!order) return;
+
+      // Uno ya entregado tiene una venta hecha y facturada: borrarlo aquí la
+      // dejaría huérfana, con un ingreso en los libros que ya no se puede
+      // explicar. Esa venta se anula desde Ventas, con su motivo por escrito.
+      if (order.estado === 'entregado') {
+        return S.toast('Este pedido ya está entregado y facturado. Anula la venta desde Ventas si hace falta.', 'info');
+      }
+
       if (!(await confirmDelete('este pedido'))) return;
+
+      // El ingrediente había salido del almacén al crear el pedido: cancelar
+      // sin devolverlo dejaría el inventario corto sin que nadie supiera por qué.
+      for (const item of order.items || []) {
+        if (item.productId) Store.moverStock(item.productId, item.cantidad, 'anulacion', order.id);
+      }
+
       removeFrom('deliveryOrders', id);
-      commit('Pedido eliminado');
+      commit('Pedido eliminado y stock repuesto');
     });
   }
 
@@ -2469,7 +3050,7 @@
       if (!equipo.length) return S.toast('No hay personas activas que exportar.', 'warning');
 
       const rows = [
-        ['Persona', 'Puesto', 'Horas', 'Horas extra', 'Base (€)', 'Extra (€)', 'Total (€)'],
+        ['Persona', 'Puesto', 'Horas', 'Horas extra', `Base (${moneda()})`, `Extra (${moneda()})`, `Total (${moneda()})`],
         ...equipo.map((user) => {
           const n = buildNomina(user, month);
           return [
@@ -2591,7 +3172,7 @@
         size: 'sm',
         submitLabel: 'Registrar',
         fields: [
-          { name: 'importe', label: 'Importe gastado (€)', type: 'number', required: true, min: 0, step: '0.01' },
+          { name: 'importe', label: `Importe gastado (${moneda()})`, type: 'number', required: true, min: 0, step: '0.01' },
           { name: 'registrarVenta', label: 'Registrar también como venta', type: 'checkbox', value: true },
         ],
       });
@@ -2864,7 +3445,7 @@
 
         for (const linea of orden.lineas.filter((l) => l.tipo === 'pieza')) {
           const producto = bucket.productos.find((p) => p.id === linea.refId);
-          if (producto) producto.stock = Math.max(0, Number(producto.stock) - linea.cantidad);
+          if (producto) Store.moverStock(producto.id, -Number(linea.cantidad), 'venta', orden.id);
         }
       }
 
@@ -3086,7 +3667,7 @@
       { name: 'tutorTelefono', label: 'Teléfono de contacto', type: 'tel', width: 'half' },
       { name: 'tutorEmail', label: 'Correo de la familia', type: 'email' },
       {
-        name: 'cuota', label: 'Cuota mensual (€)', type: 'number', min: 0, step: '0.01', width: 'half',
+        name: 'cuota', label: `Cuota mensual (${moneda()})`, type: 'number', min: 0, step: '0.01', width: 'half',
         hint: 'Se usa al emitir los recibos del mes',
       },
       {
@@ -3552,7 +4133,7 @@
         title: `Cobrar a ${Views.alumnoName(recibo.alumnoId)}`,
         size: 'sm',
         fields: [
-          { name: 'importe', label: 'Importe (€)', type: 'number', required: true, min: 0, step: '0.01' },
+          { name: 'importe', label: `Importe (${moneda()})`, type: 'number', required: true, min: 0, step: '0.01' },
           {
             name: 'metodo', label: 'Forma de pago', type: 'select',
             options: [
@@ -3586,6 +4167,28 @@
       removeFrom('recibos', id);
       commit('Recibo eliminado');
     });
+
+    // El teléfono del tutor ya estaba en la ficha del alumno; el botón solo
+    // faltaba. En un colegio de 200 alumnos, perseguir cuotas sin cobrar es
+    // trabajo de todos los meses — que sea un toque en vez de copiar el
+    // número a mano a otra aplicación es la diferencia entre hacerlo y no.
+    S.action('recibos:whatsapp', ({ id }) => {
+      const recibo = Store.bucket().recibos.find((r) => r.id === id);
+      if (!recibo) return;
+      const alumno = Store.bucket().alumnos.find((a) => a.id === recibo.alumnoId);
+      const telefono = alumno?.tutorTelefono;
+      const mensaje = `Hola${alumno?.tutor ? ' ' + alumno.tutor : ''}, le escribimos de ${Store.business.name} para recordarle el recibo de ${Views.alumnoName(recibo.alumnoId)} (${nombreDelMes(recibo.mes)}) por ${money(recibo.importe)}, aún pendiente de cobro. Gracias.`;
+      const url = S.waLink(telefono, mensaje);
+      if (!url) return S.toast('Este alumno no tiene teléfono de contacto en su ficha.', 'warning', 5000);
+      window.open(url, '_blank', 'noopener');
+    });
+  }
+
+  /** '2026-08' → 'agosto de 2026', para meter el mes en un mensaje escrito. */
+  function nombreDelMes(mesIso) {
+    const [anio, m] = String(mesIso || '').split('-');
+    if (!anio || !m) return mesIso || '';
+    return new Date(Number(anio), Number(m) - 1, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
   }
 
 
@@ -3797,9 +4400,9 @@
       until,
       devices,
       notes,
-      // Los planes de pago llevan el primer año de mantenimiento incluido;
+      // Los planes de pago llevan el soporte incluido que se anuncia en la web;
       // los gratuitos (prueba, beta) van con el suyo propio o sin ninguno.
-      soporteMeses: soporteMeses ?? (plan.precio > 0 ? 12 : null),
+      soporteMeses: soporteMeses ?? (plan.precio > 0 ? License.SOPORTE_INCLUIDO_MESES : null),
     });
     const registro = { id: S.uid('lic'), ...licencia };
     Store.data.licencias.push(registro);
@@ -3889,18 +4492,23 @@
               })),
             },
             {
-              name: 'soporteMeses', label: 'Mantenimiento pagado', type: 'select',
-              hint: 'Arreglos, versiones nuevas y respaldo al NAS',
+              name: 'soporteMeses', label: 'Soporte y mantenimiento', type: 'select',
+              hint: 'Arreglos, versiones nuevas y respaldo al NAS. Lo publicado en synkraos.es son tres años incluidos.',
               options: [
-                { value: '12', label: '1 año' },
+                { value: '36', label: '3 años (lo que promete la web)' },
+                { value: '48', label: '4 años' },
+                { value: '60', label: '5 años' },
                 { value: '24', label: '2 años' },
-                { value: '36', label: '3 años' },
+                { value: '12', label: '1 año' },
                 { value: '0', label: 'Sin mantenimiento' },
               ],
             },
             { name: 'notes', label: 'Nota interna', type: 'text', placeholder: 'Pagado por transferencia, cliente de Santi…' },
           ],
-          values: { plan: planes.find((p) => p.precio > 0)?.id || planes[0].id, soporteMeses: '12' },
+          values: {
+            plan: planes.find((p) => p.precio > 0)?.id || planes[0].id,
+            soporteMeses: String(License.SOPORTE_INCLUIDO_MESES),
+          },
           submitLabel: 'Emitir licencia',
         });
 
@@ -5319,6 +5927,12 @@
       refresh();
     });
 
+    S.action('config:color', ({ value }) => {
+      Store.setPref('color', value);
+      aplicarColor(value);
+      refresh();
+    });
+
     S.action('config:business', async () => {
       const business = Store.business;
       const values = await S.formModal({
@@ -5328,17 +5942,101 @@
           { name: 'address', label: 'Dirección', type: 'text' },
           { name: 'phone', label: 'Teléfono', type: 'tel', width: 'half' },
           { name: 'email', label: 'Email de contacto', type: 'email', width: 'half' },
+          {
+            name: 'nif', label: 'NIF / CIF', type: 'text', width: 'half',
+            placeholder: 'Ej. B12345678',
+            hint: 'Va en cada ticket y en su registro de facturación. Sin él no se puede emitir ninguno.',
+          },
+          {
+            name: 'moneda',
+            label: 'Moneda',
+            type: 'select',
+            width: 'half',
+            options: Object.values(S.MONEDAS).map((m) => ({ value: m.codigo, label: `${m.nombre} (${m.codigo})` })),
+            hint: 'Con la que cobra el negocio a sus clientes.',
+          },
         ],
-        values: business,
+        values: { ...business, moneda: business.config.moneda },
         submitLabel: 'Guardar',
       });
       if (!values) return;
 
-      Object.assign(business, values);
+      // La moneda vive en `config`, no suelta en la ficha: si se colara en el
+      // objeto plano, la siguiente edición la guardaría dos veces y la de
+      // `config` —la que se lee de verdad— se quedaría atrás.
+      const { moneda, ...ficha } = values;
+      Object.assign(business, ficha);
+      business.config.moneda = moneda;
+      S.usarMoneda(moneda);
+
       const stored = Store.data.businesses.find((candidate) => candidate.id === business.id);
-      if (stored) Object.assign(stored, values);
+      if (stored) {
+        Object.assign(stored, ficha);
+        stored.config = stored.config || {};
+        stored.config.moneda = moneda;
+      }
       $('#brand-name').textContent = business.name;
+      // `commit` repinta, que es lo que hace falta para que los importes ya
+      // dibujados dejen de llevar el símbolo viejo.
       commit('Datos actualizados');
+    });
+
+    /*
+       Conectar la cuenta de cobro del negocio.
+
+       Esto NO abre una sesión real todavía: sin el puente nativo (ver
+       `js/pagos.js`), no hay nada de verdad con lo que conectar. Lo que hace
+       es guardar que el negocio ya tiene su cuenta abierta con el proveedor,
+       para que el panel deje de pedirlo. `Pagos.disponible()` sigue exigiendo
+       el puente nativo antes de ofrecer cobrar por NFC en ningún sitio, así
+       que marcar esto no puede hacer que se intente un cobro que no existe.
+    */
+    S.action('pagos:conectar', async () => {
+      const opciones = Object.values(Pagos.PROVEEDORES).map((p) => ({ value: p.id, label: p.nombre }));
+      const values = await S.formModal({
+        title: 'Conectar cuenta de cobro',
+        subtitle: 'El dinero irá directo a esta cuenta. Synkra no interviene ni cobra nada.',
+        fields: [
+          { name: 'proveedor', label: 'Proveedor', type: 'select', options: opciones, required: true },
+          {
+            name: 'referencia', label: 'Referencia (opcional)', type: 'text',
+            placeholder: 'Ej. cuenta SumUp del restaurante',
+            hint: 'Solo para que la reconozcáis vosotros en este panel. No es ninguna clave.',
+          },
+        ],
+        submitLabel: 'Conectar',
+      });
+      if (!values) return;
+
+      Pagos.conectar(Store.business, values.proveedor, values.referencia);
+      // Los datos del negocio no viajan por el mismo registro de cambios que
+      // las colecciones (ventas, productos…): se guardan en los dos sitios a
+      // mano, igual que hace `config:business` con el nombre o el horario.
+      const stored = Store.data.businesses.find((b) => b.id === Store.business.id);
+      if (stored) stored.config.pagos = Store.business.config.pagos;
+
+      Store.logAction('pagos_conectar', `Cuenta de cobro conectada: ${Pagos.PROVEEDORES[values.proveedor].nombre}`);
+      commit(
+        Pagos.aparatoCapaz()
+          ? 'Cuenta conectada. Ya se puede cobrar por NFC desde este aparato.'
+          : 'Cuenta conectada. En esta tablet en concreto no está disponible: hace falta la aplicación instalada en Android con NFC.'
+      );
+    });
+
+    S.action('pagos:desconectar', async () => {
+      if (!(await S.confirm({
+        title: 'Desconectar cuenta de cobro',
+        message: 'Se dejará de poder cobrar por NFC en todas las tablets de este negocio hasta que se vuelva a conectar.',
+        confirmLabel: 'Desconectar',
+        tone: 'danger',
+      }))) return;
+
+      Pagos.desconectar(Store.business);
+      const stored = Store.data.businesses.find((b) => b.id === Store.business.id);
+      if (stored?.config) delete stored.config.pagos;
+
+      Store.logAction('pagos_desconectar', 'Cuenta de cobro desconectada');
+      commit('Cuenta desconectada');
     });
 
     S.action('config:hours', async () => {
@@ -5487,6 +6185,135 @@
       if (!(await S.confirm({ title: 'Quitar PIN', message: 'Se quitará el PIN de reserva.', confirmLabel: 'Quitar' }))) return;
       Seguridad.quitarPin();
       commit('PIN quitado');
+    });
+
+    /*
+       Cuándo se bloquea la tablet sola.
+
+       Los tres ajustes se guardan al momento y repintan, para que se vea el
+       efecto: marcar «al salir» hace aparecer el margen justo debajo.
+    */
+    S.action('seguridad:al-salir', (_datos, control) => {
+      Seguridad.guardarConfig({ alSalir: Boolean(control.checked) });
+      commit(control.checked ? 'Se bloqueará al salir de la aplicación' : 'Ya no se bloquea al salir');
+    });
+
+    S.action('seguridad:margen', (_datos, control) => {
+      Seguridad.guardarConfig({ margenSegundos: Number(control.value) || 0 });
+      Store.save();
+      refresh();
+    });
+
+    S.action('seguridad:inactividad', (_datos, control) => {
+      Seguridad.guardarConfig({ inactividadMin: Number(control.value) || 5 });
+      Store.save();
+      refresh();
+    });
+
+    /* — Calendario de fichajes — */
+
+    S.action('fichajes:mes', ({ id }) => {
+      const u = Views.ui.fichajes;
+      const hoy = new Date();
+      const base = new Date(u.anio ?? hoy.getFullYear(), (u.mes ?? hoy.getMonth()) + Number(id), 1);
+      u.anio = base.getFullYear();
+      u.mes = base.getMonth();
+      refresh();
+    });
+
+    S.action('fichajes:quien', (_datos, control) => {
+      Views.ui.fichajes.userId = control.value;
+      refresh();
+    });
+
+    /**
+     * El detalle de un día: de qué hora a qué hora, y el justificante.
+     *
+     * La firma es la razón de ser de todo esto. Un registro de jornada sin
+     * ella es la palabra del negocio contra la del trabajador; con ella hay
+     * constancia de que esa persona cerró esa jornada a esa hora.
+     */
+    S.action('fichajes:dia', ({ id }) => {
+      const quienId = Views.ui.fichajes.userId || Store.user.id;
+      const delDia = Store.bucket()
+        .fichajes.filter((f) => f.userId === quienId && f.fecha === id)
+        .sort((a, b) => String(a.horaEntrada).localeCompare(b.horaEntrada));
+      if (!delDia.length) return;
+
+      const total = delDia.reduce(
+        (t, f) => t + (f.horaEntrada ? S.minutesBetween(f.horaEntrada, f.horaSalida || S.nowTime()) : 0),
+        0
+      );
+
+      const tramos = delDia
+        .map((f) => {
+          const minutos = f.horaEntrada ? S.minutesBetween(f.horaEntrada, f.horaSalida || S.nowTime()) : 0;
+          const firmas = [
+            f.firmaEntrada ? `<div class="justif"><span>Firma de entrada</span>${S.signatureSvg(f.firmaEntrada, 46)}</div>` : '',
+            f.firmaSalida ? `<div class="justif"><span>Firma de salida</span>${S.signatureSvg(f.firmaSalida, 46)}</div>` : '',
+          ].join('');
+
+          return `
+            <div class="tramo">
+              <div class="tramo__horas">
+                <strong>${S.esc(f.horaEntrada)}</strong>
+                <span>→</span>
+                <strong>${f.horaSalida ? S.esc(f.horaSalida) : '<em>sin cerrar</em>'}</strong>
+                <span class="tramo__total">${S.esc(S.formatDuration(minutos))}</span>
+              </div>
+              ${firmas || '<p class="field__hint">Esta jornada no tiene firma guardada.</p>'}
+            </div>`;
+        })
+        .join('');
+
+      S.Modal.open({
+        title: S.capitalize(S.formatDateLong(id)),
+        subtitle: `${S.formatDuration(total)} en total · ${delDia.length} ${delDia.length === 1 ? 'jornada' : 'jornadas'}`,
+        size: 'sm',
+        build: () => S.el('div', { class: 'modal__body tramos', html: tramos }),
+      });
+    });
+
+    /**
+     * El mes en CSV. Es lo que se le pasa a la gestoría o lo que se enseña si
+     * alguien reclama: en España el registro de jornada hay que conservarlo
+     * cuatro años y poder entregarlo.
+     */
+    S.action('fichajes:export', () => {
+      const u = Views.ui.fichajes;
+      const hoy = new Date();
+      const anio = u.anio ?? hoy.getFullYear();
+      const mes = u.mes ?? hoy.getMonth();
+      const quienId = u.userId || Store.user.id;
+      const quien = Store.staff().find((x) => x.id === quienId) || Store.user;
+
+      const filas = Store.bucket()
+        .fichajes.filter((f) => {
+          if (f.userId !== quienId || !f.fecha) return false;
+          const [a, m] = f.fecha.split('-').map(Number);
+          return a === anio && m === mes + 1;
+        })
+        .sort((a, b) => `${a.fecha}${a.horaEntrada}`.localeCompare(`${b.fecha}${b.horaEntrada}`))
+        .map((f) => [
+          f.fecha,
+          f.horaEntrada || '',
+          f.horaSalida || '',
+          S.formatDuration(f.horaEntrada ? S.minutesBetween(f.horaEntrada, f.horaSalida || S.nowTime()) : 0),
+          f.firmaEntrada ? 'sí' : 'no',
+          f.firmaSalida ? 'sí' : 'no',
+        ]);
+
+      if (!filas.length) return S.toast('No hay fichajes ese mes.', 'info');
+
+      const nombreMes = new Date(anio, mes, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+      S.downloadFile(
+        S.safeFilename(`fichajes_${quien.name}_${nombreMes}.csv`),
+        [['Fecha', 'Entrada', 'Salida', 'Trabajado', 'Firma entrada', 'Firma salida'], ...filas]
+          .map((fila) => fila.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
+          .join('\n'),
+        'text/csv;charset=utf-8'
+      );
+      Store.logAction('fichajes_export', `Registro de jornada de ${quien.name} · ${nombreMes}`);
     });
 
     /* — Dispositivos y localización — */

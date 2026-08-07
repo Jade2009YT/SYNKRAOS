@@ -28,12 +28,12 @@ for (const cuenta of cuentas) {
   // El nombre de la persona, sin el icono ni el rol.
   const nombre = cuenta.replace(/^[^\p{L}]+/u, '').split('  ')[0].trim();
 
-  // La sesión vive bajo esta clave (en inglés, a diferencia de casi todo lo
-  // demás): equivocarse aquí deja la vieja sesión puesta y la prueba entra
-  // siempre con la primera cuenta, no con la que tocaba.
+  // Se cierra la sesión de la cuenta anterior, no el almacén: los datos de
+  // demostración tienen que sobrevivir de una cuenta a la siguiente.
+  await p.goto(`${p.baseUrl}/index.html`, { waitUntil: 'domcontentloaded' });
   await p.evaluate(() => localStorage.removeItem('synkraos_session'));
   await p.reload({ waitUntil: 'domcontentloaded' });
-  await p.waitForSelector('.demo-card', { timeout: 15000 });
+  await p.waitForSelector('.demo-card', { state: 'visible', timeout: 15000 });
 
   const antes = errores.length;
   await p.click(`.demo-card:has-text("${nombre}")`);
@@ -42,18 +42,19 @@ for (const cuenta of cuentas) {
   const entra = await p.waitForSelector('#app:not([hidden])', { timeout: 15000 }).then(() => true).catch(() => false);
   paso(`entra ${nombre}`, entra);
   if (!entra) continue;
-  await p.waitForTimeout(250);
+  await p.waitForTimeout(400);
 
   // «Ver todo» descubre las secciones avanzadas, que si no se quedan sin
-  // visitar — y son justo las que menos se abren a mano.
+  // visitar — y son justo las que menos se abren a mano, o sea donde más
+  // tiempo puede pasar un fallo sin que nadie lo note.
   await p.click('[data-action="ui:menu-todo"]').catch(() => {});
-  await p.waitForTimeout(200);
+  await p.waitForTimeout(250);
 
   const vistas = await p.$$eval('.nav-item[data-view]', (n) => n.map((x) => x.dataset.view));
 
   for (const vista of vistas) {
     await p.click(`.nav-item[data-view="${vista}"]`).catch(() => {});
-    await p.waitForTimeout(90);
+    await p.waitForTimeout(180);
     vistasVisitadas += 1;
 
     // Una vista que pinta menos de esto está rota, no vacía: incluso las

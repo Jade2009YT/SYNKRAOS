@@ -1,0 +1,69 @@
+# ============================================================================
+# Las pruebas, en cada push.
+#
+# Por qué existe: hasta ahora las pruebas vivían en el portátil de quien las
+# escribió. Eso significa que se ejecutan cuando alguien se acuerda, que es
+# justo el día que no hacía falta. Aquí se ejecutan siempre, y sobre todo el
+# día que a alguien se le va la mano tocando el cobro de una mesa.
+#
+# Lo que defienden, en una línea: que el dinero cuadre y que ninguna pantalla
+# se quede en blanco.
+#
+# Dónde ver el resultado: pestaña Actions → la ejecución más reciente.
+# ============================================================================
+
+name: Pruebas
+
+on:
+  push:
+    branches: [claude/app-code-review-iogajd, main]
+  pull_request:
+  workflow_dispatch:
+
+# Un push nuevo cancela la ejecución anterior de la misma rama: no interesa
+# el resultado de un commit que ya se ha quedado atrás.
+concurrency:
+  group: pruebas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pruebas:
+    name: Navegador y servidor
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
+
+      # Solo Chromium. Firefox y WebKit tardarían cuatro minutos más en
+      # descargarse y las tablets de los clientes llevan Chromium.
+      - name: Instalar Chromium
+        run: npx playwright install --with-deps chromium
+
+      # El empaquetado antes que las pruebas: lleva la comprobación de que el
+      # service worker precarga todos los módulos, y si eso falla la aplicación
+      # se rompe sin conexión — que es el argumento de venta entero.
+      - name: Comprobar el empaquetado
+        run: node build.mjs
+
+      - name: Ejecutar las pruebas
+        run: npm test
+
+      # Cuando algo falla, la captura dice en dos segundos lo que el registro
+      # tarda diez minutos en explicar.
+      - name: Guardar capturas si algo ha fallado
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-del-fallo
+          path: pruebas/*.png
+          if-no-files-found: ignore
+          retention-days: 7

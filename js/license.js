@@ -49,6 +49,22 @@ const License = (() => {
 */
   const FORMAT = 3;
 
+  /*
+     Soporte incluido con la compra, en meses.
+
+     Son tres años porque es lo que Synkra publica en synkraos.es, y lo
+     publicado es lo que un cliente puede exigir: «tres años de soporte
+     incluidos» aparece en la ficha de producto y en las preguntas frecuentes.
+     La aplicación venía dando uno, de modo que a los doce meses le habría
+     cortado el soporte a alguien que había leído tres. Esa discusión se pierde
+     siempre, y con razón.
+
+     Si algún día cambia la oferta, se cambia aquí Y en la web a la vez. Que
+     este número esté en una constante con nombre, y no repartido por el
+     código, es justamente para que ese cambio no se quede a medias.
+  */
+  const SOPORTE_INCLUIDO_MESES = 36;
+
   /**
    * Catálogo de planes que se instala la primera vez. A partir de ahí es
    * editable desde Licencias → Planes: se pueden crear tipos nuevos (beta de
@@ -120,7 +136,8 @@ const License = (() => {
       modules: Array.isArray(plan.modules) ? [...plan.modules] : null,
       // En modalidad `compra` es el importe único; en `cuota`, el importe mensual.
       precio: Number(plan.precio ?? plan.price) || 0,
-      // Solo en compra: mantenimiento anual opcional (primer año incluido).
+      // Solo en compra: cuota anual de mantenimiento, una vez agotado el
+      // soporte incluido (ver SOPORTE_INCLUIDO_MESES).
       soporte: Number(plan.soporte) || 0,
       // Solo en cuota: pago inicial de alta e instalación.
       alta: Number(plan.alta) || 0,
@@ -444,7 +461,7 @@ const License = (() => {
   };
 
   return {
-    FORMAT, PLAN_PRESETS, normalizePlan, ladder, esCompra, expiryFrom,
+    FORMAT, SOPORTE_INCLUIDO_MESES, PLAN_PRESETS, normalizePlan, ladder, esCompra, expiryFrom,
     mesesDesdeHoy, estadoSoporte,
     generateKeyPair, hasSigningKey, getSigningKey, installSigningKey, getPublicKey,
     issue, verify, status, grantOf,

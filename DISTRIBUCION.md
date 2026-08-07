@@ -200,10 +200,18 @@ documentos, fidelización, cocina y mesas, delivery, vehículos, presupuestos y
 órdenes, notas y recibos escolares. Es decir: Básico lleva el día a día genérico y Completo añade lo
 propio del sector. **Multi-local** es Completo con más dispositivos.
 
-El **mantenimiento anual es opcional** y el primer año va incluido. Si el
-cliente no lo renueva, la aplicación sigue funcionando exactamente igual: lo
-que pierde es el soporte y las versiones nuevas. Conviene decirlo claro, está
-escrito así en el contrato y en la chuleta de precios.
+El **mantenimiento anual es opcional** y los **tres primeros años van
+incluidos**. Si el cliente no lo renueva después, la aplicación sigue
+funcionando exactamente igual: lo que pierde es el soporte y las versiones
+nuevas. Conviene decirlo claro, está escrito así en el contrato y en la
+chuleta de precios.
+
+Son tres años y no uno porque es lo que synkraos.es publica en la ficha de
+producto y en las preguntas frecuentes, y lo publicado es lo que un cliente
+puede exigir. La aplicación venía dando uno: a los doce meses le habría
+cortado el soporte a alguien que había leído tres. Si algún día cambia la
+oferta, hay que cambiarla en los dos sitios a la vez — en la web y en
+`SOPORTE_INCLUIDO_MESES` (`js/license.js`).
 
 ### Extras: por qué el precio «depende de lo que quieran»
 

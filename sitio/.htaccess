@@ -1,0 +1,44 @@
+# Lo mismo que `_headers`, para alojamientos con Apache (Hostinger, cPanel y
+# la mayoría de los compartidos). Netlify y Cloudflare Pages usan `_headers` e
+# ignoran este archivo, así que se pueden subir los dos y no molestan.
+#
+# Si al subirlo la web deja de cargar con un error 500, es que el alojamiento
+# no tiene activado alguno de estos módulos. Borra el bloque que sobre —cada
+# uno va dentro de su `<IfModule>` justamente para que eso no pase, pero hay
+# paneles antiguos que ni así.
+
+<IfModule mod_headers.c>
+  # Ver `_headers` para el porqué de cada una.
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-/x7W7R75k8Roq0WaVRQX9blP4OufE5xbAdzklGxsgpw='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://formspree.io; form-action 'self' https://formspree.io; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; upgrade-insecure-requests"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+  Header always set X-Frame-Options "DENY"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+  Header always set Cross-Origin-Opener-Policy "same-origin"
+  Header always set Cross-Origin-Resource-Policy "same-origin"
+
+  # El servidor no tiene por qué anunciar qué versión de PHP lleva.
+  Header always unset X-Powered-By
+</IfModule>
+
+# Todo por HTTPS. Sin esto, la cabecera de arriba no llega a aplicarse en la
+# primera visita.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTPS} !=on
+  RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+</IfModule>
+
+# Que no se pueda listar el contenido de una carpeta sin índice.
+Options -Indexes
+
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType image/webp "access plus 1 year"
+  ExpiresByType image/png "access plus 1 year"
+  ExpiresByType font/woff2 "access plus 1 year"
+  ExpiresByType text/css "access plus 1 week"
+  ExpiresByType text/javascript "access plus 1 week"
+  ExpiresByType text/html "access plus 0 seconds"
+</IfModule>

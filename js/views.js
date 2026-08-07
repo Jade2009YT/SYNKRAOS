@@ -43,19 +43,33 @@ const Views = (() => {
   }
 
   /** stats: [{ label, value, sub, tone, icon }] */
+  /*
+     Estas tarjetas nacieron para importes: cuatro cifras y un símbolo. Pero
+     alguna enseña texto —el proveedor del albarán, por ejemplo— y
+     «DISTRIBUCIONES MALABO S.L.» a 28 px no cabe: o se salía de la caja o se
+     partía a mitad de palabra, que se lee peor todavía.
+
+     Un valor largo baja de tamaño en vez de romperse. El umbral está en doce
+     caracteres porque por encima de ahí ya no es una cifra: los importes de
+     verdad («16.418,50 €») caben justo por debajo.
+  */
+  const VALOR_LARGO = 12;
+
   function statGrid(stats) {
     return `
       <div class="stat-grid">
         ${stats
-          .map(
-            (stat) => `
+          .map((stat) => {
+            const valor = String(stat.value ?? '');
+            const largo = valor.length > VALOR_LARGO;
+            return `
           <article class="stat ${stat.tone ? `stat--${stat.tone}` : ''}">
             ${stat.icon ? `<span class="stat__icon" aria-hidden="true">${stat.icon}</span>` : ''}
             <p class="stat__label">${esc(stat.label)}</p>
-            <p class="stat__value">${esc(stat.value)}</p>
+            <p class="stat__value ${largo ? 'stat__value--texto' : ''}"${largo ? ` title="${esc(valor)}"` : ''}>${esc(valor)}</p>
             ${stat.sub ? `<p class="stat__sub">${esc(stat.sub)}</p>` : ''}
-          </article>`
-          )
+          </article>`;
+          })
           .join('')}
       </div>`;
   }
@@ -122,13 +136,23 @@ const Views = (() => {
 
   /** Estado efímero de la interfaz (filtros, búsqueda, ticket abierto). */
   const ui = {
-    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all', ausencias: 'pendiente', ordenes: 'abiertas', crm: 'abiertos', facturas: 'all', alumnos: 'activos', recibos: 'pendientes' },
+    filters: { agenda: 'today', delivery: 'all', tareas: 'all', vacaciones: 'all', inventario: 'all', rentabilidad: '30', salaZona: 'todas', ausencias: 'pendiente', ordenes: 'abiertas', crm: 'abiertos', facturas: 'all', alumnos: 'activos', recibos: 'pendientes' },
     search: { productos: '', equipo: '', clientes: '', vehiculos: '', wiki: '', alumnos: '' },
     claseId: null,
     listaFecha: S.today(),
     periodo: '1',
     recibosMes: new Date().toISOString().slice(0, 7),
     posTicket: [],
+    // Calendario de fichajes: `null` es «hoy» y «yo», que es lo que hace falta
+    // el 99 % de las veces.
+    fichajes: { userId: null, anio: null, mes: null },
+    albaran: {
+      estado: 'vacio', fase: '', progreso: 0, resultado: null, marcadas: new Set(),
+      // `null` = todavía no se ha mirado si el motor está guardado.
+      sinConexion: null, descargando: false, descarga: 0,
+    },
+    salaVista: 'plano',
+    salaEditando: false,
     selectedMesa: null,
     selectedChat: null,
     calendarDate: new Date(),
@@ -202,14 +226,85 @@ const Views = (() => {
 
   /* --- Inicio (administración de negocio) -------------------------------- */
 
+  /**
+   * A quién le toca escribir hoy, con el botón de WhatsApp ya puesto.
+   *
+   * No manda nada solo: eso exigiría la API de pago de Meta y un servidor
+   * que nunca se apaga, que es justo lo que esta app evita. Lo que sí puede
+   * hacer sin coste ni servidor es acordarse por ti — que es el trabajo de
+   * verdad, más que apretar el botón — y dejar la conversación abierta con
+   * un toque. Dos casos, porque son los que de verdad se olvidan:
+   *
+   *   · Citas o reservas de mañana que siguen sin confirmar. Un aviso hoy
+   *     evita una silla vacía mañana.
+   *   · Recibos de meses anteriores todavía sin cobrar. Los de este mes
+   *     recién emitido no entran: acaban de salir, no están atrasados.
+   */
+  function avisosWhatsapp() {
+    const data = bucket();
+    const today = S.today();
+    const avisos = [];
+
+    if (Store.hasModule('appointments')) {
+      const manana = S.parseDate(today);
+      manana.setDate(manana.getDate() + 1);
+      // Mismo ajuste de zona horaria que `S.today()`: sin él, en un huso por
+      // delante de UTC (como Guinea Ecuatorial) `toISOString()` podía devolver
+      // todavía el día de hoy en vez de mañana.
+      manana.setMinutes(manana.getMinutes() - manana.getTimezoneOffset());
+      const mananaIso = manana.toISOString().slice(0, 10);
+      const label = isRestaurant() ? 'Reserva' : 'Cita';
+      agendaItems()
+        .filter((item) => item.fecha === mananaIso && item.estado === 'pendiente' && item.telefono)
+        .forEach((item) => {
+          avisos.push({
+            title: item.cliente,
+            sub: `${label} mañana a las ${item.hora} · sin confirmar`,
+            action: 'agenda:whatsapp',
+            id: item.id,
+          });
+        });
+    }
+
+    if (Store.hasModule('tuition')) {
+      const mesActual = today.slice(0, 7);
+      data.recibos
+        .filter((r) => r.estado !== 'cobrado' && r.mes < mesActual)
+        .forEach((r) => {
+          const alumno = data.alumnos.find((a) => a.id === r.alumnoId);
+          if (!alumno?.tutorTelefono) return;
+          avisos.push({
+            title: alumnoName(r.alumnoId),
+            sub: `Recibo de ${nombreMesCorto(r.mes)} sin cobrar · ${money(r.importe)}`,
+            action: 'recibos:whatsapp',
+            id: r.id,
+          });
+        });
+    }
+
+    return avisos;
+  }
+
+  /** '2026-07' → 'julio', para una lista donde ya se sabe el año por contexto. */
+  function nombreMesCorto(mesIso) {
+    const [anio, m] = String(mesIso || '').split('-');
+    if (!anio || !m) return mesIso || '';
+    return new Date(Number(anio), Number(m) - 1, 1).toLocaleDateString('es-ES', { month: 'long' });
+  }
+
   function renderInicio() {
     const data = bucket();
     const today = S.today();
-    const ventasHoy = data.ventas.filter((v) => v.fecha === today);
+    const ventasHoy = data.ventas.filter((v) => v.fecha === today && Store.cuentaEnCaja(v));
     const totalHoy = ventasHoy.reduce((sum, v) => sum + (Number(v.importe) || 0), 0);
 
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
+    // Mismo ajuste que `S.today()`: sin él, de madrugada en un huso por
+    // delante de UTC (Guinea Ecuatorial, España…) esto podía calcular
+    // «ayer» dos días atrás en vez de uno, y el «+X% vs. ayer» salía mal
+    // justo a primera hora, que es cuando más se mira esa cifra.
+    yesterday.setMinutes(yesterday.getMinutes() - yesterday.getTimezoneOffset());
     const yesterdayIso = yesterday.toISOString().slice(0, 10);
     const totalAyer = data.ventas
       .filter((v) => v.fecha === yesterdayIso)
@@ -296,6 +391,8 @@ const Views = (() => {
       .sort(byDateTime)
       .slice(0, 4);
 
+    const avisos = avisosWhatsapp();
+
     return `
       ${pageHeader({ title: `Hola, ${Store.user.name.split(' ')[0]}`, subtitle: S.capitalize(S.formatDateLong(today)) })}
       ${stats.length ? statGrid(stats) : ''}
@@ -310,6 +407,23 @@ const Views = (() => {
           )
           .join('')}
       </div>
+
+      ${
+        avisos.length
+          ? section(
+              `Por avisar hoy · ${avisos.length}`,
+              listOf(
+                avisos.slice(0, 6),
+                (a) => listRow({
+                  title: a.title,
+                  sub: a.sub,
+                  actions: [{ icon: '📲', label: 'Avisar por WhatsApp', action: a.action, id: a.id }],
+                }),
+                { icon: '📲', title: 'Nada por avisar', text: '' }
+              )
+            )
+          : ''
+      }
 
       <div class="grid-2">
         ${
@@ -381,6 +495,7 @@ const Views = (() => {
             badge: stateBadge(item.estado),
             actions: [
               item.estado !== 'completada' && { icon: '✓', label: 'Marcar completada', action: 'agenda:complete', id: item.id, tone: 'ok' },
+              item.telefono && { icon: '📲', label: `Confirmar por WhatsApp`, action: 'agenda:whatsapp', id: item.id },
               { icon: '✏️', label: 'Editar', action: 'agenda:edit', id: item.id },
               { icon: '🗑️', label: 'Eliminar', action: 'agenda:delete', id: item.id, tone: 'danger' },
             ],
@@ -478,11 +593,13 @@ const Views = (() => {
 
   function renderVentas() {
     const today = S.today();
+    // Las anuladas se siguen enseñando en la lista, tachadas, pero no suman.
     const ventas = bucket().ventas.filter((v) => v.fecha === today).sort((a, b) => String(b.hora).localeCompare(a.hora));
-    const total = ventas.reduce((sum, v) => sum + (Number(v.importe) || 0), 0);
-    const ticketMedio = ventas.length ? total / ventas.length : 0;
+    const validas = ventas.filter(Store.cuentaEnCaja);
+    const total = validas.reduce((sum, v) => sum + (Number(v.importe) || 0), 0);
+    const ticketMedio = validas.length ? total / validas.length : 0;
 
-    const porMetodo = ventas.reduce((acc, v) => {
+    const porMetodo = validas.reduce((acc, v) => {
       acc[v.metodo] = (acc[v.metodo] || 0) + Number(v.importe || 0);
       return acc;
     }, {});
@@ -499,7 +616,7 @@ const Views = (() => {
         ],
       })}
       ${statGrid([
-        { icon: '💶', label: 'Facturado', value: money(total), sub: `${ventas.length} operaciones`, tone: 'ok' },
+        { icon: '💶', label: 'Facturado', value: money(total), sub: `${validas.length} operaciones`, tone: 'ok' },
         { icon: '🧾', label: 'Ticket medio', value: money(ticketMedio) },
         ...Object.entries(porMetodo).map(([metodo, importe]) => ({
           icon: metodo === 'efectivo' ? '💵' : metodo === 'tarjeta' ? '💳' : '📱',
@@ -511,11 +628,26 @@ const Views = (() => {
         ventas,
         (v) =>
           listRow({
+            // `title` y `meta` los escapa `listRow`, así que aquí va texto
+            // pelado; el tachado se pone con `badge`, que sí admite HTML.
             title: v.concepto,
             sub: `${v.hora} · ${S.capitalize(v.metodo)}`,
-            meta: v.createdBy ? `Registrada por ${staffName(v.createdBy)}` : '',
-            trailing: `<strong class="row__amount">${esc(money(v.importe))}</strong>`,
-            actions: [{ icon: '🗑️', label: 'Anular venta', action: 'ventas:delete', id: v.id, tone: 'danger' }],
+            // Una venta anulada tiene que decir por qué. Ese es justamente el
+            // motivo de no borrarla: sin el porqué escrito al lado, la
+            // corrección no vale como corrección.
+            meta: v.anulada
+              ? `Anulada: ${v.anulada.motivo}`
+              : v.createdBy ? `Registrada por ${staffName(v.createdBy)}` : '',
+            badge: v.anulada ? '<span class="badge badge--danger">Anulada</span>' : '',
+            trailing: v.anulada
+              ? `<s class="row__amount row__amount--anulada">${esc(money(v.importe))}</s>`
+              : `<strong class="row__amount">${esc(money(v.importe))}</strong>`,
+            actions: v.anulada
+              ? []
+              : [
+                  { icon: '🧾', label: 'Imprimir factura', action: 'ventas:factura', id: v.id },
+                  { icon: '🚫', label: 'Anular venta', action: 'ventas:delete', id: v.id, tone: 'danger' },
+                ],
           }),
         { icon: '💰', title: 'Aún no hay ventas hoy', text: 'Las ventas del TPV también aparecen aquí.', action: { label: 'Registrar venta', action: 'ventas:new' } }
       )}`;
@@ -586,6 +718,427 @@ const Views = (() => {
           });
         },
         { icon: '📦', title: 'Sin productos', text: 'Prueba con otro filtro o añade el primero.', action: canEdit ? { label: 'Nuevo producto', action: 'inventario:new' } : null }
+      )}`;
+  }
+
+  /**
+   * Rentabilidad: con qué gana dinero el negocio.
+   *
+   * Un dueño sabe lo que factura; casi nunca sabe con qué gana, y son dos
+   * preguntas distintas. El plato más vendido de la carta puede ser el que
+   * menos aporta, y sin esta pantalla eso no se ve nunca.
+   */
+  function renderRentabilidad() {
+    const dias = Number(ui.filters.rentabilidad) || 30;
+    const r = Store.rentabilidad(bucket(), { dias });
+    const T = Store.TIPOS_RENTABILIDAD;
+
+    // Sin ningún coste declarado la pantalla no puede decir nada útil, así que
+    // en vez de enseñar una tabla de ceros explica qué falta por hacer.
+    if (!r.hayCostes) {
+      return `
+        ${pageHeader({ title: 'Rentabilidad', subtitle: 'Con qué gana dinero tu negocio' })}
+        ${emptyState({
+          icon: '📈',
+          title: 'Falta saber lo que te cuestan las cosas',
+          text: 'Pon el coste en la ficha de cada producto y aquí verás qué te deja cada uno, cuáles te sostienen el negocio y cuáles te lo comen.',
+          action: { label: 'Ir a inventario', action: 'nav:inventario' },
+        })}`;
+    }
+
+    const filas = r.productos
+      .map((p) => {
+        const tipo = T[p.tipo] || T.sinDatos;
+        const tono = p.margen >= 60 ? 'ok' : p.margen >= 35 ? 'warn' : 'danger';
+        return `
+        <div class="rent__fila rent__fila--${esc(p.tipo)}">
+          <div class="rent__nombre">
+            <strong>${esc(p.nombre)}</strong>
+            <span class="rent__tipo" title="${esc(tipo.consejo)}">${tipo.icono} ${esc(tipo.nombre)}</span>
+          </div>
+          <div class="rent__dato"><span>Precio</span><b>${esc(money(p.precio))}</b></div>
+          <div class="rent__dato"><span>Coste</span><b>${p.sinCoste ? '—' : esc(money(p.coste))}</b></div>
+          <div class="rent__dato"><span>Deja</span><b>${p.sinCoste ? '—' : esc(money(p.beneficio))}</b></div>
+          <div class="rent__dato">
+            <span>Margen</span>
+            <b class="rent__margen rent__margen--${esc(tono)}">${p.sinCoste ? '—' : `${p.margen.toFixed(0)} %`}</b>
+          </div>
+          <div class="rent__dato"><span>Vendidas</span><b>${esc(p.unidades)}</b></div>
+          <div class="rent__dato rent__dato--fuerte"><span>Te ha aportado</span><b>${p.sinCoste ? '—' : esc(money(p.aporta))}</b></div>
+        </div>`;
+      })
+      .join('');
+
+    const porTipo = (clave) => r.productos.filter((p) => p.tipo === clave).length;
+
+    return `
+      ${pageHeader({
+        title: 'Rentabilidad',
+        subtitle: `Últimos ${dias} días · desde el ${esc(S.formatDate(r.desde))}`,
+      })}
+      ${statGrid([
+        { icon: '💰', label: 'Facturado', value: money(r.facturado) },
+        { icon: '📈', label: 'Beneficio bruto', value: money(r.beneficioTotal), tone: 'ok' },
+        { icon: '📊', label: 'Margen medio', value: `${r.margenMedio.toFixed(0)} %` },
+        { icon: '⭐', label: 'Estrellas', value: String(porTipo('estrella')) },
+      ])}
+      <div class="toolbar">
+        ${filterBar('rentabilidad', [
+          { value: '7', label: '7 días' },
+          { value: '30', label: '30 días' },
+          { value: '90', label: '90 días' },
+          { value: '365', label: 'Un año' },
+        ], String(dias))}
+      </div>
+      ${
+        r.sinCoste
+          ? `<p class="aviso aviso--warn">❓ ${esc(r.sinCoste)} ${r.sinCoste === 1 ? 'producto no tiene' : 'productos no tienen'} el coste puesto.
+               Hasta que lo rellenes, no cuentan en las medias.</p>`
+          : ''
+      }
+      ${section('Producto a producto', `<div class="rent">${filas}</div>`)}
+      ${section(
+        'Cómo leer esto',
+        `<div class="leyenda">
+          ${Object.entries(T)
+            .filter(([clave]) => clave !== 'sinDatos')
+            .map(([clave, t]) => `
+              <div class="leyenda__item leyenda__item--${esc(clave)}">
+                <strong>${t.icono} ${esc(t.nombre)}</strong>
+                <span>${esc(t.consejo)}</span>
+              </div>`)
+            .join('')}
+        </div>
+        <p class="panel__text">Se comparan con la media de tu propio negocio, no con una tabla de fuera:
+        lo que en un sitio es buen margen en otro no lo es.</p>`
+      )}`;
+  }
+
+  /**
+   * Previsión: lo que va a pasar, no lo que ya pasó.
+   *
+   * El resto de la aplicación cuenta el pasado. Esta mira hacia delante con lo
+   * mismo que ya hay guardado: qué se va a acabar, cuánto se suele hacer cada
+   * día y qué merece que alguien lo mire hoy.
+   *
+   * Cada número lleva su explicación al lado. Un sistema que dice «algo va
+   * mal» sin decir por qué se deja de mirar en dos semanas, y si además señala
+   * a una persona sin poder justificarlo, hace daño.
+   */
+  function renderPrevision() {
+    const datos = bucket();
+    const compra = Analisis.compras(datos);
+    const caja = Analisis.caja(datos);
+    const avisos = Analisis.avisos(datos);
+
+    const URGENCIAS = {
+      agotado: { etiqueta: 'Agotado', tono: 'danger' },
+      critico: { etiqueta: 'Se acaba ya', tono: 'danger' },
+      pronto: { etiqueta: 'Esta semana', tono: 'warn' },
+    };
+
+    const panelAvisos = avisos.length
+      ? `<div class="avisos">
+          ${avisos
+            .map(
+              (a) => `
+            <article class="avisoCard avisoCard--${esc(a.tipo)}">
+              <span class="avisoCard__icono" aria-hidden="true">${a.icono}</span>
+              <div>
+                <h4 class="avisoCard__titulo">${esc(a.titulo)}</h4>
+                <p class="avisoCard__detalle">${esc(a.detalle)}</p>
+                <p class="avisoCard__porque">${esc(a.porque)}</p>
+              </div>
+            </article>`
+            )
+            .join('')}
+        </div>`
+      : emptyState({ icon: '✅', title: 'Nada que mirar hoy', text: 'Ni roturas de stock, ni caja rara, ni mesas olvidadas.' });
+
+    const panelCompra = compra.lineas.length
+      ? `<div class="compra">
+          ${compra.lineas
+            .map((l) => {
+              const u = URGENCIAS[l.urgencia];
+              return `
+            <div class="compra__fila">
+              <div class="compra__nombre">
+                <strong>${esc(l.nombre)}</strong>
+                <span class="compra__porque">${esc(l.porque)}</span>
+              </div>
+              <span class="badge badge--${u.tono}">${esc(u.etiqueta)}</span>
+              <div class="compra__dato"><span>Quedan</span><b>${esc(l.stock)}</b></div>
+              <div class="compra__dato"><span>Pedir</span><b class="compra__pedir">${esc(l.pedir)}</b></div>
+              <div class="compra__dato"><span>Coste</span><b>${l.coste ? esc(money(l.coste)) : '—'}</b></div>
+            </div>`;
+            })
+            .join('')}
+        </div>
+        <div class="panel__actions">
+          <button class="btn btn--primary" data-action="prevision:imprimir">🖨️ Imprimir lista de la compra</button>
+        </div>`
+      : emptyState({ icon: '📦', title: 'No hace falta comprar nada', text: 'Con el ritmo de venta actual, hay existencias para más de una semana.' });
+
+    const maximo = Math.max(1, ...caja.dias.map((d) => d.tipico));
+
+    return `
+      ${pageHeader({ title: 'Previsión', subtitle: 'Lo que va a pasar, con tus propios datos' })}
+      ${section('Para hoy', panelAvisos)}
+      ${section(
+        `Qué comprar${compra.totalPedido ? ` · ${money(compra.totalPedido)}` : ''}`,
+        compra.hayHistorial
+          ? panelCompra
+          : emptyState({
+              icon: '📈',
+              title: 'Todavía no hay historial suficiente',
+              text: 'En cuanto lleves unos días vendiendo, aquí saldrá qué se te va a acabar y cuánto pedir.',
+            })
+      )}
+      ${section(
+        'Cómo va cada día de la semana',
+        caja.hayHistorial
+          ? `${
+              caja.hoy.comparable
+                ? `<p class="panel__text">
+                     Hoy es <strong>${esc(caja.hoy.nombre)}</strong>. Llevas <strong>${esc(money(caja.hoy.llevaHoy))}</strong>
+                     y un ${esc(caja.hoy.nombre)} normal son <strong>${esc(money(caja.hoy.tipico))}</strong>${
+                       caja.hoy.desvio !== null
+                         ? ` · <span class="${caja.hoy.desvio >= 0 ? 'texto-ok' : 'texto-danger'}">${caja.hoy.desvio >= 0 ? '+' : ''}${esc(caja.hoy.desvio)} %</span>`
+                         : ''
+                     }.
+                   </p>`
+                : `<p class="panel__text">Aún no hay suficientes ${esc(Analisis.enPlural(caja.hoy.nombre))} medidos para comparar el de hoy.</p>`
+            }
+            <div class="semana">
+              ${caja.dias
+                .map(
+                  (d) => `
+                <div class="semana__dia ${d.indice === new Date().getDay() ? 'es-hoy' : ''}">
+                  <div class="semana__barra" style="height:${Math.round((d.tipico / maximo) * 100)}%"
+                       title="${esc(d.muestras)} ${esc(Analisis.enPlural(d.nombre))} medidos"></div>
+                  <span class="semana__importe">${d.tipico ? esc(money(d.tipico)) : '—'}</span>
+                  <span class="semana__nombre">${esc(d.nombre.slice(0, 3))}</span>
+                </div>`
+                )
+                .join('')}
+            </div>
+            <p class="field__hint">Es la mediana de ${esc(caja.diasMedidos)} días, no la media:
+            una comunión un martes no puede convertirse en «lo normal un martes».</p>`
+          : emptyState({
+              icon: '📊',
+              title: 'Faltan días medidos',
+              text: 'Con una semana de ventas ya se puede empezar a comparar.',
+            })
+      )}`;
+  }
+
+  /**
+   * La carta digital: el cliente la ve al escanear un código en la mesa.
+   *
+   * No la sirve SynkraOS. Se descarga como un archivo autocontenido —sin
+   * tipografías de terceros, sin CDN, sin nada que dependa de un servidor
+   * ajeno— y el negocio la sube donde quiera. El QR se genera después,
+   * cuando ya se sabe dónde vive.
+   */
+  function renderCarta() {
+    const negocio = Store.business;
+    const productos = (bucket().productos || []).filter((p) => p.showInPos !== false);
+    const url = negocio?.config?.cartaUrl || '';
+    const conAlergenos = productos.some((p) => Store.alergenosDe(p).length > 0);
+
+    return `
+      ${pageHeader({
+        title: 'Carta digital',
+        subtitle: `${productos.length} platos en la carta actual`,
+      })}
+      ${section(
+        '1 · Descarga la carta',
+        `<p class="panel__text">
+           Un único archivo con todos los platos, sus precios${conAlergenos ? ' y sus alérgenos' : ''}.
+           Se actualiza sola cada vez que cambies algo en Inventario: solo hay que volver a descargarla y
+           volver a subirla donde esté.
+         </p>
+         <div class="panel__actions">
+           <button class="btn btn--primary" data-action="carta:descargar">⬇️ Descargar carta.html</button>
+         </div>`
+      )}
+      ${section(
+        '2 · Súbela a algún sitio',
+        `<p class="panel__text">
+           Es un archivo suelto, como cualquier página web: hace falta un sitio que lo sirva por
+           internet. La forma más rápida y gratuita:
+         </p>
+         <ol style="margin:0 0 12px;padding-left:20px;line-height:1.9">
+           <li>Entra en <a href="https://app.netlify.com/drop" target="_blank" rel="noopener">app.netlify.com/drop</a> desde un ordenador.</li>
+           <li>Arrastra el archivo que acabas de descargar.</li>
+           <li>Copia la dirección que te da y pégala aquí abajo.</li>
+         </ol>
+         <p class="panel__text panel__text--dim">
+           También vale tu propia web, tu NAS si es accesible desde fuera, o cualquier sitio que
+           sirva archivos. Lo único que hace falta es una dirección a la que apunte el QR.
+         </p>`
+      )}
+      ${section(
+        '3 · Genera el QR para la mesa',
+        `<div class="field">
+           <label class="field__label" for="f_carta_url">Dirección donde está la carta</label>
+           <input class="field__control" type="url" id="f_carta_url" name="cartaUrl"
+                  placeholder="https://tu-carta.netlify.app" value="${esc(url)}">
+         </div>
+         <div class="panel__actions">
+           <button class="btn btn--primary" data-action="carta:guardar-y-qr">Guardar y generar cartel con QR</button>
+           ${url ? `<button class="btn btn--ghost" data-action="carta:qr">🖨️ Volver a imprimir el cartel</button>` : ''}
+         </div>
+         ${!url ? `<p class="field__hint">El botón de imprimir aparece en cuanto se guarde una dirección.</p>` : ''}`
+      )}`;
+  }
+
+  /**
+   * Leer un albarán con la cámara.
+   *
+   * Existe porque la pantalla de Rentabilidad no vale nada si nadie mete los
+   * costes, y nadie los mete a mano. Aquí se hace una foto y salen propuestos.
+   *
+   * Nada se guarda sin que alguien lo mire. No es desconfianza en el
+   * reconocimiento: un coste mal leído se propaga al margen, a la lista de la
+   * compra y a las decisiones del dueño, y para cuando se nota ya lleva
+   * semanas mintiendo. Revisar seis líneas cuesta veinte segundos.
+   */
+  /**
+   * Aviso y botón para dejar el lector funcionando sin cobertura.
+   *
+   * El motor son seis megas que no van en la instalación: un colegio que no
+   * fotografía albaranes no tiene por qué descargarlos. Pero si el primer
+   * albarán se fotografía sin línea, el lector no funciona — y funcionar sin
+   * línea es justo lo que este módulo promete. Así que se avisa antes, con el
+   * local todavía conectado, en vez de descubrirlo el día que hace falta.
+   */
+  function bloqueSinConexion(a) {
+    if (a.sinConexion === true) {
+      return section(
+        'Sin conexión',
+        `<p class="panel__text">✅ El lector está guardado en esta tablet.
+        Funciona aunque se caiga la línea.</p>`
+      );
+    }
+
+    if (a.descargando) {
+      return section(
+        'Preparando para trabajar sin conexión',
+        `<div class="gauge"><div class="gauge__fill" style="width:${Math.round((a.descarga || 0) * 100)}%"></div></div>
+         <p class="field__hint">Descargando el lector…</p>`
+      );
+    }
+
+    return section(
+      'Sin conexión',
+      `<p class="panel__text">El lector todavía no está guardado en esta tablet. Si haces la primera
+      foto sin cobertura, no podrá leerla.</p>
+      <p class="panel__text">Descárgalo ahora, mientras hay línea, y ya no hará falta nunca más.
+      Son unos 6 MB y se guarda para siempre.</p>
+      <button class="btn btn--ghost" data-action="albaran:sin-conexion">Dejarlo listo sin conexión</button>`
+    );
+  }
+
+  function renderAlbaran() {
+    const a = ui.albaran;
+
+    const cabecera = pageHeader({
+      title: 'Leer albarán',
+      subtitle: 'Una foto del albarán y los costes se rellenan solos',
+    });
+
+    if (a.estado === 'trabajando') {
+      return `
+        ${cabecera}
+        ${section(
+          'Leyendo…',
+          `<p class="panel__text">${esc(a.fase || 'preparando')}…</p>
+           <div class="gauge"><div class="gauge__fill" style="width:${Math.round((a.progreso || 0) * 100)}%"></div></div>
+           <p class="field__hint">Todo esto ocurre dentro de esta tablet: la foto no sale de aquí
+           y funciona igual sin conexión. En un aparato modesto tarda entre cinco y quince segundos.</p>`
+        )}`;
+    }
+
+    if (a.estado !== 'revisando') {
+      return `
+        ${cabecera}
+        ${emptyState({
+          icon: '📸',
+          title: 'Haz una foto del albarán',
+          text: 'Ponlo sobre una superficie lisa, con luz y de frente. Se leerán los productos, las unidades y los precios de compra.',
+          action: { label: 'Hacer foto', action: 'albaran:foto' },
+        })}
+        ${section(
+          'Cómo funciona',
+          `<p class="panel__text">El reconocimiento va dentro de la aplicación. No se manda nada a internet,
+          no hay que contratar nada y no cuesta nada por foto — ni ahora ni dentro de diez años.</p>
+          <p class="panel__text">Los precios de compra de tus proveedores son tu margen.
+          No salen de este aparato.</p>`
+        )}
+        ${bloqueSinConexion(a)}`;
+    }
+
+    const lineas = a.resultado.lineas || [];
+    const marcadas = lineas.filter((l, i) => a.marcadas.has(i) && l.productoId).length;
+
+    const filas = lineas
+      .map((l, i) => {
+        const marcada = a.marcadas.has(i);
+        const cambia = l.costeActual !== null && Math.abs(l.costeActual - l.precio) > 0.005;
+        return `
+        <div class="alb__fila ${l.fiable ? '' : 'no-cuadra'} ${marcada ? 'is-marcada' : ''}">
+          <button class="alb__check" data-action="albaran:marcar" data-id="${i}"
+                  aria-pressed="${marcada}" aria-label="Incluir esta línea">${marcada ? '✓' : ''}</button>
+          <div class="alb__leido">
+            <strong>${esc(l.nombre)}</strong>
+            <span>${esc(l.unidades)} × ${esc(money(l.precio))} = ${esc(money(l.importe))}${l.codigo ? ` · ${esc(l.codigo)}` : ''}</span>
+            ${l.corregido ? '<em class="alb__aviso">coma decimal repuesta al cuadrar las cuentas</em>' : ''}
+            ${!l.fiable ? '<em class="alb__aviso alb__aviso--mal">las cuentas no cuadran, revísala</em>' : ''}
+          </div>
+          <div class="alb__destino">
+            <button class="btn btn--ghost btn--sm" data-action="albaran:asignar" data-id="${i}">
+              ${l.productoId ? esc(l.productoNombre) : '⚠️ Elegir producto'}
+            </button>
+            ${
+              l.productoId
+                ? `<span class="alb__coste">${
+                    cambia
+                      ? `${esc(money(l.costeActual))} → <b>${esc(money(l.precio))}</b>`
+                      : `sin cambio (${esc(money(l.precio))})`
+                  }</span>`
+                : '<span class="alb__coste">sin asignar</span>'
+            }
+          </div>
+        </div>`;
+      })
+      .join('');
+
+    const r = a.resultado;
+    return `
+      ${cabecera}
+      ${statGrid([
+        { icon: '🏭', label: 'Proveedor', value: r.proveedor ? r.proveedor.slice(0, 22) : '—' },
+        { icon: '📅', label: 'Fecha', value: r.fecha || '—' },
+        { icon: '📋', label: 'Líneas leídas', value: String(lineas.length) },
+        { icon: '✅', label: 'Se aplicarán', value: String(marcadas), tone: marcadas ? 'ok' : 'muted' },
+      ])}
+      ${section(
+        'Revisa antes de guardar',
+        `<div class="alb">${filas || '<p class="panel__text">No se ha reconocido ninguna línea de producto.</p>'}</div>
+         <div class="panel__actions">
+           <button class="btn btn--primary" data-action="albaran:aplicar" ${marcadas ? '' : 'disabled'}>
+             💾 Actualizar ${esc(marcadas)} coste${marcadas === 1 ? '' : 's'}
+           </button>
+           <button class="btn btn--ghost" data-action="albaran:foto">📸 Otra foto</button>
+           <button class="btn btn--ghost" data-action="albaran:descartar">Descartar</button>
+         </div>`
+      )}
+      ${section(
+        'Texto reconocido',
+        `<pre class="alb__texto">${esc(r.texto || '')}</pre>
+         <p class="field__hint">Si algo se ha leído mal, aquí se ve por qué.
+         El ángulo detectado fue ${esc((r.angulo || 0).toFixed(1))}°.</p>`
       )}`;
   }
 
@@ -768,17 +1321,96 @@ const Views = (() => {
       </div>`;
   }
 
+  /**
+   * Dónde se pinta cada mesa en el plano.
+   *
+   * Una mesa que nunca se ha movido no tiene coordenadas: se le calcula una
+   * posición en rejilla a partir de su sitio en la lista. No se guarda hasta
+   * que alguien la arrastra, así el plano de un local recién dado de alta ya
+   * se ve ordenado sin obligar a colocarlo antes de poder trabajar.
+   */
+  const sitioMesa = (mesa, indice) => ({
+    x: Number.isFinite(Number(mesa.x)) ? Number(mesa.x) : 10 + (indice % 4) * 24,
+    y: Number.isFinite(Number(mesa.y)) ? Number(mesa.y) : 12 + Math.floor(indice / 4) * 26,
+  });
+
+  const ZONAS = { interior: 'Interior', terraza: 'Terraza', barra: 'Barra', privado: 'Reservado' };
+
+  /**
+   * El plano de la sala.
+   *
+   * Una rejilla de botones no es un plano: para saber si la mesa 7 es la del
+   * fondo a la derecha hay que conocerse el local de memoria, y el camarero
+   * nuevo de un sábado no se lo conoce. Aquí cada mesa está donde está de
+   * verdad, y de un vistazo se ve qué mesa lleva más tiempo sentada y cuánto
+   * debe — que es lo que se mira al entrar en la sala.
+   */
+  function planoSala(mesas, zona) {
+    const visibles = mesas
+      .map((mesa, indice) => ({ mesa, ...sitioMesa(mesa, indice) }))
+      .filter(({ mesa }) => zona === 'todas' || (mesa.zona || 'interior') === zona);
+
+    if (!visibles.length) {
+      return emptyState({ icon: '🗺️', title: 'No hay mesas en esta zona', text: 'Cambia de zona o añade una mesa aquí.' });
+    }
+
+    // Desde la marca de tiempo, no desde la hora escrita: `abiertaAt` va en
+    // UTC y `nowTime()` en hora local, y restarlas daba dos horas de más en
+    // España — una mesa recién sentada aparecía marcada como demorada.
+    const sentadaMinutos = (mesa) =>
+      mesa.abiertaAt ? Math.max(0, Math.floor((Date.now() - new Date(mesa.abiertaAt).getTime()) / 60000)) : 0;
+
+    return `
+      <div class="plano ${ui.salaEditando ? 'is-editando' : ''}" data-plano>
+        ${
+          ui.salaEditando
+            ? '<p class="plano__ayuda">Arrastra las mesas para colocarlas como están en tu local.</p>'
+            : ''
+        }
+        ${visibles
+          .map(({ mesa, x, y }) => {
+            const cuenta = mesa.cuentaId ? Store.cuentaMesa(mesa.id) : null;
+            const minutos = sentadaMinutos(mesa);
+            // Una mesa que lleva más de hora y media sentada casi siempre está
+            // esperando la cuenta, no comiendo.
+            const demora = minutos >= 90 ? 'tarde' : minutos >= 60 ? 'rato' : '';
+            return `
+          <button class="plano__mesa plano__mesa--${esc(mesa.estado)} plano__mesa--${esc(mesa.forma || 'cuadrada')}
+                         ${demora ? `plano__mesa--${demora}` : ''} ${mesa.id === ui.selectedMesa ? 'is-selected' : ''}"
+                  style="left:${x}%; top:${y}%"
+                  data-action="mesas:select" data-id="${esc(mesa.id)}" data-mesa
+                  aria-label="Mesa ${esc(mesa.numero)}, ${esc(mesa.capacidad)} comensales, ${esc(mesa.estado)}">
+            <span class="plano__num">${esc(mesa.numero)}</span>
+            <span class="plano__pax">${esc(mesa.capacidad)}p</span>
+            ${cuenta && cuenta.pendiente > 0 ? `<span class="plano__importe">${esc(money(cuenta.pendiente))}</span>` : ''}
+            ${minutos > 0 && mesa.estado === 'ocupada' ? `<span class="plano__tiempo">${esc(minutos)}′</span>` : ''}
+          </button>`;
+          })
+          .join('')}
+      </div>`;
+  }
+
   function renderMesas() {
     const data = bucket();
     const mesas = data.mesas;
     const selected = mesas.find((m) => m.id === ui.selectedMesa) || null;
     const pedidosAbiertos = data.pedidos.filter((p) => p.estado !== 'servido');
+    const zona = ui.filters.salaZona || 'todas';
+
+    // Lo que un encargado quiere saber al entrar: cuánto hay sin cobrar en la
+    // sala ahora mismo.
+    const enSala = mesas.reduce((suma, m) => suma + (m.cuentaId ? Store.cuentaMesa(m.id).pendiente : 0), 0);
+    const zonasUsadas = [...new Set(mesas.map((m) => m.zona || 'interior'))];
 
     return `
       ${pageHeader({
         title: 'Sala',
-        subtitle: `${mesas.filter((m) => m.estado === 'libre').length} mesas libres de ${mesas.length}`,
-        actions: [{ label: 'Añadir mesa', action: 'mesas:new', icon: '＋' }],
+        subtitle: `${mesas.filter((m) => m.estado === 'libre').length} libres de ${mesas.length}${enSala > 0 ? ` · ${money(enSala)} sin cobrar` : ''}`,
+        actions: [
+          { label: ui.salaEditando ? 'Terminar de colocar' : 'Colocar mesas', action: 'sala:editar', icon: ui.salaEditando ? '✓' : '✥', variant: ui.salaEditando ? 'btn--primary' : 'btn--ghost' },
+          { label: ui.salaVista === 'lista' ? 'Ver plano' : 'Ver lista', action: 'sala:vista', icon: ui.salaVista === 'lista' ? '🗺️' : '☰', variant: 'btn--ghost' },
+          { label: 'Añadir mesa', action: 'mesas:new', icon: '＋' },
+        ],
       })}
       <div class="legend">
         <span class="legend__item"><i class="dot dot--ok"></i>Libre</span>
@@ -786,35 +1418,61 @@ const Views = (() => {
         <span class="legend__item"><i class="dot dot--warn"></i>Reservada</span>
       </div>
       ${
-        mesas.length
-          ? `<div class="tables">
-              ${mesas
-                .map(
-                  (m) => `
-                <button class="table table--${esc(m.estado)} ${m.id === ui.selectedMesa ? 'is-selected' : ''}"
-                        data-action="mesas:select" data-id="${esc(m.id)}">
-                  <span class="table__number">${esc(m.numero)}</span>
-                  <span class="table__seats">${esc(m.capacidad)} pax</span>
-                </button>`
-                )
-                .join('')}
-            </div>`
-          : emptyState({ icon: '🍽️', title: 'Sin mesas configuradas', text: 'Añade las mesas de tu sala.', action: { label: 'Añadir mesa', action: 'mesas:new' } })
+        zonasUsadas.length > 1
+          ? `<div class="toolbar">${filterBar('salaZona', [
+              { value: 'todas', label: 'Toda la sala' },
+              ...zonasUsadas.map((z) => ({ value: z, label: ZONAS[z] || z })),
+            ], zona)}</div>`
+          : ''
       }
       ${
-        selected
-          ? section(
-              `Mesa ${selected.numero}`,
-              `<p class="panel__text">Capacidad ${esc(selected.capacidad)} personas · estado ${esc(selected.estado)}.</p>
-               ${cuentaDeMesa(selected)}
-               <div class="panel__actions">
-                 <button class="btn btn--primary" data-action="mesas:order" data-id="${esc(selected.id)}">📝 Tomar comanda</button>
-                 <button class="btn btn--ghost" data-action="mesas:state" data-id="${esc(selected.id)}" data-state="reservada">🕒 Marcar reservada</button>
-                 <button class="btn btn--ghost" data-action="mesas:state" data-id="${esc(selected.id)}" data-state="libre">✅ Liberar</button>
-                 <button class="btn btn--danger" data-action="mesas:delete" data-id="${esc(selected.id)}">🗑️ Eliminar mesa</button>
-               </div>`
-            )
-          : ''
+        !mesas.length
+          ? emptyState({ icon: '🍽️', title: 'Sin mesas configuradas', text: 'Añade las mesas de tu sala.', action: { label: 'Añadir mesa', action: 'mesas:new' } })
+          : `<div class="sala ${selected ? 'tiene-seleccion' : ''}">
+              <div class="sala__mapa">
+                ${
+                  ui.salaVista === 'lista'
+                    ? `<div class="tables">
+                        ${mesas
+                          .filter((m) => zona === 'todas' || (m.zona || 'interior') === zona)
+                          .map(
+                            (m) => `
+                          <button class="table table--${esc(m.estado)} ${m.id === ui.selectedMesa ? 'is-selected' : ''}"
+                                  data-action="mesas:select" data-id="${esc(m.id)}">
+                            <span class="table__number">${esc(m.numero)}</span>
+                            <span class="table__seats">${esc(m.capacidad)} pax</span>
+                          </button>`
+                          )
+                          .join('')}
+                      </div>`
+                    : planoSala(mesas, zona)
+                }
+              </div>
+              ${
+                // La cuenta va AL LADO del plano, no debajo. Debajo quedaba
+                // fuera de pantalla: tocabas una mesa, no pasaba nada visible y
+                // había que bajar seiscientos píxeles para cobrar.
+                selected
+                  ? `<aside class="sala__detalle">
+                      <div class="panel">
+                        <div class="panel__head">
+                          <h3 class="panel__title">Mesa ${esc(selected.numero)}</h3>
+                          <button class="btn btn--ghost btn--sm" data-action="mesas:select" data-id="${esc(selected.id)}"
+                                  aria-label="Cerrar el detalle de la mesa">✕</button>
+                        </div>
+                        <p class="panel__text">${esc(selected.capacidad)} personas · ${esc(selected.estado)}${selected.zona ? ` · ${esc(ZONAS[selected.zona] || selected.zona)}` : ''}</p>
+                        ${cuentaDeMesa(selected)}
+                        <div class="panel__actions">
+                          <button class="btn btn--primary" data-action="mesas:order" data-id="${esc(selected.id)}">📝 Tomar comanda</button>
+                          <button class="btn btn--ghost" data-action="mesas:state" data-id="${esc(selected.id)}" data-state="reservada">🕒 Reservada</button>
+                          <button class="btn btn--ghost" data-action="mesas:state" data-id="${esc(selected.id)}" data-state="libre">✅ Liberar</button>
+                          <button class="btn btn--danger" data-action="mesas:delete" data-id="${esc(selected.id)}">🗑️ Eliminar</button>
+                        </div>
+                      </div>
+                    </aside>`
+                  : ''
+              }
+            </div>`
       }
       ${
         pedidosAbiertos.length
@@ -868,7 +1526,11 @@ const Views = (() => {
             actions: [
               o.estado === 'pendiente' && { icon: '🚴', label: 'Enviar a reparto', action: 'delivery:advance', id: o.id },
               o.estado === 'en_reparto' && { icon: '✅', label: 'Marcar entregado', action: 'delivery:advance', id: o.id, tone: 'ok' },
-              { icon: '🗑️', label: 'Eliminar', action: 'delivery:delete', id: o.id, tone: 'danger' },
+              o.telefono && { icon: '📲', label: 'Avisar por WhatsApp', action: 'delivery:whatsapp', id: o.id },
+              // Uno ya entregado tiene una venta hecha: no se borra desde
+              // aquí, se anula desde Ventas si hace falta. Ni se ofrece el
+              // botón, para no invitar a intentarlo.
+              o.estado !== 'entregado' && { icon: '🗑️', label: 'Eliminar', action: 'delivery:delete', id: o.id, tone: 'danger' },
             ],
           }),
         { icon: '🚴', title: 'Sin pedidos', text: 'Los pedidos a domicilio aparecerán aquí.', action: { label: 'Nuevo pedido', action: 'delivery:new' } }
@@ -1064,6 +1726,170 @@ const Views = (() => {
   }
 
   /* --- Fichaje (empleado) -------------------------------------------------- */
+
+  /* ------------------------------------------- CALENDARIO DE FICHAJES --- */
+
+  /*
+     El mes de trabajo de una persona, día a día.
+
+     Hasta ahora los fichajes solo se veían del día de hoy. Eso vale para
+     fichar, pero no para lo que de verdad se pregunta luego: cuánto trabajé el
+     mes pasado, qué día entré tarde, qué pasó el martes que falta media hora.
+     Y sobre todo, para lo que hay que poder enseñar si alguien lo reclama: la
+     firma con la que se cerró cada jornada.
+
+     El empleado ve el suyo. Quien manda puede elegir a cualquiera del equipo,
+     porque es quien tiene que responder por las horas ante una inspección.
+  */
+
+  const DIAS_SEMANA = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+
+  /*
+     Minutos trabajados en un fichaje.
+
+     Una jornada abierta HOY cuenta hasta ahora: es alguien que está trabajando
+     en este momento y quiere ver lo que lleva.
+
+     Una jornada abierta de un día PASADO no cuenta nada. Es alguien que fichó
+     entrada y se fue sin fichar salida, y contar las horas hasta «ahora»
+     daría disparates —una entrada olvidada el martes sumaría cuarenta horas al
+     mes— que además no se pueden defender ante nadie: no se puede afirmar que
+     alguien trabajó hasta una hora que nadie firmó. Se enseña marcada en
+     ámbar para que se corrija, que es lo único honesto que se puede hacer.
+  */
+  function minutosDe(fichaje) {
+    if (!fichaje?.horaEntrada) return 0;
+    if (fichaje.horaSalida) return minutesBetween(fichaje.horaEntrada, fichaje.horaSalida);
+    if (fichaje.fecha !== S.today()) return 0;
+    return minutesBetween(fichaje.horaEntrada, S.nowTime());
+  }
+
+  /** Los fichajes de una persona en un mes, agrupados por día. */
+  function mesDeFichajes(userId, anio, mes) {
+    const porDia = new Map();
+    for (const f of bucket().fichajes) {
+      if (f.userId !== userId || !f.fecha) continue;
+      const [a, m] = f.fecha.split('-').map(Number);
+      if (a !== anio || m !== mes + 1) continue;
+      if (!porDia.has(f.fecha)) porDia.set(f.fecha, []);
+      porDia.get(f.fecha).push(f);
+    }
+    // Ordenados por hora de entrada: una jornada partida se lee en orden.
+    for (const lista of porDia.values()) {
+      lista.sort((a, b) => String(a.horaEntrada).localeCompare(b.horaEntrada));
+    }
+    return porDia;
+  }
+
+  function renderCalendarioFichajes() {
+    const puedeElegir = Store.isBusinessAdmin();
+    const equipo = Store.staff();
+    const quienId = ui.fichajes.userId || Store.user.id;
+    const quien = equipo.find((u) => u.id === quienId) || Store.user;
+
+    const hoy = new Date();
+    const anio = ui.fichajes.anio ?? hoy.getFullYear();
+    const mes = ui.fichajes.mes ?? hoy.getMonth();
+
+    const porDia = mesDeFichajes(quien.id, anio, mes);
+    const diasDelMes = new Date(anio, mes + 1, 0).getDate();
+    // getDay() da 0 para domingo; aquí la semana empieza en lunes.
+    const primerHueco = (new Date(anio, mes, 1).getDay() + 6) % 7;
+
+    let totalMinutos = 0;
+    let diasTrabajados = 0;
+    let sinCerrar = 0;
+    for (const lista of porDia.values()) {
+      diasTrabajados += 1;
+      for (const f of lista) {
+        totalMinutos += minutosDe(f);
+        if (!f.horaSalida) sinCerrar += 1;
+      }
+    }
+
+    const celdas = [];
+    for (let i = 0; i < primerHueco; i += 1) celdas.push('<div class="cal__hueco"></div>');
+
+    for (let dia = 1; dia <= diasDelMes; dia += 1) {
+      const fecha = `${anio}-${String(mes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+      const lista = porDia.get(fecha) || [];
+      const minutos = lista.reduce((t, f) => t + minutosDe(f), 0);
+      const abierto = lista.some((f) => !f.horaSalida);
+      const esHoy = fecha === S.today();
+      const finde = [5, 6].includes((new Date(anio, mes, dia).getDay() + 6) % 7);
+
+      celdas.push(`
+        <button class="cal__dia ${lista.length ? 'cal__dia--con' : ''} ${abierto ? 'cal__dia--abierto' : ''} ${esHoy ? 'cal__dia--hoy' : ''} ${finde ? 'cal__dia--finde' : ''}"
+                ${lista.length ? `data-action="fichajes:dia" data-id="${fecha}"` : 'disabled'}
+                ${lista.length ? `title="${esc(lista.map((f) => `${f.horaEntrada}–${f.horaSalida || 'sin cerrar'}`).join(' · '))}"` : ''}>
+          <span class="cal__num">${dia}</span>
+          ${lista.length ? `<span class="cal__horas">${esc(formatDuration(minutos))}</span>` : ''}
+          ${lista.some((f) => f.firmaEntrada || f.firmaSalida) ? '<span class="cal__firma" aria-label="Con justificante">✍️</span>' : ''}
+        </button>`);
+    }
+
+    const NOMBRE_MES = new Date(anio, mes, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+
+    return `
+      ${pageHeader({
+        title: 'Calendario de fichajes',
+        subtitle: puedeElegir ? `${quien.name} · ${S.capitalize(NOMBRE_MES)}` : S.capitalize(NOMBRE_MES),
+        actions: [{ label: 'Exportar el mes', action: 'fichajes:export', variant: 'btn--ghost', icon: '⬇️' }],
+      })}
+
+      ${statGrid([
+        { icon: '⏱️', label: 'Trabajado este mes', value: formatDuration(totalMinutos), tone: 'ok' },
+        { icon: '📆', label: 'Días con fichaje', value: String(diasTrabajados) },
+        { icon: '📊', label: 'Media por día', value: diasTrabajados ? formatDuration(Math.round(totalMinutos / diasTrabajados)) : '—' },
+        ...(sinCerrar
+          ? [{
+              icon: '⚠️',
+              label: 'Jornadas sin cerrar',
+              value: String(sinCerrar),
+              sub: 'No cuentan horas',
+              tone: 'warn',
+            }]
+          : []),
+      ])}
+
+      <div class="toolbar">
+        <div class="cal__nav">
+          <button class="btn btn--ghost" data-action="fichajes:mes" data-id="-1" aria-label="Mes anterior">‹</button>
+          <strong class="cal__mes">${esc(S.capitalize(NOMBRE_MES))}</strong>
+          <button class="btn btn--ghost" data-action="fichajes:mes" data-id="1" aria-label="Mes siguiente">›</button>
+        </div>
+        ${
+          puedeElegir && equipo.length > 1
+            ? `<label class="campo--linea">
+                 <span>De</span>
+                 <select data-change="fichajes:quien">
+                   ${equipo.map((u) => `<option value="${esc(u.id)}" ${u.id === quien.id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}
+                 </select>
+               </label>`
+            : ''
+        }
+      </div>
+
+      ${section(
+        'El mes',
+        `<div class="cal">
+           ${DIAS_SEMANA.map((d) => `<div class="cal__cabecera">${d}</div>`).join('')}
+           ${celdas.join('')}
+         </div>
+         <p class="field__hint">
+           Toca un día con fichaje para ver las horas exactas y el justificante firmado.
+           La ✍️ marca los días que tienen firma guardada.
+         </p>`
+      )}
+
+      ${diasTrabajados === 0
+        ? emptyState({
+            icon: '📆',
+            title: 'Sin fichajes este mes',
+            text: 'Los días aparecerán marcados en cuanto se fiche entrada y salida.',
+          })
+        : ''}`;
+  }
 
   function renderFichaje() {
     const user = Store.user;
@@ -2351,6 +3177,7 @@ const Views = (() => {
               : '<span class="badge badge--warn">Pendiente</span>',
             actions: [
               r.estado !== 'cobrado' && { icon: '💶', label: 'Marcar cobrado', action: 'recibos:cobrar', id: r.id, tone: 'ok' },
+              r.estado !== 'cobrado' && alumno?.tutorTelefono && { icon: '📲', label: 'Recordar por WhatsApp', action: 'recibos:whatsapp', id: r.id },
               { icon: '🗑️', label: 'Eliminar', action: 'recibos:delete', id: r.id, tone: 'danger' },
             ],
           });
@@ -3419,6 +4246,100 @@ const Views = (() => {
   }
 
   /**
+   * Cobro con tarjeta acercándola a la tablet, sin datáfono aparte.
+   *
+   * Lo primero que dice este panel es a quién pertenece el dinero, porque es
+   * lo que hay que dejar clarísimo: **directo a la cuenta del negocio,
+   * Synkra no interviene y no cobra nada por ello.** No es un matiz legal
+   * de letra pequeña, es la frase que evita que alguien piense que Synkra
+   * está de por medio.
+   */
+  function cobroNfcPanel(business) {
+    const conectada = Pagos.conectada(business);
+    const capaz = Pagos.aparatoCapaz();
+    const cfg = business.config?.pagos;
+    const proveedor = cfg ? Pagos.PROVEEDORES[cfg.proveedor] : null;
+
+    if (conectada) {
+      return section(
+        'Cobro con tarjeta (Tap to Pay)',
+        `<p class="panel__text">
+           <span class="sello sello--ok">✅ Conectado</span>
+           ${proveedor ? esc(proveedor.nombre) : 'Cuenta conectada'} desde el
+           ${esc(formatDate(cfg.conectadaEl?.slice(0, 10)))}.
+         </p>
+         <p class="panel__text panel__text--dim">
+           El dinero de cada cobro va directo a la cuenta que conectasteis con ${proveedor ? esc(proveedor.nombre) : 'el proveedor'}.
+           Synkra no lo ve pasar y no se lleva nada.
+         </p>
+         ${
+           capaz
+             ? ''
+             : `<p class="panel__text panel__text--dim">⚠️ Esta tablet en concreto no puede usarlo ahora mismo:
+                hace falta la aplicación instalada (no el navegador) en un aparato Android con NFC.
+                El cobro a mano de siempre sigue funcionando igual.</p>`
+         }
+         <div class="panel__actions">
+           <button class="btn btn--ghost" data-action="pagos:desconectar">Desconectar cuenta</button>
+         </div>`
+      );
+    }
+
+    return section(
+      'Cobro con tarjeta (Tap to Pay)',
+      `<p class="panel__text">
+         El cliente acerca su tarjeta o su móvil a la tablet, sin datáfono aparte.
+         <strong>El dinero va directo a vuestra cuenta</strong>: Synkra no interviene en el cobro ni se lleva comisión.
+       </p>
+       <p class="panel__text panel__text--dim">
+         Hace falta abrir una cuenta con un proveedor de cobro (fuera de SynkraOS, es trámite del negocio) y,
+         desde este aparato, conectarla. Sin ella no aparece la opción de cobrar por NFC y todo sigue
+         funcionando como hasta ahora: efectivo, tarjeta con datáfono aparte o Bizum, a mano.
+       </p>
+       <div class="panel__actions">
+         ${Object.values(Pagos.PROVEEDORES)
+           .map(
+             (p) =>
+               `<a class="btn btn--ghost" href="${esc(p.urlAlta)}" target="_blank" rel="noopener">
+                  Abrir cuenta en ${esc(p.nombre)} ↗
+                </a>`
+           )
+           .join('')}
+         <button class="btn btn--primary" data-action="pagos:conectar">Ya tengo cuenta, conectarla</button>
+       </div>`
+    );
+  }
+
+  /**
+   * Llamadas automáticas con IA — preparado, no activo.
+   *
+   * A diferencia del cobro con tarjeta, aquí no hay todavía ningún proveedor
+   * real que abrir: montarlo de verdad exige un servidor propio que no se
+   * apaga nunca y coste por minuto, y eso no encaja antes de tener ingresos
+   * que lo paguen (ver conversación de CEO sobre WhatsApp y llamadas con
+   * IA). Este panel no manda ninguna llamada ni cuesta nada: solo dice que
+   * la idea sigue en pie y deja el sitio reservado en Ajustes para el día
+   * que haya un proveedor de verdad que conectar, sin tener que rediseñar
+   * nada — igual que ya se hizo con el Tap to Pay.
+   */
+  function llamadasIaPanel() {
+    return section(
+      'Llamadas automáticas con IA',
+      `<p class="panel__text">
+         <span class="sello sello--dim">🔧 En preparación</span>
+         Confirmar citas, recordar recibos o avisar de pedidos por llamada,
+         sin que nadie del negocio tenga que descolgar.
+       </p>
+       <p class="panel__text panel__text--dim">
+         Todavía no hay ningún proveedor conectado ni servidor detrás de esto:
+         no se hace ninguna llamada real y no tiene ningún coste. El día que
+         se conecte un proveedor, se activará desde aquí — como pasó con el
+         cobro con tarjeta.
+       </p>`
+    );
+  }
+
+  /**
    * Bloqueo del aparato: huellas y caras registradas, PIN de reserva.
    *
    * Cualquiera con la tablet en la mano puede llegar aquí, así que este panel
@@ -3466,8 +4387,68 @@ const Views = (() => {
        <p class="panel__text panel__text--dim">
          La huella y la cara las guarda el chip seguro del aparato, no SynkraOS: ni nosotros ni nadie
          puede sacarlas de aquí. Caben varias, una por empleado.
-       </p>`
+       </p>
+       ${cuandoBloquear(activo)}`
     );
+  }
+
+  /**
+   * Cuándo se bloquea la tablet sola.
+   *
+   * Solo aparece si hay bloqueo configurado: ofrecer ajustes de un bloqueo que
+   * no existe confunde más que ayuda.
+   */
+  function cuandoBloquear(activo) {
+    if (!activo) return '';
+    const c = Seguridad.config();
+
+    return `
+      <hr class="sep-sutil">
+      <p class="panel__sub">¿Cuándo se bloquea sola?</p>
+
+      <label class="opcion">
+        <input type="checkbox" data-change="seguridad:al-salir" ${c.alSalir ? 'checked' : ''}>
+        <span>
+          <strong>Al salir de la aplicación</strong>
+          <em>Si alguien la minimiza o cambia de app, al volver pide huella o PIN.</em>
+        </span>
+      </label>
+
+      ${
+        c.alSalir
+          ? `<label class="campo campo--linea">
+               <span>Margen antes de bloquear</span>
+               <select data-change="seguridad:margen">
+                 ${[0, 5, 10, 30, 60]
+                   .map(
+                     (sg) =>
+                       `<option value="${sg}" ${Number(c.margenSegundos) === sg ? 'selected' : ''}>${
+                         sg === 0 ? 'Al instante' : `${sg} segundos`
+                       }</option>`
+                   )
+                   .join('')}
+               </select>
+             </label>
+             <p class="field__hint">
+               El navegador <strong>no puede distinguir</strong> apagar la pantalla de cambiar de
+               aplicación: las dos cosas le llegan igual. Por eso se decide por tiempo. Con este
+               margen, apagar la pantalla un momento y volver no molesta; dejar la tablet en la
+               barra y marcharse, sí bloquea.
+             </p>`
+          : ''
+      }
+
+      <label class="campo campo--linea">
+        <span>Y sin tocarla, a los</span>
+        <select data-change="seguridad:inactividad">
+          ${[1, 2, 5, 10, 15, 30]
+            .map(
+              (m) =>
+                `<option value="${m}" ${Number(c.inactividadMin) === m ? 'selected' : ''}>${m} min</option>`
+            )
+            .join('')}
+        </select>
+      </label>`;
   }
 
   /**
@@ -3593,6 +4574,23 @@ const Views = (() => {
     );
   }
 
+  /**
+   * Los colores que se pueden elegir.
+   *
+   * `muestra` y `sobre` son solo para pintar el botón del selector; los
+   * colores que usa la aplicación de verdad viven en la hoja de estilos, una
+   * paleta completa por tema, para que el contraste esté garantizado.
+   */
+  const COLORES = [
+    { clave: 'esmeralda', nombre: 'Esmeralda', muestra: '#16b981', sobre: '#04120d' },
+    { clave: 'azul', nombre: 'Azul', muestra: '#3b8ef0', sobre: '#ffffff' },
+    { clave: 'violeta', nombre: 'Violeta', muestra: '#a06ef5', sobre: '#ffffff' },
+    { clave: 'cian', nombre: 'Cian', muestra: '#26c3d6', sobre: '#04181c' },
+    { clave: 'ambar', nombre: 'Ámbar', muestra: '#f0a83a', sobre: '#1a1200' },
+    { clave: 'coral', nombre: 'Coral', muestra: '#f0705f', sobre: '#ffffff' },
+    { clave: 'rosa', nombre: 'Rosa', muestra: '#ec6cae', sobre: '#ffffff' },
+  ];
+
   function renderAjustes() {
     const business = Store.business;
     const prefs = Store.getPrefs();
@@ -3612,6 +4610,8 @@ const Views = (() => {
         </dl>
         ${Store.isBusinessAdmin() ? `<div class="panel__actions"><button class="btn btn--primary" data-action="config:business">Editar datos</button></div>` : ''}`
       )}
+      ${(Store.hasModule('pos') || Store.hasModule('sales')) && Store.isBusinessAdmin() ? cobroNfcPanel(business) : ''}
+      ${Store.isBusinessAdmin() ? llamadasIaPanel() : ''}
       ${section(
         'Horario de apertura',
         `<div class="hours">
@@ -3665,7 +4665,20 @@ const Views = (() => {
             </button>`
             )
             .join('')}
-        </div>`
+        </div>
+        <p class="panel__text">Color de la aplicación</p>
+        <div class="colores" role="group" aria-label="Color de la aplicación">
+          ${COLORES.map(
+            (c) => `
+            <button class="color-opcion ${(prefs.color || 'esmeralda') === c.clave ? 'is-active' : ''}"
+                    style="background:${c.muestra}; color:${c.sobre}"
+                    data-action="config:color" data-value="${esc(c.clave)}"
+                    title="${esc(c.nombre)}" aria-label="${esc(c.nombre)}"
+                    aria-pressed="${(prefs.color || 'esmeralda') === c.clave}"></button>`
+          ).join('')}
+        </div>
+        <p class="field__hint">Se queda en este aparato. En un local con varias tablets iguales,
+        el color es lo que te dice de un vistazo cuál es la tuya.</p>`
       )}
       ${businessSections}
       ${syncPanel()}
@@ -3702,6 +4715,12 @@ const Views = (() => {
     pos:         { label: 'TPV', icon: '🖥️', roles: ['admin', 'empleado'], module: 'pos', render: renderPos },
     ventas:      { label: 'Ventas', icon: '💰', roles: ['admin'], module: 'sales', render: renderVentas },
     inventario:  { label: 'Inventario', icon: '📦', roles: ['admin', 'empleado'], module: 'inventory', render: renderInventario },
+    // Solo administración: enseña márgenes y costes, que no es información
+    // para quien está detrás del mostrador.
+    rentabilidad: { label: 'Rentabilidad', icon: '📈', roles: ['admin'], module: 'inventory', render: renderRentabilidad },
+    prevision:   { label: 'Previsión', icon: '🔮', roles: ['admin'], module: 'inventory', render: renderPrevision },
+    carta:       { label: 'Carta digital', icon: '📋', roles: ['admin'], module: 'inventory', render: renderCarta },
+    albaran:     { label: 'Leer albarán', icon: '📸', roles: ['admin'], module: 'inventory', render: renderAlbaran },
     mesas:       { label: 'Sala', icon: '🍽️', roles: ['admin', 'empleado'], module: 'kitchen', render: renderMesas },
     cocina:      { label: 'Cocina', icon: '🍳', roles: ['admin', 'empleado'], module: 'kitchen', render: renderCocina },
     // Fuera de MENU_ORDER a propósito: se entra desde Cocina, no desde el menú.
@@ -3725,6 +4744,7 @@ const Views = (() => {
 
     espacio:     { label: 'Mi espacio', icon: '🏠', roles: ['empleado'], render: renderMiEspacio },
     fichaje:     { label: 'Fichaje', icon: '⏰', roles: ['empleado'], render: renderFichaje },
+    fichajes:    { label: 'Mis fichajes', icon: '📆', roles: ['admin', 'empleado'], render: renderCalendarioFichajes },
     tareas:      { label: 'Tareas', icon: '✅', roles: ['admin', 'empleado'], render: renderTareas },
     vacaciones:  { label: 'Vacaciones', icon: '🏖️', roles: ['empleado'], render: renderVacaciones },
     nominas:     { label: 'Nóminas', icon: '💳', roles: ['empleado'], render: renderNominas },
@@ -3754,12 +4774,12 @@ const Views = (() => {
   const MENU_ORDER = {
     admin: [
       'inicio', 'agenda', 'alumnos', 'asistencia', 'notas', 'recibos',
-      'vehiculos', 'ordenes', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario',
-      'clientes', 'servicios', 'equipo', 'turnos', 'tareas', 'ausencias', 'nominasAdmin',
+      'vehiculos', 'ordenes', 'pos', 'ventas', 'cocina', 'mesas', 'delivery', 'inventario', 'albaran', 'prevision', 'rentabilidad', 'carta',
+      'clientes', 'servicios', 'equipo', 'turnos', 'fichajes', 'tareas', 'ausencias', 'nominasAdmin',
       'bandeja', 'contratos', 'soporte', 'ajustes',
     ],
     empleado: [
-      'espacio', 'fichaje', 'agenda', 'asistencia', 'alumnos', 'notas',
+      'espacio', 'fichaje', 'fichajes', 'agenda', 'asistencia', 'alumnos', 'notas',
       'vehiculos', 'ordenes', 'pos', 'cocina', 'mesas', 'delivery', 'inventario',
       'clientes', 'tareas', 'vacaciones', 'nominas', 'documentos', 'mensajes', 'ajustes',
     ],
@@ -3783,7 +4803,7 @@ const Views = (() => {
    * toque, y en el móvil siguen saliendo en «Más».
    */
   const AVANZADAS = new Set([
-    'ventas', 'servicios', 'clientes', 'delivery',
+    'ventas', 'servicios', 'clientes', 'delivery', 'rentabilidad', 'albaran', 'carta',
     'equipo', 'turnos', 'tareas', 'ausencias', 'nominasAdmin', 'nominas',
     'bandeja', 'contratos', 'documentos', 'vacaciones', 'mensajes',
     // Soporte también: la administración ya tiene el botón flotante de

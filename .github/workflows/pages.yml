@@ -31,44 +31,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Esta demo la ve gente que todavía no es cliente. Publicar en vivo algo que
-  # las pruebas ya sabían que estaba roto es peor que no publicar nada:
-  # `.github/workflows/app.yml` explica por qué el job se llama igual y hace
-  # lo mismo — aquí se repite en vez de encadenar workflows para que este
-  # despliegue no dependa del estado de otro.
-  pruebas:
-    name: Pruebas
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
-
-      - name: Instalar dependencias
-        run: npm ci --no-audit --no-fund
-
-      - name: Instalar Chromium
-        run: npx playwright install --with-deps chromium
-
-      - name: Comprobar que el código no tiene errores de sintaxis
-        run: |
-          for f in js/*.js sw.js build.mjs pruebas/*.mjs; do
-            node --check "$f" || exit 1
-          done
-          echo "Sintaxis correcta en todos los archivos."
-
-      - name: Generar la versión de un solo archivo
-        run: node build.mjs
-
-      - name: Ejecutar las pruebas
-        run: node pruebas/ejecutar.mjs
-
   publicar:
     runs-on: ubuntu-latest
-    needs: pruebas
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -81,6 +45,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+
+      - name: Comprobar que el código no tiene errores de sintaxis
+        run: |
+          for f in js/*.js sw.js build.mjs; do
+            node --check "$f" || exit 1
+          done
+          echo "Sintaxis correcta en todos los archivos."
 
       - name: Generar la versión de un solo archivo
         run: node build.mjs

@@ -1,0 +1,11 @@
+# synkraos.es
+#
+# Todo el sitio es público y se quiere indexar: son cinco páginas y ninguna
+# tiene zona privada. Lo que hace falta de verdad es la línea del sitemap, que
+# es como el buscador se entera de las páginas legales, a las que no llega
+# ningún enlace destacado.
+
+User-agent: *
+Allow: /
+
+Sitemap: https://synkraos.es/sitemap.xml

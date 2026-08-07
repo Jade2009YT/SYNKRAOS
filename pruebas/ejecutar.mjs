@@ -1,16 +1,12 @@
 /* ==========================================================================
-   Corre todas las pruebas de esta carpeta, una detrás de otra, y para en la
-   primera que falle.
+   Lanza todas las pruebas y resume.
 
-   En serie y no en paralelo a propósito: cada prueba levanta su propio
-   navegador y su propio servidor, y en el runner de dos núcleos de CI,
-   lanzarlas todas a la vez las hace más lentas y más inestables que
-   ejecutarlas en fila. `ayuda.mjs` no es una prueba en sí — es el andamio que
-   usan las demás — así que se excluye por nombre.
+       npm test              todas
+       npm test restaurante  solo las que llevan «restaurante» en el nombre
 
-   Uso:
-     node pruebas/ejecutar.mjs           todas
-     node pruebas/ejecutar.mjs restaurante   solo las que casan con ese trozo
+   Cada prueba corre en su propio proceso a propósito: una que se cuelgue o se
+   deje el navegador abierto no puede arrastrar a las demás, y el código de
+   salida de cada una es suyo.
    ========================================================================== */
 
 import { spawn } from 'node:child_process';
@@ -18,40 +14,53 @@ import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-const CARPETA = dirname(fileURLToPath(import.meta.url));
+const AQUI = dirname(fileURLToPath(import.meta.url));
 const filtro = process.argv[2] || '';
 
-const archivos = readdirSync(CARPETA)
-  .filter((f) => f.endsWith('.mjs') && f !== 'ayuda.mjs' && f !== 'ejecutar.mjs')
-  .filter((f) => f.includes(filtro))
+const suites = readdirSync(AQUI)
+  .filter((f) => f.endsWith('.mjs') && !['ayuda.mjs', 'ejecutar.mjs'].includes(f))
+  .filter((f) => !filtro || f.includes(filtro))
   .sort();
 
-if (!archivos.length) {
-  console.log(filtro ? `Ninguna prueba coincide con «${filtro}».` : 'No hay pruebas en esta carpeta.');
-  process.exit(filtro ? 1 : 0);
+if (!suites.length) {
+  console.log(filtro ? `No hay ninguna prueba que contenga «${filtro}».` : 'No hay pruebas.');
+  process.exit(1);
 }
 
-console.log(`▸ ${archivos.length} archivo${archivos.length === 1 ? '' : 's'} de prueba\n`);
-
-const ejecutarUno = (archivo) =>
-  new Promise((resuelve) => {
-    console.log(`\n━━━ ${archivo} ━━━`);
-    const hijo = spawn(process.execPath, [join(CARPETA, archivo)], { stdio: 'inherit' });
-    hijo.on('exit', (codigo) => resuelve(codigo === 0));
+const correr = (archivo) =>
+  new Promise((resolver) => {
+    const desde = Date.now();
+    const salida = [];
+    const hijo = spawn(process.execPath, [join(AQUI, archivo)], { stdio: ['ignore', 'pipe', 'pipe'] });
+    hijo.stdout.on('data', (d) => salida.push(String(d)));
+    hijo.stderr.on('data', (d) => salida.push(String(d)));
+    hijo.on('close', (codigo) =>
+      resolver({ archivo, codigo, segundos: Math.round((Date.now() - desde) / 1000), texto: salida.join('') })
+    );
   });
 
-let todoBien = true;
 const resultados = [];
-
-for (const archivo of archivos) {
-  const ok = await ejecutarUno(archivo);
-  resultados.push({ archivo, ok });
-  if (!ok) todoBien = false;
+for (const suite of suites) {
+  console.log(`\n\x1b[1m▸ ${suite}\x1b[0m`);
+  const r = await correr(suite);
+  // Solo se imprime el detalle de lo que falla: si todo va bien basta el
+  // resumen, y si algo se rompe se quiere el registro entero a la vista.
+  console.log(r.codigo === 0 ? r.texto.trim().split('\n').pop() : r.texto.trim());
+  resultados.push(r);
 }
 
-console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-console.log('Resumen:');
-for (const { archivo, ok } of resultados) console.log(`  ${ok ? '✓' : '✗'} ${archivo}`);
-console.log(todoBien ? '\nTodo en verde.' : '\nHay pruebas en rojo — mira el detalle arriba.');
+console.log('\n' + '─'.repeat(58));
+for (const r of resultados) {
+  const marca = r.codigo === 0 ? '\x1b[32mok   \x1b[0m' : '\x1b[31mFALLO\x1b[0m';
+  console.log(`  ${marca} ${r.archivo.padEnd(28)} ${String(r.segundos).padStart(3)} s`);
+}
 
-process.exit(todoBien ? 0 : 1);
+const rotas = resultados.filter((r) => r.codigo !== 0);
+const total = resultados.reduce((s, r) => s + r.segundos, 0);
+console.log('─'.repeat(58));
+console.log(
+  rotas.length
+    ? `\n\x1b[31m${rotas.length} de ${resultados.length} pruebas han fallado\x1b[0m · ${total} s\n`
+    : `\n\x1b[32mLas ${resultados.length} pruebas pasan\x1b[0m · ${total} s\n`
+);
+process.exit(rotas.length ? 1 : 0);

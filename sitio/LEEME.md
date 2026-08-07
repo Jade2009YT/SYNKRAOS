@@ -5,16 +5,52 @@ Tu página web, revisada. Misma estructura y mismo aspecto: `index.html`,
 
 ---
 
-## Antes de subirla, dos cosas
+## Cómo subirla
 
-1. **Copia tu carpeta `assets/`** aquí dentro. No la tengo, así que el
-   logotipo saldrá roto hasta que la pongas. Hacen falta
-   `synkra-horizontal.png` y `logo-square.png`, los mismos de siempre.
+Son archivos sueltos, sin nada que compilar. Se suben tal cual al alojamiento,
+a la raíz del dominio, respetando las carpetas:
 
-2. **Haz una imagen `assets/og.png`** de 1200 × 630 px con el logotipo y la
-   frase de la portada. Es la que se ve cuando alguien comparte el enlace de
-   synkraos.es. Sin ella sale un enlace pelado, y así es como te van a
-   reenviar la web tus clientes.
+```
+index.html
+aviso-legal.html
+privacidad.html
+cookies.html
+robots.txt
+sitemap.xml
+_headers            ← cabeceras de seguridad (Netlify, Cloudflare Pages)
+.htaccess           ← las mismas, para Apache/Hostinger
+assets/    css/    fonts/    js/
+```
+
+`.htaccess` empieza por punto, así que en algunos gestores de archivos hay que
+activar «mostrar archivos ocultos» para verlo. Si no lo subes, la web funciona
+igual pero sin las cabeceras de seguridad.
+
+Vale cualquier alojamiento estático: Netlify o Cloudflare Pages (gratis,
+arrastrando la carpeta), Hostinger, o el propio NAS cuando lo tengas montado.
+
+### Dos cosas que tienes que rellenar tú
+
+**1. Los datos del titular — ya están.** El aviso legal identifica a Álvaro
+Rodrigo como responsable, con su correo de contacto. No hace falta NIF ni
+domicilio: mientras el proyecto no cobre no hay actividad económica, y la LSSI
+no lo exige. **El día que se empiece a cobrar sí habrá que ampliarlo**, y la
+propia página lo dice.
+
+Queda un solo hueco marcado en rojo, en `privacidad.html`: el nombre del
+servicio al que se manda el formulario. Se rellena al hacer el paso 2.
+
+**2. La dirección del formulario.** Abre `js/main.js` y busca `const ENVIO`.
+Está vacío. Para que el formulario envíe de verdad:
+
+1. Entra en [formspree.io](https://formspree.io) y crea una cuenta gratis
+   (50 mensajes al mes, de sobra para empezar).
+2. Crea un formulario nuevo apuntando a tu correo.
+3. Copia la dirección que te da (algo como
+   `https://formspree.io/f/xxxxxxxx`) y pégala entre las comillas.
+
+Mientras esté vacío la web funciona igual, pero abriendo el programa de correo
+del visitante — que es lo de antes, con el problema de antes.
 
 ---
 
@@ -118,23 +154,101 @@ en el pie de página y no con esas palabras.
 
 ---
 
-## Lo que yo haría después
+## Lo que ya no hace falta hacer
 
-1. **Un formulario que llegue de verdad.** `mailto:` depende de que el
-   visitante tenga correo configurado. Con [Formspree](https://formspree.io) o
-   Netlify Forms tienes un formulario real, gratis hasta 50 mensajes al mes, y
-   te llega a tu bandeja sin depender del ordenador de nadie.
-2. **Enseña la aplicación.** Ahora mismo la maqueta del panel es un dibujo en
-   HTML. Tres capturas reales de SynkraOS, o el vídeo del colegio, convencen
-   más que cualquier texto.
-3. **Un cliente contando su caso.** Cuando el colegio lleve un mes, dos frases
+De la lista que había aquí antes, dos están hechas:
+
+- **El formulario llega de verdad** — envía a un servicio real y solo cae en el
+  correo si falla la red. Falta que pegues la dirección (arriba).
+- **Aviso legal, privacidad y cookies** — hechas, con la casilla de
+  consentimiento. Faltan tus datos fiscales (arriba).
+
+Y hay tres cosas nuevas:
+
+- **Sección «No solo apunta. Se da cuenta.»** — cuenta por fin lo que te
+  diferencia: el lector de albaranes por foto, la rentabilidad por plato, la
+  previsión y el plano de sala. Nada de eso salía antes en la web, y es lo más
+  difícil de copiar que tienes.
+- **Datos estructurados** — tus nueve preguntas frecuentes etiquetadas para que
+  Google pueda enseñarlas desplegadas en los resultados, más la ficha de empresa
+  y la del programa. No es contenido nuevo: es el que ya había, entendible por
+  el buscador.
+- **`sitemap.xml`, `robots.txt` y dirección canónica** — para que el buscador
+  encuentre también las páginas legales, a las que no llega ningún enlace
+  destacado.
+
+### Lo que yo haría ahora
+
+1. **Enseña la aplicación.** La maqueta del panel sigue siendo un dibujo en
+   HTML. Tres capturas reales de SynkraOS —el plano de sala, la pantalla de
+   rentabilidad y el lector de albaranes leyendo un papel de verdad— convencen
+   más que cualquier texto que yo escriba.
+2. **Un cliente contando su caso.** Cuando el colegio lleve un mes, dos frases
    suyas con nombre valen más que toda la sección de características.
-4. **Aviso legal y política de privacidad.** El formulario recoge nombre,
-   correo y teléfono: en España eso obliga a tener las dos páginas y una
-   casilla de consentimiento. Es lo único de esta lista que además es
-   obligatorio.
+3. **Un correo con tu dominio.** `synkraos@gmail.com` en una web que vende
+   imagen profesional resta. `hola@synkraos.es` no cuesta casi nada y cambia
+   cómo te lee un cliente.
 
----
+### Seguridad
+
+Lo primero, porque suele preocupar más de lo que toca: **esta web no guarda
+ningún dato de ningún cliente.** No pone cookies, no usa el almacenamiento del
+navegador, no carga nada de servidores ajenos y no mete texto del visitante
+dentro del HTML. Lo único personal que pasa por aquí es lo que alguien escribe
+en el formulario, y va directo por HTTPS al servicio de formularios.
+
+Los datos de los negocios —sus clientes, sus ventas, su personal— **no están
+aquí**. Viven dentro de SynkraOS, en los dispositivos del local. Esta web ni los
+toca ni los ve.
+
+Aun así se añaden `_headers` (Netlify, Cloudflare Pages) y `.htaccess` (Apache,
+Hostinger) con las cabeceras que cierran los ataques que no dependen de lo que
+guarde el sitio:
+
+| Cabecera | Para qué |
+|---|---|
+| `Content-Security-Policy` | El navegador solo ejecuta lo que viene de tu dominio. Si algún día se cuela un script ajeno, se niega a ejecutarlo. |
+| `Strict-Transport-Security` | Obliga a HTTPS durante un año. Sin esto, la primera visita puede ir en claro. |
+| `X-Frame-Options: DENY` | Que nadie meta tu web dentro de un marco para poner botones falsos encima. |
+| `X-Content-Type-Options` | El navegador no adivina tipos de archivo. |
+| `Referrer-Policy` | Al salir de la web solo se manda el dominio, no la página concreta. |
+| `Permissions-Policy` | Cámara, micrófono y ubicación apagados. |
+
+Sube **los dos archivos**: cada alojamiento usa el suyo e ignora el otro. Si al
+subir `.htaccess` la web da error 500, ese alojamiento no tiene los módulos de
+Apache activados — bórralo y quédate con `_headers`, o pega las cabeceras en el
+panel.
+
+> **Ojo con una cosa.** Si cambias de servicio de formularios, hay que cambiar
+> `formspree.io` por el nuevo en `connect-src` y `form-action` de los dos
+> archivos. Si no, el formulario dejará de enviar y no dirá por qué.
+
+**Dónde está el riesgo de verdad**, ya que preguntas: no en la web, sino en tu
+bandeja de correo —ahí sí llegan nombres y teléfonos de gente que te ha
+escrito— y en las tablets de los clientes. Para lo primero, verificación en dos
+pasos en la cuenta. Para lo segundo, lo que ya hay: contraseñas cifradas, copias
+cifradas y el registro encadenado.
+
+### Las capturas
+
+En `assets/capturas/` hay capturas **reales** de SynkraOS: no son montajes ni
+maquetas. Se generan con `node promo/capturas.mjs`, que abre la aplicación de
+verdad con los datos de ejemplo y la fotografía. Si algún día cambia el diseño
+de la app, vuelve a ejecutarlo y se actualizan solas.
+
+Van en WebP a 1880 px de ancho: pesan **257 KB entre las cuatro** en vez de los
+1,4 MB que ocupaban en PNG. Importa más de lo que parece — el argumento de
+venta es que esto funciona con mala conexión, y llegar con dos megas de
+imágenes lo desmiente antes de que nadie lea nada.
+
+### Una nota sobre las cookies
+
+Comprobado: esta web **no pone ni una cookie** y no carga nada de servidores
+ajenos (las tipografías van en tu propia carpeta). Por eso la política de
+cookies dice exactamente eso y **no lleva banner**. No es un olvido: pedir
+consentimiento donde no hay nada que consentir es un trámite decorativo. Si
+algún día añades analítica, un chat o un vídeo incrustado, habrá que poner el
+aviso y actualizar esa página.
 
 ## Ojo: tienes dos webs en el repositorio
 

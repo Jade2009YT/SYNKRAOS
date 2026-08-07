@@ -40,6 +40,13 @@ const Store = (() => {
     'vehiculos', 'ordenes',
     'alumnos', 'clases', 'asistencias', 'calificaciones', 'recibos',
     'dispositivos',
+    // El libro de entradas y salidas de almacén. Nació para poder calcular la
+    // merma —qué desapareció sin venderse— y ahora además es de donde sale el
+    // stock: ver `moverStock`.
+    'movimientos',
+    // La cadena de facturación (VeriFactu). Ver `js/facturacion.js`: se
+    // rellena sola, no hace falta tocarla desde aquí.
+    'registrosFacturacion',
   ];
 
   /**
@@ -242,7 +249,7 @@ const Store = (() => {
         '  Módulo suelto añadido        90 €',
         '  Instalación en el local     120 €',
         '  Formación extra (hora)       35 €',
-        '  Mantenimiento anual     120-200 € · primer año incluido · OPCIONAL',
+        '  Mantenimiento anual     120-200 € · TRES primeros años incluidos · OPCIONAL',
         '',
         'REGLA: entre Básico y Completo hay 250 € una sola vez. Si dudan, que se lleven',
         'Completo: subir después cuesta otra conversación y otra visita.',
@@ -352,7 +359,8 @@ const Store = (() => {
         '',
         'DESPUÉS DE LA VENTA',
         '  Mantenimiento anual: 120 € (Básico), 150 € (Completo), 200 € (Multi).',
-        '  El primer año va incluido. Es OPCIONAL: sin él la app sigue funcionando,',
+        '  Los tres primeros años van incluidos, que es lo que promete synkraos.es.',
+        '  A partir de ahí es OPCIONAL: sin él la app sigue funcionando,',
         '  pero no hay soporte ni versiones nuevas.',
         '  Pagándolo por adelantado, 15 % de descuento.',
         '',
@@ -705,7 +713,24 @@ const Store = (() => {
     for (const key of COLLECTIONS) {
       if (!Array.isArray(bucket[key])) bucket[key] = [];
     }
+    // Los productos que vengan de una versión anterior estrenan libro aquí:
+    // es el único sitio por el que pasan todos los negocios al abrirse.
+    estrenarLibroDeStock(bucket);
     return bucket;
+  }
+
+  /**
+   * Pasa a ser el negocio abierto.
+   *
+   * Va por aquí y no dentro de `normalizeBusiness` porque esa se usa también
+   * para dar de alta negocios y para fabricar los de ejemplo: si la moneda se
+   * aplicara ahí, la última ficha tocada le cambiaría los precios al negocio
+   * que está abierto en pantalla.
+   */
+  function abrirNegocio(business) {
+    currentBusiness = business ? normalizeBusiness(business) : null;
+    S.usarMoneda(currentBusiness?.config?.moneda || 'EUR');
+    return currentBusiness;
   }
 
   function normalizeBusiness(business) {
@@ -718,6 +743,10 @@ const Store = (() => {
       ventas: true,
       ...(business.config.notifications || {}),
     };
+    // Los negocios dados de alta antes de que existiera este ajuste se quedan
+    // en euros, que es lo que llevaban viendo: cambiarles la moneda por sorpresa
+    // sería peor que no tener el ajuste.
+    if (!S.MONEDAS[business.config.moneda]) business.config.moneda = 'EUR';
     return business;
   }
 
@@ -983,6 +1012,7 @@ const Store = (() => {
   }
 
   function save() {
+    reconciliarFacturacion();
     clearTimeout(guardadoPendiente);
     guardadoPendiente = setTimeout(() => {
       guardadoPendiente = null;
@@ -991,6 +1021,30 @@ const Store = (() => {
     // Lo que devuelve es si el guardado anterior fue bien. Quien necesite la
     // respuesta de verdad tiene que llamar a `guardarYa()`.
     return ultimoResultado;
+  }
+
+  /*
+     Antes de cada guardado, toda venta nueva de cualquier negocio cargado en
+     este aparato pasa a tener su registro de facturación.
+
+     Va aquí y no en cada sitio donde se crea una venta a propósito: con
+     media docena de puntos de creación distintos (TPV, sala, delivery,
+     altas manuales…) hacerlo a mano es fácil de olvidar en el séptimo sitio
+     que se añada dentro de un año. `save()` es el único paso por el que
+     tiene que cruzar cualquier cambio antes de persistirse — así que es el
+     único sitio donde esto no se puede olvidar.
+
+     El coste es prácticamente nulo cuando no hay nada nuevo: cada negocio
+     lleva su propio cursor, y sin ventas nuevas la vuelta no hace más que
+     comprobarlo.
+  */
+  function reconciliarFacturacion() {
+    for (const businessId of Object.keys(data.businessData || {})) {
+      const bucket = data.businessData[businessId];
+      if (!bucket || !Array.isArray(bucket.ventas) || !bucket.ventas.length) continue;
+      const business = data.businesses.find((b) => b.id === businessId);
+      Facturacion.reconciliar(bucket, business);
+    }
   }
 
   function guardarYa() {
@@ -1145,7 +1199,7 @@ const Store = (() => {
       const user = data.synkraUsers.find((candidate) => candidate.id === session.userId);
       if (!user) return clearSession();
       currentUser = user;
-      currentBusiness = null;
+      abrirNegocio(null);
       return true;
     }
 
@@ -1154,14 +1208,14 @@ const Store = (() => {
     if (!user || !business || user.status === 'inactivo') return clearSession();
 
     currentUser = user;
-    currentBusiness = normalizeBusiness(business);
+    abrirNegocio(business);
     ensureBusinessData(business.id);
     return true;
   }
 
   function clearSession() {
     currentUser = null;
-    currentBusiness = null;
+    abrirNegocio(null);
     licenseGrant = null;
     S.storage.remove(SESSION_KEY);
     return false;
@@ -1169,33 +1223,111 @@ const Store = (() => {
 
   /* ------------------------------------------------- INTENTOS DE ACCESO -- */
 
-  const MAX_LOGIN_ATTEMPTS = 5;
-  const LOGIN_COOLDOWN_MS = 10 * 60 * 1000;
+  /*
+     Frenar a quien prueba contraseñas a mano.
 
-  /** El contador se persiste; en memoria se perdía al recargar la página. */
+     Antes esto contaba por email: cinco fallos y diez minutos de espera. El
+     agujero era rotar el correo. Se prueban cinco contraseñas contra
+     ana@negocio.com, cinco contra luis@negocio.com, y así: la espera no llega
+     nunca porque cada cuenta tiene su contador propio. En un negocio con ocho
+     empleados eso son cuarenta intentos seguidos sin frenar una sola vez.
+
+     Ahora hay dos contadores y basta con que salte uno:
+
+       · Por cuenta, que protege a la persona a la que van dirigidos los
+         intentos.
+       · Por aparato, que protege al negocio entero de quien va probando
+         nombres. Rotar el correo ya no sirve de nada.
+
+     Y la espera crece: a la quinta, un minuto; a la décima, cinco; a la
+     decimoquinta, media hora; y así hasta un tope de dos horas. Una persona
+     que se equivoca de contraseña dos veces ni se entera; alguien probando
+     mil pasa de mil intentos por día a menos de cien.
+
+     Honesto hasta el final: los contadores viven en este aparato. Quien pueda
+     abrir las herramientas de desarrollo puede borrarlos. Eso no tiene arreglo
+     en una aplicación que corre entera en el navegador — el freno de verdad
+     contra alguien así es que la tablet esté en modo kiosco y bloqueada, y que
+     las contraseñas no sean de cuatro dígitos. Esto para lo que sirve, y sirve,
+     es para el caso real: alguien con la tablet en la mano probando lo que se
+     le ocurre.
+  */
+
+  const MAX_LOGIN_ATTEMPTS = 5;
+
+  /** Cuánto se espera según los fallos acumulados. En minutos. */
+  const ESCALERA_ESPERA = [
+    { desde: 20, minutos: 120 },
+    { desde: 15, minutos: 30 },
+    { desde: 10, minutos: 5 },
+    { desde: 5, minutos: 1 },
+  ];
+
+  const esperaPorFallos = (fallos) =>
+    (ESCALERA_ESPERA.find((tramo) => fallos >= tramo.desde)?.minutos || 0) * 60000;
+
+  /** Todos los intentos de este aparato, sin mirar contra qué cuenta. */
+  const CLAVE_APARATO = '__aparato__';
+
+  function registroIntentos(clave) {
+    return data.security.loginAttempts[clave] || { count: 0, lastAttempt: 0 };
+  }
+
+  /**
+   * Minutos que faltan para poder volver a probar. Cero si se puede ya.
+   *
+   * Devuelve el mayor de los dos frenos: si la cuenta está libre pero el
+   * aparato lleva veinte fallos, se espera igual.
+   */
   function loginBlockedMinutes(email) {
-    const record = data.security.loginAttempts[email];
-    if (!record || record.count < MAX_LOGIN_ATTEMPTS) return 0;
-    const elapsed = Date.now() - record.lastAttempt;
-    if (elapsed >= LOGIN_COOLDOWN_MS) {
-      delete data.security.loginAttempts[email];
-      save();
-      return 0;
+    let masLargo = 0;
+    let limpiado = false;
+
+    for (const clave of [email, CLAVE_APARATO]) {
+      const registro = registroIntentos(clave);
+      if (registro.count < MAX_LOGIN_ATTEMPTS) continue;
+
+      const espera = esperaPorFallos(registro.count);
+      const pasado = Date.now() - registro.lastAttempt;
+
+      if (pasado >= espera) {
+        // Cumplida la espera se perdona, pero no del todo: se deja el contador
+        // en el escalón anterior. Si no, bastaría con esperar el primer minuto
+        // para volver a tener cinco intentos gratis una y otra vez.
+        registro.count = Math.max(0, registro.count - 1);
+        registro.lastAttempt = 0;
+        data.security.loginAttempts[clave] = registro;
+        limpiado = true;
+        continue;
+      }
+      masLargo = Math.max(masLargo, Math.ceil((espera - pasado) / 60000));
     }
-    return Math.ceil((LOGIN_COOLDOWN_MS - elapsed) / 60000);
+
+    if (limpiado) save();
+    return masLargo;
   }
 
   function recordLoginAttempt(email, success) {
     if (success) {
+      // Acertar limpia la cuenta, pero no el contador del aparato: si no,
+      // bastaría con entrar en la cuenta propia para desbloquear los intentos
+      // contra las demás.
       delete data.security.loginAttempts[email];
-    } else {
-      const record = data.security.loginAttempts[email] || { count: 0, lastAttempt: 0 };
-      record.count += 1;
-      record.lastAttempt = Date.now();
-      data.security.loginAttempts[email] = record;
+      save();
+      return;
+    }
+
+    for (const clave of [email, CLAVE_APARATO]) {
+      const registro = registroIntentos(clave);
+      registro.count += 1;
+      registro.lastAttempt = Date.now();
+      data.security.loginAttempts[clave] = registro;
     }
     save();
   }
+
+  /** Cuántos fallos seguidos lleva este aparato. Para avisar en pantalla. */
+  const fallosDelAparato = () => registroIntentos(CLAVE_APARATO).count;
 
   /* ------------------------------------------------- BASE DE SINCRONIZACIÓN */
 
@@ -1473,6 +1605,156 @@ const Store = (() => {
     resumenDe = bucket;
     return mapa;
   }
+
+  /* ------------------------------------------------------ STOCK POR LIBRO -- */
+
+  /*
+     El stock no se puede guardar como un número y ya está.
+
+     Con dos camareros cobrando a la vez pasa esto: la tablet A vende 2
+     croquetas y escribe 38; la tablet B vende 3 y escribe 37. Las dos dicen la
+     verdad sobre lo que vieron. Al sincronizar, «gana el más reciente» se
+     queda con 37 o con 38, cuando la verdad son 35. Cada servicio pierde
+     existencias en silencio y el inventario deja de cuadrar con el almacén sin
+     que nadie sepa por qué.
+
+     La solución no es elegir mejor al ganador: es no tener que elegir. Cada
+     cambio de existencias se apunta como un movimiento con su propio
+     identificador, y el stock es la SUMA de los movimientos. Dos aparatos que
+     apuntan cosas distintas no se pisan: se juntan los dos apuntes y salen 35.
+     Sumar no depende del orden en que lleguen ni de qué reloj vaya adelantado.
+
+     Es el mismo camino que ya siguió la asistencia por la misma razón, y es
+     como funciona cualquier almacén de verdad: un libro de entradas y salidas,
+     no una cifra que se sobrescribe.
+
+     `producto.stock` sigue existiendo, pero pasa a ser una copia calculada
+     para poder pintar listas sin sumar el libro entero en cada fila.
+  */
+
+  const MOTIVOS_MOVIMIENTO = {
+    inicial: 'Existencias iniciales',
+    alta: 'Alta de producto',
+    venta: 'Venta',
+    anulacion: 'Anulación de venta',
+    compra: 'Entrada de mercancía',
+    ajuste: 'Ajuste manual',
+    merma: 'Merma o rotura',
+  };
+
+  /**
+   * Apunta un movimiento y deja el stock al día.
+   *
+   * `delta` en positivo entra y en negativo sale. No se comprueba aquí que no
+   * quede negativo a propósito: si el almacén dice -2, eso es justamente lo
+   * que hay que enseñarle al encargado, no esconderlo tras un cero.
+   */
+  function moverStock(productoId, delta, motivo = 'ajuste', referencia = null) {
+    const cantidad = Number(delta) || 0;
+    if (!productoId || !cantidad) return null;
+
+    const bucket = ensureBusinessData(currentBusiness?.id);
+    if (!bucket) return null;
+
+    const movimiento = {
+      id: S.uid('mov'),
+      productoId: String(productoId),
+      delta: cantidad,
+      motivo: MOTIVOS_MOVIMIENTO[motivo] ? motivo : 'ajuste',
+      referencia: referencia ? String(referencia) : null,
+      at: new Date().toISOString(),
+      // Día y hora sueltos además del sello completo: los informes agrupan por
+      // día, y `at` en UTC parte mal las jornadas que cruzan la medianoche.
+      fecha: S.today(),
+      hora: S.nowTime(),
+      por: currentUser?.id || null,
+    };
+    bucket.movimientos.push(movimiento);
+    touch('movimientos', movimiento);
+
+    const producto = bucket.productos.find((p) => p.id === productoId);
+    if (producto) {
+      producto.stock = (Number(producto.stock) || 0) + cantidad;
+      touch('productos', producto);
+    }
+    return movimiento;
+  }
+
+  /** Deja las existencias en un número concreto, apuntando la diferencia. */
+  function ajustarStock(productoId, destino, motivo = 'ajuste', referencia = null) {
+    const bucket = ensureBusinessData(currentBusiness?.id);
+    const producto = bucket?.productos.find((p) => p.id === productoId);
+    if (!producto) return null;
+    return moverStock(productoId, (Number(destino) || 0) - (Number(producto.stock) || 0), motivo, referencia);
+  }
+
+  /**
+   * Vuelve a calcular el stock de todos los productos sumando su libro.
+   *
+   * La llama la sincronización después de juntar lo que llega. Cada producto
+   * arranca de su apunte inicial, que se crea una sola vez y con identificador
+   * fijo (`mov_ini_<producto>`) precisamente para que dos aparatos que migren
+   * a la vez no lo apunten dos veces: al juntarse, el mismo identificador es
+   * el mismo apunte.
+   */
+  function recalcularStock(bucket) {
+    if (!bucket || !Array.isArray(bucket.productos)) return;
+    if (!Array.isArray(bucket.movimientos)) bucket.movimientos = [];
+
+    const sumas = new Map();
+    for (const movimiento of bucket.movimientos) {
+      if (!movimiento || !movimiento.productoId) continue;
+      sumas.set(movimiento.productoId, (sumas.get(movimiento.productoId) || 0) + (Number(movimiento.delta) || 0));
+    }
+    for (const producto of bucket.productos) {
+      if (!sumas.has(producto.id)) continue;
+      producto.stock = sumas.get(producto.id);
+    }
+  }
+
+  /**
+   * Da libro a los productos que aún no lo tienen.
+   *
+   * Los negocios dados de alta antes de esto llevan su stock como número
+   * suelto. Se convierte en el primer apunte del libro, con identificador
+   * deducido del producto para que la conversión sea la misma en todos los
+   * aparatos y no se duplique al sincronizar.
+   */
+  function estrenarLibroDeStock(bucket) {
+    if (!bucket || !Array.isArray(bucket.productos)) return 0;
+    if (!Array.isArray(bucket.movimientos)) bucket.movimientos = [];
+
+    const conLibro = new Set(bucket.movimientos.map((m) => m?.productoId));
+    let creados = 0;
+
+    for (const producto of bucket.productos) {
+      if (conLibro.has(producto.id)) continue;
+      const existencias = Number(producto.stock) || 0;
+      bucket.movimientos.push({
+        id: `mov_ini_${producto.id}`,
+        productoId: producto.id,
+        delta: existencias,
+        motivo: 'inicial',
+        referencia: null,
+        at: producto.updatedAt || new Date().toISOString(),
+        fecha: String(producto.updatedAt || S.today()).slice(0, 10),
+        hora: '00:00',
+        por: null,
+      });
+      creados += 1;
+    }
+    return creados;
+  }
+
+  /**
+   * ¿Esta venta cuenta para la caja?
+   *
+   * Una venta anulada sigue en la lista —se corrige con un apunte, no
+   * borrándola— pero no puede sumar en ningún total, ni en la caja del día, ni
+   * en el informe del mes, ni en la previsión. Está en un solo sitio para que
+   * no haya un total por ahí que se olvide de mirarlo.
+   */
+  const cuentaEnCaja = (venta) => Boolean(venta) && !venta.anulada;
 
   /** Recuento de un alumno con ceros, para no comprobar el null en cada uso. */
   const ASISTENCIA_CERO = { presente: 0, retraso: 0, justificada: 0, falta: 0, dias: 0 };
@@ -1946,6 +2228,151 @@ const Store = (() => {
     return { venta, cuenta: cuentaMesa(mesaId), cerrada: estado.pendiente <= 0 };
   }
 
+  /* -------------------------------------------------------- RENTABILIDAD */
+
+  /**
+   * Cuántas unidades de cada producto se han vendido desde una fecha.
+   *
+   * El dinero entra por dos sitios y hay que mirar los dos: las ventas de
+   * mostrador, que guardan sus líneas, y las comandas de mesa **ya cobradas**.
+   * Una comanda sin cobrar no ha vendido nada todavía.
+   *
+   * La clave es el identificador del producto cuando lo hay y su nombre cuando
+   * no: las comandas anteriores a la versión 2.6 se guardaban sin `productId`
+   * y tienen que seguir contando.
+   */
+  function unidadesVendidas(datos, desde) {
+    const vendido = new Map();
+    const sumar = (clave, unidades) => {
+      if (!clave || !(unidades > 0)) return;
+      vendido.set(clave, (vendido.get(clave) || 0) + unidades);
+    };
+
+    for (const venta of datos?.ventas || []) {
+      if (!venta || !Array.isArray(venta.items) || String(venta.fecha || '') < desde) continue;
+      for (const item of venta.items) sumar(item.productId || item.nombre, Number(item.quantity ?? item.cantidad ?? 0));
+    }
+
+    for (const pedido of datos?.pedidos || []) {
+      if (!pedido?.pagado || String(pedido.fecha || '') < desde) continue;
+      for (const item of pedido.items || []) sumar(item.productId || item.nombre, Number(item.cantidad ?? item.quantity ?? 0));
+    }
+
+    return vendido;
+  }
+
+  /**
+   * Qué gana el negocio con cada producto.
+   *
+   * Un dueño sabe lo que factura. Casi nunca sabe con qué gana dinero, y son
+   * dos preguntas distintas: el plato más vendido de la carta puede ser el que
+   * menos aporta. Con el coste ya en la ficha, esto lo responde.
+   *
+   * Se cruzan dos fuentes porque el dinero entra por dos sitios: las ventas de
+   * mostrador, que guardan sus líneas, y las comandas de mesa **ya cobradas**.
+   * Una comanda sin cobrar no ha ganado nada todavía y no cuenta.
+   */
+  function rentabilidad(datos = bucket(), { dias = 30 } = {}) {
+    if (!datos) return { productos: [], desde: null, hayCostes: false };
+
+    const corte = new Date();
+    corte.setDate(corte.getDate() - dias);
+    const desde = corte.toISOString().slice(0, 10);
+
+    const vendido = unidadesVendidas(datos, desde);
+
+    const productos = (datos.productos || []).map((p) => {
+      const precio = Number(p.precio) || 0;
+      const coste = Number(p.coste) || 0;
+      const unidades = vendido.get(p.id) ?? vendido.get(p.nombre) ?? 0;
+      const beneficio = precio - coste;
+
+      return {
+        id: p.id,
+        nombre: p.nombre,
+        categoria: p.categoria || '',
+        precio,
+        coste,
+        // Sin coste declarado no se puede afirmar nada: se marca y se deja
+        // fuera de las medias, en vez de inventarse un margen del 100 %.
+        sinCoste: !coste,
+        beneficio,
+        margen: precio ? (beneficio / precio) * 100 : 0,
+        // Lo que en hostelería se llama «food cost»: qué parte del precio se
+        // va en materia prima. Por debajo del 30 % suele considerarse sano.
+        costeSobrePrecio: precio ? (coste / precio) * 100 : 0,
+        unidades,
+        aporta: beneficio * unidades,
+      };
+    });
+
+    const conDatos = productos.filter((p) => !p.sinCoste && p.unidades > 0);
+    const unidadesTotales = conDatos.reduce((s, p) => s + p.unidades, 0);
+    const beneficioConDatos = conDatos.reduce((s, p) => s + p.aporta, 0);
+
+    /*
+     * Los dos umbrales de la clasificación, con el método que se usa en
+     * hostelería. Ninguno de los dos es una media a secas, y por buenas
+     * razones:
+     *
+     * · El margen se compara en EUROS por unidad, no en porcentaje. Una
+     *   cerveza al 66 % deja 2,30 €; un filete al 56 % deja 12,70 €. Comparar
+     *   porcentajes diría que la cerveza es mejor negocio, y es al revés.
+     *   Se pondera por unidades vendidas: lo que de verdad ha entrado en caja.
+     *
+     * · La salida se compara contra el 70 % del reparto equitativo. Con la
+     *   media simple, un solo superventas la dispara y deja a media carta
+     *   marcada como floja sin serlo.
+     */
+    const margenReferencia = unidadesTotales ? beneficioConDatos / unidadesTotales : 0;
+    const salidaReferencia = conDatos.length ? (unidadesTotales / conDatos.length) * 0.7 : 0;
+
+    for (const p of productos) {
+      // Dos motivos muy distintos para no poder clasificar, y hay que
+      // separarlos: al que no ha declarado el coste se le pide el coste; al
+      // que sí lo ha declarado pero aún no ha vendido nada, decirle que
+      // rellene el coste es mandarle a hacer algo que ya ha hecho.
+      if (p.sinCoste) { p.tipo = 'sinDatos'; continue; }
+      if (!conDatos.length || !p.unidades) { p.tipo = 'sinVentas'; continue; }
+      const dejaMas = p.beneficio >= margenReferencia;
+      const seVendeMas = p.unidades >= salidaReferencia;
+      p.tipo = dejaMas && seVendeMas ? 'estrella'
+        : dejaMas ? 'enigma'
+        : seVendeMas ? 'caballo'
+        : 'peso';
+    }
+
+    // El margen medio que se enseña arriba sí es el porcentual ponderado: es
+    // el número que un dueño reconoce cuando lo ve.
+    const facturadoConDatos = conDatos.reduce((s, p) => s + p.precio * p.unidades, 0);
+    const margenMedio = facturadoConDatos ? (beneficioConDatos / facturadoConDatos) * 100 : 0;
+
+    productos.sort((a, b) => b.aporta - a.aporta);
+
+    return {
+      productos,
+      desde,
+      dias,
+      hayCostes: productos.some((p) => !p.sinCoste),
+      sinCoste: productos.filter((p) => p.sinCoste).length,
+      margenMedio,
+      margenReferencia,
+      salidaReferencia,
+      beneficioTotal: productos.reduce((s, p) => s + p.aporta, 0),
+      facturado: productos.reduce((s, p) => s + p.precio * p.unidades, 0),
+    };
+  }
+
+  /** Qué significa cada clasificación y qué conviene hacer con ella. */
+  const TIPOS_RENTABILIDAD = {
+    estrella: { nombre: 'Estrella', icono: '⭐', consejo: 'Se pide mucho y deja dinero. Cuídalo y ponlo donde se vea.' },
+    enigma: { nombre: 'Enigma', icono: '🧩', consejo: 'Deja dinero pero se pide poco. Recomiéndalo o cámbialo de sitio en la carta.' },
+    caballo: { nombre: 'Caballo de batalla', icono: '🐴', consejo: 'Se pide mucho y deja poco. Sube el precio o baja el coste.' },
+    peso: { nombre: 'Peso muerto', icono: '🪨', consejo: 'Ni se pide ni deja. Replantéalo o quítalo de la carta.' },
+    sinDatos: { nombre: 'Sin coste', icono: '❓', consejo: 'Rellena el coste en la ficha del producto para saber qué deja.' },
+    sinVentas: { nombre: 'Sin ventas', icono: '💤', consejo: 'Tiene coste puesto, pero no se ha vendido en este periodo. Prueba con un plazo más largo.' },
+  };
+
   /* --------------------------------------------------------- PREFERENCIAS */
 
   function getPrefs() {
@@ -2109,15 +2536,80 @@ const Store = (() => {
       { id: S.uid('prd'), nombre: 'Menú del día', categoria: 'Menús', stock: 40, min: 5, precio: 14.5, coste: 5.2, tiempo: 'segundo', alergenos: ['gluten'], showInPos: true },
       { id: S.uid('prd'), nombre: 'Tarta de queso', categoria: 'Postres', stock: 18, min: 6, precio: 6.5, coste: 1.9, tiempo: 'postre', alergenos: ['lacteos', 'huevos', 'gluten'], showInPos: true },
     ];
-    rest.mesas = Array.from({ length: 8 }, (_, index) => ({
+    // Colocadas como estarían en un local de verdad, no en rejilla: el plano
+    // de la demostración tiene que parecerse a una sala, que es justo lo que
+    // se enseña al cliente.
+    const SALA = [
+      { numero: 1, capacidad: 2, x: 8, y: 10, forma: 'cuadrada', zona: 'interior' },
+      { numero: 2, capacidad: 4, x: 30, y: 10, forma: 'cuadrada', zona: 'interior' },
+      { numero: 3, capacidad: 4, x: 52, y: 10, forma: 'cuadrada', zona: 'interior' },
+      { numero: 4, capacidad: 6, x: 8, y: 44, forma: 'alargada', zona: 'interior' },
+      { numero: 5, capacidad: 2, x: 52, y: 44, forma: 'redonda', zona: 'interior' },
+      { numero: 6, capacidad: 8, x: 8, y: 74, forma: 'alargada', zona: 'privado' },
+      { numero: 7, capacidad: 4, x: 74, y: 44, forma: 'redonda', zona: 'terraza' },
+      { numero: 8, capacidad: 2, x: 74, y: 74, forma: 'cuadrada', zona: 'terraza' },
+    ];
+    rest.mesas = SALA.map((mesa, index) => ({
       id: S.uid('msa'),
-      numero: index + 1,
-      capacidad: [2, 4, 4, 6, 2, 8, 4, 2][index],
+      ...mesa,
       estado: index === 2 ? 'ocupada' : index === 5 ? 'reservada' : 'libre',
     }));
-    rest.ventas = [
-      { id: S.uid('vta'), concepto: 'Mesa 5 · Menú del día', importe: 45, metodo: 'tarjeta', fecha: hoy, hora: '14:30', createdBy: userId('carlos@lacocina.com') },
+    /*
+       Un mes de servicio, no una venta suelta.
+
+       Antes aquí había una sola línea y sin productos dentro. La consecuencia
+       era que Rentabilidad y Previsión —las dos pantallas que de verdad
+       diferencian a SynkraOS— salían a cero en la demostración: cero
+       facturado, cero margen, ningún plato clasificado. Justo lo que hay que
+       enseñar a un cliente, en blanco.
+
+       Se generan treinta días de ventas con estas reglas, para que lo que se
+       ve tenga sentido y no sea ruido:
+
+         · Cada plato tiene su propia salida diaria, elegida para que la
+           clasificación diga algo. El menú del día se vende mucho y deja poco
+           (caballo de batalla); el filete se vende poco y deja mucho
+           (enigma); las croquetas van bien en las dos cosas (estrella); la
+           tarta de queso ni una cosa ni la otra (peso muerto).
+         · Fin de semana con más gente: viernes y sábado suben la mitad.
+         · Una variación diaria estable —no aleatoria— para que la demo
+           enseñe siempre lo mismo. Un ejemplo que cambia cada vez que se
+           abre no se puede enseñar dos veces igual.
+    */
+    const ANCLA = [
+      ['Menú del día', 14, '13:30'],
+      ['Croquetas caseras', 9, '13:45'],
+      ['Cerveza artesana', 11, '20:15'],
+      ['Filete de ternera', 3, '21:30'],
+      ['Vino tinto Rioja', 4, '21:00'],
+      ['Tarta de queso', 2, '22:00'],
     ];
+
+    rest.ventas = [];
+    for (let atras = 29; atras >= 0; atras--) {
+      const dia = new Date();
+      dia.setDate(dia.getDate() - atras);
+      const fecha = new Date(dia.getTime() - dia.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+      const finde = dia.getDay() === 5 || dia.getDay() === 6;
+
+      for (const [nombre, base, hora] of ANCLA) {
+        const producto = rest.productos.find((x) => x.nombre === nombre);
+        // Onda suave por día en lugar de azar: repetible entre aperturas.
+        const vaiven = 1 + 0.18 * Math.sin((atras + nombre.length) / 2.6);
+        const unidades = Math.max(1, Math.round(base * vaiven * (finde ? 1.5 : 1)));
+
+        rest.ventas.push({
+          id: S.uid('vta'),
+          concepto: `${nombre} · ${unidades} uds.`,
+          importe: Math.round(unidades * producto.precio * 100) / 100,
+          metodo: unidades % 3 === 0 ? 'efectivo' : 'tarjeta',
+          fecha,
+          hora,
+          items: [{ productId: producto.id, nombre, quantity: unidades, price: producto.precio }],
+          createdBy: userId('carlos@lacocina.com'),
+        });
+      }
+    }
 
     const tien = ensureBusinessData('TIEN-001');
     tien.productos = [
@@ -2388,6 +2880,7 @@ const Store = (() => {
     MODULE_CATALOG, BUSINESS_TYPES, BUSINESS_PRESETS, DEFAULT_HOURS, SALES_KIT, DEFAULT_TARIFA,
     ALERGENOS, alergenosDe, TIEMPOS, TIEMPO_POR_DEFECTO, tiempoDe,
     abrirCuenta, cuentaMesa, cobrarCuenta,
+    rentabilidad, TIPOS_RENTABILIDAD, unidadesVendidas,
     MAX_USERS_PER_BUSINESS, MAX_LOGIN_ATTEMPTS,
 
     // Los topes dependen de dónde se guarde: en IndexedDB son de verdad, y con
@@ -2401,7 +2894,7 @@ const Store = (() => {
     get user() { return currentUser; },
     set user(value) { currentUser = value; },
     get business() { return currentBusiness; },
-    set business(value) { currentBusiness = value ? normalizeBusiness(value) : null; },
+    set business(value) { abrirNegocio(value); },
     get grant() { return getGrant(); },
     set grant(value) { setGrant(value); },
     get planes() { return data.planes; },
@@ -2416,7 +2909,7 @@ const Store = (() => {
     // Sesión y seguridad
     saveSession, restoreSession, clearSession,
     hashPassword, verifyPassword,
-    loginBlockedMinutes, recordLoginAttempt,
+    loginBlockedMinutes, recordLoginAttempt, fallosDelAparato, MAX_LOGIN_ATTEMPTS,
 
     // Consultas
     bucket, staff, hasModule, isSynkraAdmin, isBusinessAdmin, esPropietario, cuentaPropietaria, nextBusinessCode,
@@ -2428,6 +2921,8 @@ const Store = (() => {
     // Asistencia (una hoja por día; ver el bloque ASISTENCIA)
     marcarAsistencia, hojaAsistencia, asistenciaDelDia, asistenciaDeAlumno,
     asistenciaResumen, absorberAsistencia, ASISTENCIA_CERO,
+    moverStock, ajustarStock, recalcularStock, estrenarLibroDeStock, MOTIVOS_MOVIMIENTO,
+    cuentaEnCaja,
 
     // Sincronización
     track, touch, pendingChanges, markSynced,

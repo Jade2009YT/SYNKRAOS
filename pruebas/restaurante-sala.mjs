@@ -61,7 +61,13 @@ paso('desmarcarlo lo quita', tras.length === 1 && tras[0] === 'moluscos', tras.j
 
 await ir(p, 'mesas');
 const libre = await p.evaluate(() => Store.bucket().mesas.find((x) => x.estado === 'libre')?.id || null);
-await p.click(`.table[data-id="${libre}"]`);
+
+// La sala se abre en plano, que es como la usa un camarero. La vista de lista
+// sigue existiendo detrás del botón, pero no es la que se prueba aquí.
+const enPlano = await p.$$('.plano__mesa');
+paso('la sala se abre en plano', enPlano.length > 0, `${enPlano.length} mesas dibujadas`);
+
+await p.click(`.plano__mesa[data-id="${libre}"]`);
 await p.waitForTimeout(300);
 await p.click(`[data-action="mesas:order"][data-id="${libre}"]`);
 await p.waitForSelector('.modal');

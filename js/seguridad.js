@@ -56,11 +56,31 @@ const Seguridad = (() => {
 
   const guardarCredenciales = (lista) => S.storage.set(CRED_KEY, JSON.stringify(lista));
 
+  /*
+     `alSalir` — bloquear al salir de la aplicación, no solo por inactividad.
+
+     El caso que resuelve es este: un camarero deja la tablet en la barra con
+     la app abierta y se va a la cocina. Cualquiera que la coja es él: puede
+     cobrar, anular ventas o mirar nóminas. El bloqueo por inactividad tarda
+     minutos en saltar, y en una barra cinco minutos es una eternidad.
+
+     Aviso importante y honesto: **el navegador no distingue apagar la pantalla
+     de cambiar de aplicación.** Las dos cosas llegan como el mismo aviso
+     («esta página ya no se ve»), y no hay ninguna forma de saber cuál fue.
+     Por eso existe `margenSegundos`: si se vuelve antes de ese margen, no se
+     bloquea. Apagar la pantalla un momento para mirar quién llama no molesta;
+     dejar la tablet en la barra y marcharse, sí bloquea.
+
+     Va a diez segundos por defecto porque es lo que tarda una interrupción de
+     verdad. Quien quiera que sea inmediato, lo pone a cero.
+  */
+  const CONFIG_DEFECTO = { activo: false, inactividadMin: 5, alSalir: true, margenSegundos: 10 };
+
   const config = () => {
     try {
-      return { activo: false, inactividadMin: 5, ...(JSON.parse(S.storage.get(CONFIG_KEY) || '{}') || {}) };
+      return { ...CONFIG_DEFECTO, ...(JSON.parse(S.storage.get(CONFIG_KEY) || '{}') || {}) };
     } catch (_) {
-      return { activo: false, inactividadMin: 5 };
+      return { ...CONFIG_DEFECTO };
     }
   };
 
