@@ -202,6 +202,94 @@ const Geo = (() => {
     return aparato;
   }
 
+
+  /* ====================================================== ÓRDENES A DISTANCIA */
+
+  /**
+   * Órdenes que la dirección da a un aparato concreto.
+   *
+   * Viajan por la sincronización que ya existe, sin canal nuevo: la orden se
+   * escribe en la ficha del aparato, esa ficha se sincroniza como cualquier
+   * otra, y el aparato al que va dirigida la obedece cuando le llega. Como la
+   * sincronización pasa cada 45 segundos, una tablet encendida y con línea
+   * obedece en menos de un minuto.
+   *
+   * HASTA DÓNDE LLEGA ESTO, DICHO CLARO
+   *
+   * Un aparato sin línea no se entera. Obedecerá cuando vuelva a conectarse,
+   * no antes, y no hay forma de que sea de otro modo sin un servicio de
+   * gestión de dispositivos de los que cobran por tablet.
+   *
+   * Y el bloqueo lo aplica la aplicación, no el sistema: quien reinstale la
+   * app o borre sus datos desde los ajustes del móvil se lo salta. Sirve
+   * contra una tablet extraviada o un empleado que se va, que es el caso real;
+   * no contra alguien decidido con el aparato en la mano.
+   *
+   * Por eso `borrar-datos` existe: para una tablet perdida con historiales de
+   * clínica o teléfonos de familias dentro, lo que importa no es impedir el
+   * acceso sino que no quede nada que leer.
+   */
+  const ORDENES = {
+    'cerrar-sesion': 'Cerrar la sesión',
+    bloquear: 'Bloquear el aparato',
+    'borrar-datos': 'Borrar los datos de este aparato',
+  };
+
+  /** Da una orden a un aparato. La cumple él, cuando le llegue. */
+  function ordenar(id, orden) {
+    if (orden !== null && !ORDENES[orden]) throw new Error('Esa orden no existe.');
+    const aparato = dispositivos().find((d) => d.id === id);
+    if (!aparato) return null;
+
+    aparato.orden = orden;
+    aparato.ordenAt = orden ? new Date().toISOString() : null;
+    aparato.ordenPor = orden ? Store.user?.id || null : null;
+    // Se limpia el acuse anterior: si no, una orden nueva parecería cumplida
+    // desde el primer momento y nadie sabría si ha llegado.
+    aparato.ordenCumplidaAt = null;
+
+    Store.touch(RASTRO_KEY, aparato);
+    Store.logAction('aparato_orden', `${ORDENES[orden] || 'Orden retirada'} · ${aparato.nombre || id}`);
+    Store.save();
+
+    // Si la orden es para este mismo aparato, se cumple sin esperar.
+    if (aparato.id === idDispositivo()) obedecer();
+    return aparato;
+  }
+
+  /** La ficha de ESTE aparato. */
+  const yo = () => dispositivos().find((d) => d.id === idDispositivo()) || null;
+
+  /** ¿Está este aparato bloqueado por la dirección? */
+  const estoyBloqueado = () => yo()?.orden === 'bloquear';
+
+  let alObedecer = () => {};
+  const cuandoLleguenOrdenes = (fn) => { alObedecer = fn || (() => {}); };
+
+  /**
+   * Mira si hay una orden para este aparato y la cumple.
+   *
+   * La llama la sincronización después de aplicar lo que baja, y el arranque.
+   * El acuse (`ordenCumplidaAt`) se apunta ANTES de actuar en los casos que
+   * cortan la sesión: si se apuntara después, cerrar sesión o borrar impediría
+   * que el acuse llegara nunca y en el panel parecería que la orden se ha
+   * perdido.
+   */
+  function obedecer() {
+    const aparato = yo();
+    if (!aparato || !aparato.orden) return null;
+
+    const orden = aparato.orden;
+    if (!aparato.ordenCumplidaAt) {
+      aparato.ordenCumplidaAt = new Date().toISOString();
+      Store.touch(RASTRO_KEY, aparato);
+      Store.save();
+    }
+
+    alObedecer(orden);
+    return orden;
+  }
+
   /** Se llama al arrancar la app, ya con sesión iniciada. */
   function arrancar() {
     // El alta va siempre; la ubicación solo si hay permiso.
@@ -211,6 +299,11 @@ const Geo = (() => {
   }
 
   return {
+    ORDENES,
+    ordenar,
+    obedecer,
+    estoyBloqueado,
+    cuandoLleguenOrdenes,
     posicionActual,
     registrarUbicacion,
     dispositivos,

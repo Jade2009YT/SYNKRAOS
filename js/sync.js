@@ -509,6 +509,16 @@ const Sync = (() => {
 
       comprobarReloj(respuesta.hora);
       const bajados = aplicar(businessId, respuesta.cambios || []);
+
+      // Las órdenes a distancia viajan dentro de la ficha del aparato, así que
+      // llegan aquí como cualquier otro cambio. Se miran justo después de
+      // aplicarlos: es lo que hace que una tablet extraviada se bloquee o se
+      // borre en menos de un minuto sin necesitar un canal aparte.
+      try {
+        if (bajados) Geo.obedecer();
+      } catch (_) {
+        /* que una orden mal formada no rompa la sincronización */
+      }
       guardarCursor(businessId, Number(respuesta.seq) || cursor(businessId));
 
       // Solo se marcan como enviados los cambios que iban en este paquete y

@@ -3197,3 +3197,38 @@ body.tv-mode .view { padding: 0; gap: 0; }
 @media print {
   .respaldos { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* ====================================================== APARATO BLOQUEADO ==
+   Tapa la aplicación entera cuando la dirección bloquea esta tablet.
+   ========================================================================= */
+
+.bloqueado {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  padding: var(--pad);
+  background: var(--bg);
+  /* Sin transparencia a propósito: lo que hay debajo son los datos de un
+     negocio, y un bloqueo que los deja entrever no bloquea nada. */
+}
+
+.bloqueado__caja {
+  max-width: 26rem;
+  text-align: center;
+  display: grid;
+  gap: var(--gap);
+}
+
+.bloqueado__icono { font-size: 3.5rem; line-height: 1; }
+
+.bloqueado__titulo {
+  margin: 0;
+  font-family: var(--font-display, inherit);
+  font-size: 1.6rem;
+  font-weight: 800;
+}
+
+.bloqueado__texto { margin: 0; color: var(--text-muted); line-height: 1.55; }
+.bloqueado__texto--dim { color: var(--text-subtle); font-size: 0.92rem; }

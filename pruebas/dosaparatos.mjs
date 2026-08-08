@@ -264,6 +264,71 @@ paso('y los dos aparatos ven el mismo número', stockFinal[0] === stockFinal[1],
   `sala ${stockFinal[0]} · oficina ${stockFinal[1]}`);
 
 
+/* -------- 3b. Órdenes a distancia: bloquear y cerrar sesión ------------- */
+/*
+   El caso real: una tablet se queda en un taxi. Desde la oficina se bloquea, y
+   la tablet obedece en cuanto tiene línea — sin ir hasta ella y sin ningún
+   canal nuevo, porque la orden viaja dentro de su propia ficha.
+
+   Aquí se comprueba lo que de verdad importa: que la orden la cumpla el
+   aparato AL QUE VA DIRIGIDA y no el que la da.
+*/
+
+const idSala = await sala.pagina.evaluate(() => Geo.idDispositivo());
+const idOficina = await oficina.pagina.evaluate(() => Geo.idDispositivo());
+paso('cada aparato tiene su propia identidad', idSala && idOficina && idSala !== idOficina);
+
+// Los dos se dan de alta y se conocen.
+await sala.pagina.evaluate(() => { Geo.registrarme(); Store.guardarYa(); });
+await oficina.pagina.evaluate(() => { Geo.registrarme(); Store.guardarYa(); });
+await sincronizar(sala);
+await sincronizar(oficina);
+await sincronizar(sala);
+
+const losVe = await oficina.pagina.evaluate(() => Geo.dispositivos().length);
+paso('la oficina ve los dos aparatos del negocio', losVe >= 2, `${losVe} aparatos`);
+
+// La oficina bloquea la tablet de sala.
+await oficina.pagina.evaluate((id) => Geo.ordenar(id, 'bloquear'), idSala);
+await sincronizar(oficina);
+
+// La sala aún no lo sabe: no ha sincronizado.
+const antesDeEnterarse = await sala.pagina.evaluate(() => Geo.estoyBloqueado());
+paso('antes de sincronizar, la sala sigue trabajando', antesDeEnterarse === false);
+
+await sincronizar(sala);
+await sala.pagina.waitForTimeout(600);
+
+const bloqueada = await sala.pagina.evaluate(() => ({
+  loSabe: Geo.estoyBloqueado(),
+  tapada: Boolean(document.querySelector('#pantalla-bloqueado')),
+}));
+paso('al sincronizar, la sala se entera y se bloquea', bloqueada.loSabe);
+paso('y tapa la aplicación entera', bloqueada.tapada);
+
+// El acuse tiene que volver a la oficina: sin él no se sabe si llegó.
+await sincronizar(sala);
+await sincronizar(oficina);
+const acuse = await oficina.pagina.evaluate((id) =>
+  Boolean(Geo.dispositivos().find((d) => d.id === id)?.ordenCumplidaAt), idSala);
+paso('y la oficina se entera de que la orden llegó', acuse);
+
+// Y la que la dio NO se bloquea a sí misma.
+const oficinaLibre = await oficina.pagina.evaluate(() => Geo.estoyBloqueado());
+paso('quien da la orden no se bloquea a sí mismo', oficinaLibre === false);
+
+// Desbloquear la devuelve sola, sin tocar la tablet.
+await oficina.pagina.evaluate((id) => Geo.ordenar(id, null), idSala);
+await sincronizar(oficina);
+await sincronizar(sala);
+await sala.pagina.waitForTimeout(6000); // la pantalla se vigila cada 5 s
+
+const desbloqueada = await sala.pagina.evaluate(() => ({
+  loSabe: Geo.estoyBloqueado(),
+  tapada: Boolean(document.querySelector('#pantalla-bloqueado')),
+}));
+paso('desbloquear la devuelve sin tocarla', desbloqueada.loSabe === false && desbloqueada.tapada === false);
+
 /* ---------------------------- 4. Sin errores ---------------------------- */
 
 paso('ninguno de los dos suelta errores', fallos.length === 0, fallos.slice(0, 2).join(' | '));

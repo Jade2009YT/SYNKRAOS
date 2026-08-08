@@ -3265,11 +3265,25 @@ const Views = (() => {
                   meta: `${d.serie ? `N.º de serie ${d.serie}` : '⚠️ sin número de serie'} · visto ${hace(d.vistoEl || d.ultima?.at)}${
                     d.appVersion ? ` · v${d.appVersion}` : ''
                   }`,
-                  badge: d.perdido ? '<span class="badge badge--danger">Perdida</span>' : '',
+                  badge: [
+                    d.perdido ? '<span class="badge badge--danger">Perdida</span>' : '',
+                    d.orden === 'bloquear' ? '<span class="badge badge--danger">Bloqueada</span>' : '',
+                    // Que se vea si la orden ha LLEGADO o sigue de camino. Un
+                    // aparato apagado o sin línea no obedece hasta que vuelva,
+                    // y quien la dio necesita saberlo.
+                    d.orden && !d.ordenCumplidaAt ? '<span class="badge badge--warn">Orden pendiente</span>' : '',
+                  ].filter(Boolean).join(' '),
                   actions: [
                     d.ultima && {
                       icon: '📍', label: 'Ver en el mapa', action: 'parque:mapa', id: d.id,
                     },
+                    d.orden === 'bloquear'
+                      ? { icon: '🔓', label: 'Desbloquear', action: 'parque:desbloquear', id: d.id }
+                      : { icon: '🔒', label: 'Bloquear', action: 'parque:bloquear', id: d.id, tone: 'danger' },
+                    { icon: '🚪', label: 'Cerrar sesión', action: 'parque:cerrar-sesion', id: d.id },
+                    { icon: '🧨', label: 'Borrar datos', action: 'parque:borrar', id: d.id, tone: 'danger' },
+                    { icon: d.perdido ? '✅' : '🔎', label: d.perdido ? 'Ya apareció' : 'Marcar perdida',
+                      action: 'parque:perdido', id: d.id },
                   ].filter(Boolean),
                 }),
               { icon: '📱', title: 'Sin aparatos', text: '' }

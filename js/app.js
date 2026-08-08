@@ -143,6 +143,44 @@
     registerServiceWorker();
   }
 
+  /**
+   * Tapa la aplicación entera porque la dirección ha bloqueado este aparato.
+   *
+   * No se cierra la sesión ni se borra nada: un bloqueo puede ser temporal —un
+   * empleado de baja, una tablet que se presta— y quitarlo tiene que devolver
+   * el aparato tal como estaba, sin volver a configurarlo.
+   *
+   * Se queda mirando: en cuanto la dirección retira la orden y esa retirada
+   * llega por sincronización, la pantalla se va sola. Nadie tiene que ir hasta
+   * la tablet a tocarla.
+   */
+  function pantallaBloqueado() {
+    if ($('#pantalla-bloqueado')) return;
+
+    const capa = S.el('div', { class: 'bloqueado', id: 'pantalla-bloqueado' });
+    capa.innerHTML = `
+      <div class="bloqueado__caja">
+        <div class="bloqueado__icono" aria-hidden="true">🔒</div>
+        <h1 class="bloqueado__titulo">Aparato bloqueado</h1>
+        <p class="bloqueado__texto">
+          La dirección ha bloqueado esta tablet. Los datos siguen aquí y no se ha perdido nada.
+        </p>
+        <p class="bloqueado__texto bloqueado__texto--dim">
+          Se desbloquea desde el panel de dispositivos. En cuanto se haga, esta pantalla
+          desaparecerá sola.
+        </p>
+      </div>`;
+    document.body.append(capa);
+
+    const vigilar = setInterval(() => {
+      if (!Geo.estoyBloqueado()) {
+        clearInterval(vigilar);
+        capa.remove();
+        S.toast('La dirección ha desbloqueado este aparato.', 'success', 6000);
+      }
+    }, 5000);
+  }
+
   /** ¿Esta instalación es la de pruebas (con datos de ejemplo)? */
   const modoDemo = () => (window.SYNKRA_CONFIG ? window.SYNKRA_CONFIG.modo : 'demo') !== 'produccion';
 
@@ -543,6 +581,34 @@
       });
       // La tablet apunta dónde está (o insiste, si la marcaron como perdida).
       Geo.arrancar();
+
+      /*
+         Y obedece lo que la dirección le haya mandado.
+
+         Se engancha aquí y no dentro de `geo.js` porque cerrar sesión, tapar
+         la pantalla o vaciar el almacén son cosas de la aplicación, no del
+         módulo que sabe dónde está el aparato. Geo decide QUÉ hay que hacer;
+         esto lo hace.
+      */
+      Geo.cuandoLleguenOrdenes(async (orden) => {
+        if (orden === 'bloquear') return pantallaBloqueado();
+
+        if (orden === 'cerrar-sesion') {
+          S.toast('La dirección ha cerrado la sesión en este aparato.', 'warning', 8000);
+          Store.clearSession();
+          window.location.reload();
+          return;
+        }
+
+        if (orden === 'borrar-datos') {
+          // Se avisa aunque no haya nadie mirando: si el aparato aparece, su
+          // dueño tiene que poder entender qué le ha pasado.
+          S.toast('La dirección ha borrado los datos de este aparato.', 'error', 10000);
+          await Store.borrarTodo();
+          window.location.reload();
+        }
+      });
+      Geo.obedecer();
     } else {
       Sync.parar();
     }
@@ -6776,6 +6842,71 @@
     });
 
     /** Abre la última posición conocida de una tablet en el mapa. */
+    /*
+       Las órdenes a distancia.
+
+       Ninguna actúa aquí: se escriben en la ficha del aparato y viajan por la
+       sincronización. El que obedece es el aparato al que van dirigidas, en
+       cuanto le llegan — y si está apagado, cuando vuelva. Por eso el panel
+       distingue entre «orden dada» y «orden cumplida».
+    */
+    const pedirAparato = (id) => Geo.dispositivos().find((d) => d.id === id);
+
+    S.action('parque:bloquear', async ({ id }) => {
+      const aparato = pedirAparato(id);
+      if (!aparato) return;
+      const ok = await S.confirm({
+        title: 'Bloquear el aparato',
+        message: `${aparato.nombre || 'Esta tablet'} dejará de poder usarse hasta que la desbloquees. ` +
+          'No se pierde nada: los datos siguen dentro y vuelven al desbloquearla.',
+        confirmLabel: 'Bloquear',
+        tone: 'danger',
+      });
+      if (!ok) return;
+      Geo.ordenar(id, 'bloquear');
+      commit('Aparato bloqueado. Obedecerá en cuanto tenga línea.');
+    });
+
+    S.action('parque:desbloquear', ({ id }) => {
+      Geo.ordenar(id, null);
+      commit('Aparato desbloqueado');
+    });
+
+    S.action('parque:cerrar-sesion', async ({ id }) => {
+      const aparato = pedirAparato(id);
+      const ok = await S.confirm({
+        title: 'Cerrar la sesión',
+        message: `Se cerrará la sesión abierta en ${aparato?.nombre || 'esa tablet'}. ` +
+          'Quien la use tendrá que volver a entrar con su contraseña.',
+        confirmLabel: 'Cerrar sesión',
+      });
+      if (!ok) return;
+      Geo.ordenar(id, 'cerrar-sesion');
+      commit('Se cerrará la sesión en cuanto el aparato tenga línea.');
+    });
+
+    S.action('parque:borrar', async ({ id }) => {
+      const aparato = pedirAparato(id);
+      const ok = await S.confirm({
+        title: 'Borrar los datos del aparato',
+        message: `Se borrará TODO lo que haya en ${aparato?.nombre || 'esa tablet'}: datos, sesión y ajustes. ` +
+          'Esto no se puede deshacer y es para una tablet perdida o robada. ' +
+          'Lo que ya se hubiera sincronizado sigue en los demás aparatos.',
+        confirmLabel: 'Borrar el aparato',
+        tone: 'danger',
+      });
+      if (!ok) return;
+      Geo.ordenar(id, 'borrar-datos');
+      commit('Se borrará en cuanto el aparato tenga línea.');
+    });
+
+    S.action('parque:perdido', ({ id }) => {
+      const aparato = pedirAparato(id);
+      if (!aparato) return;
+      Geo.marcarPerdido(id, !aparato.perdido);
+      commit(aparato.perdido ? 'Marcada como recuperada' : 'Marcada como perdida: dará su posición cada minuto');
+    });
+
     S.action('parque:mapa', ({ id }) => {
       for (const negocio of Store.data.businesses) {
         const aparato = (Store.data.businessData[negocio.id]?.dispositivos || []).find((d) => d && d.id === id);
