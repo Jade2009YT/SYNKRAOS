@@ -109,11 +109,19 @@ cachearse de forma agresiva.
 
 ---
 
-## 2. Instalar en la tablet
+## 2. Instalar en la tablet o en el móvil
 
-1. Abre la URL en **Chrome** (Android) o **Safari** (iPad).
-2. Menú ⋮ (o el botón compartir en iPad) → **Añadir a pantalla principal**.
+1. Abre la URL en **Chrome** (Android) o en **Safari** (iPhone y iPad). En
+   iPhone tiene que ser Safari: desde Chrome o Firefox la opción no sale,
+   porque Apple solo se lo permite a su navegador.
+2. Menú ⋮ (o el botón de Compartir en iPhone y iPad) → **Añadir a pantalla
+   principal** / **Añadir a pantalla de inicio**.
 3. Se instala como app nativa, sin barra de navegador.
+
+Funciona igual en un teléfono que en una tablet: la aplicación se adapta al
+ancho de la pantalla, y lo que no cabe abajo en la barra queda detrás del
+botón **Más**. Lo comprueba `pruebas/movil.mjs` en cada cambio, a 390 y a
+320 px.
 
 A partir de ahí funciona sin conexión: el service worker guarda el shell de la
 app y los datos viven en el propio dispositivo.

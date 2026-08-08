@@ -235,153 +235,20 @@ jobs:
 
   # ----------------------------------------------------------------- iOS --
   #
-  # Si están puestos los secretos de Apple, sale un .ipa FIRMADO, listo para
-  # instalar en el iPad. Si no, sale sin firmar: sirve para comprobar que el
-  # proyecto compila, pero el iPad no lo acepta.
+  # AQUÍ HABÍA UN TRABAJO QUE COMPILABA UN .ipa. Se ha quitado.
   #
-  # Los secretos y cómo sacarlos: FIRMAR-APP.md
-  ios:
-    name: iOS · IPA
-    runs-on: macos-14
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Instalar dependencias
-        run: npm install --no-audit --no-fund
-
-      - name: Preparar los archivos de la app
-        # Una etiqueta de versión (v2.5.0) es un lanzamiento: se empaqueta la
-        # versión de producción, sin datos ni cuentas de ejemplo. Los push del
-        # día a día salen en modo demo, que es con lo que se prueba.
-        # El resultado se deja siempre en www/, que es donde lo buscan
-        # Capacitor y Tauri.
-        #
-        # `shell: bash` es obligatorio: en el runner de Windows, `run` usa
-        # PowerShell por defecto y este script es bash. Sin esta línea, el
-        # trabajo de Windows fallaba y los otros dos pasaban, que es la forma
-        # más incómoda de romper algo.
-        shell: bash
-        run: |
-          if [ "${{ startsWith(github.ref, 'refs/tags/v') }}" = "true" ]; then
-            node build.mjs --produccion
-            rm -rf www && mv www-produccion www
-            echo "Empaquetando la versión de PRODUCCIÓN"
-          else
-            node build.mjs
-            echo "Empaquetando la versión de pruebas (demo)"
-          fi
-
-      - name: Sincronizar con el proyecto de iOS
-        run: npx cap sync ios
-
-      # El certificado se mete en un llavero temporal que muere con la
-      # máquina. Nunca queda guardado en ningún sitio.
-      - name: Instalar el certificado de Apple
-        env:
-          CERTIFICADO: ${{ secrets.APPLE_CERT_P12_BASE64 }}
-          CLAVE_CERT: ${{ secrets.APPLE_CERT_PASSWORD }}
-          PERFIL: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
-        run: |
-          if [ -z "$CERTIFICADO" ] || [ -z "$PERFIL" ]; then
-            echo "::warning::Sin certificado de Apple: el .ipa saldrá sin firmar y no se podrá instalar. Ver FIRMAR-APP.md"
-            echo "FIRMADO=no" >> "$GITHUB_ENV"
-            exit 0
-          fi
-
-          LLAVERO="$RUNNER_TEMP/synkra.keychain-db"
-          PASE=$(uuidgen)
-          security create-keychain -p "$PASE" "$LLAVERO"
-          security set-keychain-settings -lut 3600 "$LLAVERO"
-          security unlock-keychain -p "$PASE" "$LLAVERO"
-
-          printf '%s' "$CERTIFICADO" | base64 -d > "$RUNNER_TEMP/cert.p12"
-          security import "$RUNNER_TEMP/cert.p12" -k "$LLAVERO" -P "$CLAVE_CERT" \
-            -T /usr/bin/codesign -T /usr/bin/security
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$PASE" "$LLAVERO" >/dev/null
-          security list-keychain -d user -s "$LLAVERO" login.keychain-db
-
-          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-          printf '%s' "$PERFIL" | base64 -d > ~/Library/MobileDevice/Provisioning\ Profiles/synkra.mobileprovision
-
-          echo "FIRMADO=si" >> "$GITHUB_ENV"
-
-      - name: Compilar sin firmar
-        if: env.FIRMADO != 'si'
-        working-directory: ios/App
-        run: |
-          xcodebuild -workspace App.xcworkspace \
-            -scheme App \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath build \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            clean build
-          mkdir -p Payload
-          cp -r build/Build/Products/Release-iphoneos/App.app Payload/
-          VERSION=$(node -p "require('../../package.json').version")
-          zip -qr "../../SynkraOS-${VERSION}-sin-firmar.ipa" Payload
-
-      - name: Compilar y firmar
-        if: env.FIRMADO == 'si'
-        working-directory: ios/App
-        env:
-          EQUIPO: ${{ secrets.APPLE_TEAM_ID }}
-          METODO: ${{ secrets.APPLE_EXPORT_METHOD }}
-        run: |
-          METODO=${METODO:-ad-hoc}
-          cat > exportar.plist <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict>
-            <key>method</key><string>${METODO}</string>
-            <key>teamID</key><string>${EQUIPO}</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>compileBitcode</key><false/>
-          </dict></plist>
-          PLIST
-
-          xcodebuild -workspace App.xcworkspace \
-            -scheme App \
-            -configuration Release \
-            -sdk iphoneos \
-            -archivePath build/App.xcarchive \
-            DEVELOPMENT_TEAM="$EQUIPO" \
-            clean archive
-
-          xcodebuild -exportArchive \
-            -archivePath build/App.xcarchive \
-            -exportPath build/export \
-            -exportOptionsPlist exportar.plist
-
-          VERSION=$(node -p "require('../../package.json').version")
-          cp build/export/*.ipa "../../SynkraOS-${VERSION}.ipa"
-
-      - uses: actions/upload-artifact@v4
-        # Que no tumbe el trabajo si falla.
-        #
-        # El almacenamiento de artefactos de GitHub tiene cuota y se llena. Y
-        # cuando se llena, este paso fallaba DESPUÉS de compilar bien, y como
-        # el siguiente es el que adjunta el archivo a la publicación, se
-        # saltaba: no había forma de publicar una versión aunque todo hubiera
-        # compilado.
-        #
-        # Los archivos de una publicación NO gastan esa cuota, así que la
-        # entrega de verdad sigue funcionando. Este paso es solo la comodidad
-        # de bajarse el archivo desde la pestaña Actions sin etiquetar nada.
-        continue-on-error: true
-        with:
-          name: SynkraOS-iOS
-          path: SynkraOS-*.ipa
-          retention-days: 14
-
-      - name: Adjuntar a la publicación
-        if: startsWith(github.ref, 'refs/tags/v') && env.FIRMADO == 'si'
-        uses: softprops/action-gh-release@v2
-        with:
-          files: SynkraOS-*.ipa
+  # Instalar un .ipa en un iPhone o un iPad exige una cuenta de desarrollador
+  # de Apple de pago, todos los años, y sin ella el archivo que salía no lo
+  # aceptaba ningún aparato: gastaba minutos de compilación (los de macOS
+  # cuestan diez veces más que los de Linux) para producir algo inservible.
+  #
+  # En iPhone y iPad la aplicación se instala como aplicación web, desde
+  # Safari, y queda con su icono en la pantalla de inicio igual que cualquier
+  # otra. Cómo hacerlo: INSTALAR-APP.md
+  #
+  # Además, por ese camino las actualizaciones llegan solas por la red, que
+  # con un .ipa no pasaría.
+  #
+  # Si algún día un cliente paga la cuenta de Apple, el trabajo está en el
+  # historial de git (commit 3059446, archivo .github/workflows/app.yml) y el
+  # proyecto de Xcode sigue en ios/: se recupera tal cual.

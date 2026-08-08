@@ -133,10 +133,17 @@ En cada push, GitHub genera los instaladores solo (`.github/workflows/app.yml`):
 |---|---|---|
 | **Android** | `SynkraOS.apk` | Se copia a la tablet y se abre. Sin Play Store |
 | **Windows 11** | `SynkraOS.msi` | Doble clic. Queda en el menú Inicio |
-| **iPad / iPhone** | `SynkraOS.ipa` | Firmado si hay cuenta de Apple; si no, sin firmar |
+| **iPhone / iPad** | nada que descargar | Safari → Compartir → Añadir a pantalla de inicio |
 
 Dentro de los tres va **la misma aplicación**: Capacitor la envuelve para
-Android y iOS, Tauri para Windows, así que hay un solo código que mantener.
+Android, Tauri para Windows, y en iOS se instala tal cual desde Safari, así que
+hay un solo código que mantener.
+
+En iPhone no se genera ningún `.ipa` a propósito: instalarlo exigiría una
+cuenta de desarrollador de Apple de pago y, por Safari, además, **las
+actualizaciones llegan solas por la red**, cosa que con un `.ipa` no pasaría.
+El porqué, con lo que se gana y lo que se pierde, en
+[INSTALAR-APP.md](INSTALAR-APP.md).
 
 El paso a paso está en [INSTALAR-APP.md](INSTALAR-APP.md), y la firma de cada
 plataforma en [FIRMAR-APP.md](FIRMAR-APP.md). La de Android es gratuita y hay

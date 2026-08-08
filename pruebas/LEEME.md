@@ -20,6 +20,7 @@ está en la pestaña **Actions** del repositorio.
 | `prevision.mjs` | Que las previsiones no mientan: compra por ritmo real y no por el mínimo escrito a mano, mediana en vez de media, y que no se opine sin muestras suficientes | ~25 s |
 | `restaurante.mjs` | Que el dinero cuadre: cuentas de mesa, reparto, propinas, alérgenos y pases | ~5 s |
 | `restaurante-sala.mjs` | Lo mismo, pero pulsando los botones de verdad | ~1 min |
+| `movil.mjs` | Que quepa en un teléfono: recorre todas las pantallas de los seis tipos de negocio a 390 y a 320 px y avisa de lo que se sale y no se puede alcanzar | ~1½ min |
 | `servidor.mjs` | El servidor de respaldos en las condiciones del contenedor | ~5 s |
 
 `ayuda.mjs` no es una prueba: es el andamio que comparten todas.

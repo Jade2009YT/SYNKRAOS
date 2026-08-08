@@ -17,7 +17,9 @@ Para recogerlos:
 3. Abajo, en **Artifacts**, están:
    - `SynkraOS-Android` → el archivo `.apk`
    - `SynkraOS-Windows` → el instalador `.msi`
-   - `SynkraOS-iOS` → el `.ipa`
+
+En iPhone y iPad no hay archivo que descargar: se instala desde Safari en dos
+toques. Está más abajo.
 
 > **Antes de repartir nada a un cliente**, crea la clave de firma de Android:
 > **[FIRMAR-APP.md](FIRMAR-APP.md)**. Es gratis y sin ella no podrás publicar
@@ -82,54 +84,90 @@ el certificado a los secretos.
 
 ---
 
-## iPad y iPhone
+## iPhone y iPad
 
-**Sí se puede instalar sin App Store**, aunque con más condiciones que en
-Android. El archivo se llama `.ipa`, y el proyecto de iOS ya está montado: en
-cada push, GitHub genera un `.ipa` **sin firmar**.
+Sin App Store, sin pagarle nada a Apple y sin descargar ningún archivo. Son
+dos toques desde Safari.
 
-Sin firmar no se puede instalar. Para firmarlo hace falta una **cuenta de
-desarrollador de Apple (99 €/año)**. Cuando la tengas, se añaden los
-certificados como secretos del repositorio y el mismo flujo lo firma solo, sin
-tocar nada más: el paso a paso está en **[FIRMAR-APP.md](FIRMAR-APP.md)**.
+### Cómo se instala
 
-### Las vías que existen
+1. Abre la dirección de la aplicación **en Safari**. Tiene que ser Safari:
+   desde Chrome o desde Firefox en un iPhone **no aparece** la opción, porque
+   Apple solo se lo permite a su navegador.
+2. Toca el botón de **Compartir** (el cuadrado con la flecha hacia arriba, abajo
+   en el centro).
+3. Baja en la lista y toca **Añadir a pantalla de inicio**.
+4. Ponle el nombre que quieras y toca **Añadir**.
 
-| Vía | Qué hace falta | Para quién |
+Ya está. Queda un icono en la pantalla de inicio como cualquier otra
+aplicación. Al abrirlo:
+
+- Sale **a pantalla completa**, sin la barra de direcciones de Safari.
+- Aparece en el selector de aplicaciones (deslizando hacia arriba).
+- **Funciona sin cobertura**: los datos están dentro del teléfono, no en la
+  red. Es exactamente lo mismo que en la tablet.
+- Se actualiza **sola**, sin volver a instalar nada.
+
+Esto último es lo que la gente no espera y merece un párrafo aparte.
+
+### Aquí las actualizaciones sí llegan solas
+
+Con el `.apk` de Android y con el `.msi` de Windows, cuando sale una versión
+nueva hay que descargar el archivo e instalarlo encima a mano.
+
+Por este camino no. La aplicación pregunta al servidor cada seis horas si hay
+algo nuevo, y si lo hay se pone al día sola al abrirla. El aviso de versión va
+firmado con la clave de Synkra y se comprueba en el aparato antes de hacerle
+caso, así que nadie puede colar una versión que no sea nuestra
+(**[js/actualizar.js](js/actualizar.js)**).
+
+Dicho de otra forma: **el iPhone es el aparato que menos mantenimiento pide**
+de los tres, no el que más.
+
+### Qué NO se puede hacer en un iPhone
+
+Conviene saberlo antes de prometerle nada a un cliente:
+
+| | Android (`.apk`) | iPhone / iPad (Safari) |
 |---|---|---|
-| **Distribución web** | Cuenta de desarrollador + entidad en la UE + cumplir los requisitos de Apple | Descargar el `.ipa` desde tu web |
-| **Tiendas alternativas** (AltStore PAL, Epic…) | Publicar en una de ellas | Instalación como en una tienda normal |
-| **Apple Developer Enterprise** | 299 €/año + ser una empresa aprobada | Reparto interno, no para clientes |
-| **App Store** | Cuenta de 99 €/año + revisión de Apple | Lo estándar |
+| Icono, pantalla completa, sin conexión | sí | sí |
+| Actualizaciones automáticas | no, a mano | **sí** |
+| Huella / cara para entrar | sí | sí (Face ID y Touch ID) |
+| Imprimir tickets por Bluetooth | sí | no |
+| Leer etiquetas NFC | sí | no |
+| Modo kiosco (bloquear la tablet en la app) | sí | limitado (Acceso Guiado) |
 
-Las dos primeras salieron de la normativa europea (DMA) y **solo funcionan
-dentro de la Unión Europea**.
+Para un **puesto de cobro fijo**, la tablet Android sigue siendo lo suyo: la
+impresora de tickets y el cajón se manejan desde ahí. El iPhone es para
+**mirar el negocio desde fuera** —cuánto se ha vendido hoy, quién ha fichado,
+qué falta de stock— y para cobrar de vez en cuando.
 
-### El problema con Guinea Ecuatorial
+### Lo que había antes aquí, y por qué se ha quitado
 
-Guinea Ecuatorial **no está en la Unión Europea**, así que ahí no aplican ni la
-distribución web ni las tiendas alternativas. Para un iPad en Malabo las
-opciones reales son la App Store o nada.
+Hasta ahora GitHub compilaba también un archivo `.ipa` en cada push. Se ha
+quitado del flujo, y no por dejadez: **ese archivo no se podía instalar en
+ningún iPhone**. Firmarlo exige una cuenta de desarrollador de Apple de pago
+(99 €/año, todos los años), y sin firma iOS lo rechaza sin más.
 
-Como el colegio y la clínica van a trabajar con **tablets Android**, esto no
-bloquea nada. Pero conviene saberlo antes de prometerle un iPad a alguien allí.
+O sea que cada push gastaba minutos de compilación en un runner de macOS —los
+más caros de GitHub, del orden de diez veces el de Linux— para producir algo
+que no servía para nada. El proyecto de Xcode sigue en `ios/` y el trabajo
+está en el historial de git: el día que un cliente pague la cuenta de Apple,
+se recupera tal cual.
 
-### Mientras tanto
+### Y las vías «sin App Store» de las que se habla
 
-En cualquier iPad, hoy y sin pagar nada:
+Por la normativa europea (DMA) Apple tuvo que abrir dos caminos nuevos:
+distribución desde tu propia web, y tiendas alternativas tipo AltStore PAL.
 
-1. Abre la dirección de la app en **Safari**.
-2. Compartir → **Añadir a pantalla de inicio**.
+Ninguna de las dos sirve aquí, por tres razones a la vez: **siguen exigiendo la
+cuenta de pago**, exigen una entidad constituida en la Unión Europea, y solo
+funcionan **dentro de la UE** — Guinea Ecuatorial no lo está, así que en Malabo
+y en Bata no aplican de ninguna forma.
 
-Queda con su icono, a pantalla completa y funcionando sin conexión. Para el
-usuario es indistinguible de una app instalada.
-
-### Qué recomiendo
-
-Deja el iPad para cuando haya clientes que lo pidan. Los 99 €/año se pagan
-solos con una venta, pero pagarlos antes de tener a quién vendérselo es dinero
-parado. El proyecto ya está montado: el día que quieras, es sacar la cuenta y
-añadir los certificados.
+Esto lo escribo con la información que tengo y las condiciones de Apple cambian
+a menudo; si algún día importa de verdad, hay que mirarlo en su web antes de
+decidir nada. Pero el resumen práctico no cambia: **para iPhone, Safari.**
 
 ## Compilarlo en tu ordenador (si alguna vez lo necesitas)
 

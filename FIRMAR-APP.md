@@ -125,9 +125,23 @@ solo compran una pantalla azul menos.
 
 ---
 
-## 3. iPad — 99 €/año, obligatorio
+## 3. iPhone y iPad — 99 €/año, y hoy no hace falta
 
-Aquí no hay atajo. Sin firma, el `.ipa` no entra en el iPad de ninguna manera.
+> **Esta sección está en pausa.** El trabajo que compilaba el `.ipa` se ha
+> quitado del flujo de GitHub, así que los secretos de esta sección **no los
+> lee nadie ahora mismo**: ponerlos no hace nada.
+>
+> En iPhone y iPad la aplicación se instala desde Safari, gratis y en dos
+> toques, y por ese camino además se actualiza sola por la red — cosa que con
+> un `.ipa` no pasaría. Está explicado en
+> **[INSTALAR-APP.md](INSTALAR-APP.md)**.
+>
+> Lo que sigue se conserva para el día que un cliente pida un `.ipa` de verdad
+> y pague la cuenta. Entonces hay que recuperar el trabajo `ios` del historial
+> de git (`.github/workflows/app.yml`, commit `3059446`) **y además** seguir
+> estos pasos: solo con los secretos no basta.
+
+Sin firma, el `.ipa` no entra en el iPad de ninguna manera.
 
 ### Lo que hay que sacar
 
