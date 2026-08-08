@@ -1380,7 +1380,11 @@
       }
 
       const bucket = Store.bucket();
-      bucket.ventas.push({
+      // La venta va a una variable antes de guardarse porque su identificador
+      // hace falta justo después, para que cada salida de almacén sepa de qué
+      // cobro viene. Empujarla suelta al montón deja el `venta.id` de abajo
+      // apuntando a nada, y entonces revienta el cobro entero.
+      const venta = {
         id: S.uid('vta'),
         concepto: lines.length === 1 ? lines[0].nombre : `Venta TPV · ${lines.length} artículos`,
         importe: total,
@@ -1390,7 +1394,8 @@
         items: lines.map((item) => ({ ...item })),
         createdBy: Store.user.id,
         createdAt: new Date().toISOString(),
-      });
+      };
+      bucket.ventas.push(venta);
 
       // Cada salida se apunta en el libro en vez de reescribir el número: dos
       // cajas cobrando a la vez suman sus dos apuntes, y ninguna pisa a la otra.

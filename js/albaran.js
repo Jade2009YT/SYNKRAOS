@@ -80,6 +80,20 @@ const Albaran = (() => {
     // Enderezar y ampliar al doble: el reconocimiento acierta bastante más
     // con letra grande, y a estas alturas la imagen ya es blanco y negro, así
     // que ampliar no inventa nada.
+    // PENDIENTE: el lienzo se dimensiona a la foto sin girar, así que al
+    // enderezar se recortan las esquinas. En teoría, a los 6º del tope se
+    // pierde una banda por cada lado, justo donde caen el concepto y el
+    // importe.
+    //
+    // Se probó a dimensionarlo a la caja ya girada y la única foto real que
+    // hay de muestra salió PEOR: pasó de cuadrar seis cuentas a cuadrar
+    // cinco. Con una sola muestra no se puede saber si el cambio es malo o
+    // si esa foto es un caso particular, así que se deja como estaba: tocar
+    // el preprocesado a ciegas es empeorar la lectura de todos los clientes
+    // para arreglar un caso que nadie ha visto todavía.
+    //
+    // Para retomarlo hacen falta varias fotos de albarán torcidas de verdad
+    // en `pruebas/muestras/`, y decidir con los números delante.
     const final = document.createElement('canvas');
     final.width = ancho * 2;
     final.height = alto * 2;

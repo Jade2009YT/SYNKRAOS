@@ -73,11 +73,19 @@ const Facturacion = (() => {
    */
   function huellaDe(registro) {
     const importe = (Number(registro.importe) || 0).toFixed(2);
+    // `tipo`, `refiere` y `ventaId` entran en la huella además del importe.
+    // Si no entraran, la cadena seguiría cuadrando después de convertir una
+    // anulación en un alta o de reapuntarla a otra venta: se podría hacer
+    // desaparecer una devolución sin que `verificar()` dijera nada, que es
+    // justo lo que esta cadena existe para impedir.
     const cuerpo = [
       registro.nifEmisor || '',
       registro.numSerie || '',
       registro.fecha || '',
       importe,
+      registro.tipo || '',
+      registro.refiere || '',
+      registro.ventaId || '',
       registro.hashAnterior || '',
     ].join('|');
     return S.sha256Hex(cuerpo).toUpperCase();
@@ -112,7 +120,12 @@ const Facturacion = (() => {
       numSerie: `${serie}-${anio}/${String(numero).padStart(6, '0')}`,
       nifEmisor: business?.nif || '',
       fecha: fechaAeat(venta.fecha || S.today()),
-      importe: Number(venta.total ?? venta.importe) || 0,
+      // `base` y no `importe`: en un cobro de mesa, `importe` es base más
+      // propina, y la propina es del personal, no facturación del negocio.
+      // Declararla aquí sería declarar como ingreso un dinero que no lo es.
+      // `importe` solo cuando no hay base, que es el caso de las ventas de
+      // TPV, donde no hay propina que separar.
+      importe: Number(venta.base ?? venta.importe) || 0,
       hashAnterior: anterior ? anterior.hash : '',
       at: new Date().toISOString(),
     };
@@ -144,7 +157,9 @@ const Facturacion = (() => {
       numSerie: original?.numSerie || '',
       nifEmisor: business?.nif || '',
       fecha: fechaAeat(S.today()),
-      importe: original ? original.importe : Number(venta.total ?? venta.importe) || 0,
+      // Mismo criterio que en el alta: sin propina. Cuando hay original se
+      // copia su importe, que ya salió de aquí.
+      importe: original ? original.importe : Number(venta.base ?? venta.importe) || 0,
       motivo,
       hashAnterior: anterior ? anterior.hash : '',
       at: new Date().toISOString(),
@@ -177,7 +192,12 @@ const Facturacion = (() => {
     const cursor = Number(bucket._facturaCursor) || 0;
     for (let i = cursor; i < bucket.ventas.length; i += 1) {
       const venta = bucket.ventas[i];
-      if (venta && !venta.registroFacturaId) altaDe(bucket, venta, business);
+      // Una venta anulada antes de llegar a facturarse no se factura ahora.
+      // Pasaba cuando el negocio todavía no tenía NIF: las ventas se
+      // acumulaban sin registro, y si uno se anulaba por el camino, al
+      // rellenar el NIF se le emitía factura con número y QR a un cobro que
+      // ya no existía. Se emitía una factura de algo devuelto.
+      if (venta && !venta.registroFacturaId && !venta.anulada) altaDe(bucket, venta, business);
     }
     bucket._facturaCursor = bucket.ventas.length;
   }

@@ -1656,10 +1656,24 @@ const Store = (() => {
     const bucket = ensureBusinessData(currentBusiness?.id);
     if (!bucket) return null;
 
+    const ficha = bucket.productos.find((p) => p.id === productoId);
+
     const movimiento = {
       id: S.uid('mov'),
       productoId: String(productoId),
       delta: cantidad,
+      // El nombre y el coste se copian tal como estaban al apuntar, no se
+      // consultan luego. Son dos cosas distintas:
+      //
+      //   · El coste, porque una merma vale lo que costaba ENTONCES. Si el
+      //     proveedor sube el marisco, la rotura del mes pasado no puede
+      //     encarecerse sola: se falsearían las cuentas hacia atrás.
+      //   · El nombre, para que el libro siga siendo legible aunque el
+      //     producto se renombre o se borre de la carta.
+      //
+      // Es el mismo criterio que ya siguen las líneas de una comanda.
+      nombre: ficha?.nombre || '',
+      coste: Number(ficha?.coste) || 0,
       motivo: MOTIVOS_MOVIMIENTO[motivo] ? motivo : 'ajuste',
       referencia: referencia ? String(referencia) : null,
       at: new Date().toISOString(),

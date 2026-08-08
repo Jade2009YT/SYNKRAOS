@@ -76,10 +76,18 @@ const Pagos = (() => {
   function aparatoCapaz() {
     const esNativo = Boolean(window.Capacitor?.isNativePlatform?.());
     const esAndroid = window.Capacitor?.getPlatform?.() === 'android';
-    // NDEFReader existe también en Chrome de escritorio sin NFC de verdad;
-    // no basta para afirmar que hay lector, pero su ausencia sí descarta.
-    const podriaHaberNfc = 'NDEFReader' in window || esNativo;
-    return esNativo && esAndroid && podriaHaberNfc;
+    // Aquí NO se mira `NDEFReader`, y merece explicación porque parece que
+    // debería mirarse.
+    //
+    // `NDEFReader` es Web NFC, una API de Chrome para Android que dentro de
+    // un WebView —que es donde corre esta app empaquetada— no se expone. O
+    // sea: en una tablet real con NFC de sobra, no existe. Exigirla dejaría
+    // sin cobro por tarjeta justo a los aparatos que sí pueden.
+    //
+    // Quien decide de verdad es el plugin nativo, y de eso se ocupa
+    // `disponible()` exigiendo `puente()`. Esta función solo responde a «¿es
+    // esto la clase de aparato que podría?», y para eso basta el sistema.
+    return esNativo && esAndroid;
   }
 
   /**

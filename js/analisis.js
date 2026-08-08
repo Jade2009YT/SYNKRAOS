@@ -167,6 +167,11 @@ const Analisis = (() => {
 
     for (const venta of datos.ventas || []) {
       if (!venta || String(venta.fecha || '') < desde) continue;
+      // Una venta anulada no entró en caja, así que tampoco puede subir la
+      // previsión. Los informes ya la descartan con este mismo filtro; sin
+      // él aquí, una devolución seguía contando durante las doce semanas que
+      // mira la mediana.
+      if (!Store.cuentaEnCaja(venta)) continue;
       // `base` cuando existe: la propina es del personal, no facturación.
       const importe = Number(venta.base ?? venta.importe) || 0;
       porFecha.set(venta.fecha, (porFecha.get(venta.fecha) || 0) + importe);
@@ -235,10 +240,21 @@ const Analisis = (() => {
       (m) => m && m.delta < 0 && SIN_VENTA.has(m.motivo || 'ajuste') && String(m.fecha || '') >= desde
     );
     if (mermas.length) {
-      const valor = redondear(mermas.reduce((s, m) => s + Math.abs(m.delta) * (Number(m.coste) || 0), 0));
+      // El apunte trae su propio coste y su propio nombre, copiados al
+      // hacerlo: una merma vale lo que costaba entonces, no lo que cueste
+      // hoy. La ficha del producto solo se mira para los apuntes viejos,
+      // anteriores a que el libro guardara esos dos campos.
+      const fichaDe = new Map((datos.productos || []).map((p) => [p.id, p]));
+      const costeDe = (m) => Number(m.coste ?? fichaDe.get(m.productoId)?.coste) || 0;
+      const nombreDe = (m) => m.nombre || fichaDe.get(m.productoId)?.nombre || 'Producto borrado';
+
+      const valor = redondear(mermas.reduce((s, m) => s + Math.abs(m.delta) * costeDe(m), 0));
       const unidades = mermas.reduce((s, m) => s + Math.abs(m.delta), 0);
       const porProducto = new Map();
-      for (const m of mermas) porProducto.set(m.nombre, (porProducto.get(m.nombre) || 0) + Math.abs(m.delta));
+      for (const m of mermas) {
+        const nombre = nombreDe(m);
+        porProducto.set(nombre, (porProducto.get(nombre) || 0) + Math.abs(m.delta));
+      }
       const peor = [...porProducto.entries()].sort((a, b) => b[1] - a[1])[0];
 
       lista.push({
@@ -265,7 +281,12 @@ const Analisis = (() => {
     /* — Compras urgentes — */
     const compra = compras(datos);
     const urgentes = compra.lineas.filter((l) => l.urgencia === 'agotado' || l.urgencia === 'critico');
-    if (urgentes.length) {
+    // Con un solo día de ventas no se opina: el ritmo de consumo calculado
+    // sobre una jornada suelta manda comprar por lo que pasó un martes raro.
+    // La pantalla de compras ya se calla en ese caso; este aviso no lo hacía,
+    // y quedaba gritando «urgente» justo encima del texto que dice que aún no
+    // hay datos suficientes.
+    if (urgentes.length && compra.hayHistorial) {
       lista.push({
         tipo: 'urgente',
         icono: '📦',
