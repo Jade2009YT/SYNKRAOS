@@ -165,7 +165,10 @@ mkdirSync('dist', { recursive: true });
 // siempre; la de lanzamiento lleva su sufijo para no pisarla.
 const sufijo = PRODUCCION ? '-produccion' : '';
 writeFileSync(`dist/synkraos${sufijo}.html`, completo);
-if (!PRODUCCION) writeFileSync('dist/embed.html', soloContenido);
+// La variante sin esqueleto se genera en los dos modos. La de producción hace
+// falta para poder enseñar la copia limpia dentro de una página que ya aporta
+// su propio <html>, que es como se revisa antes de entregarla.
+writeFileSync(`dist/embed${sufijo}.html`, soloContenido);
 
 /* ------------------------------------------------- COMPROBACIONES ------ */
 
@@ -218,7 +221,7 @@ const comunes = {
   'el cierre del código': /\}\)\(\);\s*<\/script>/,
 };
 const ok1 = revisar(`dist/synkraos${sufijo}.html`, completo, { ...comunes, 'el doctype': /^<!DOCTYPE html>/ });
-const ok2 = PRODUCCION ? true : revisar('dist/embed.html', soloContenido, comunes);
+const ok2 = revisar(`dist/embed${sufijo}.html`, soloContenido, comunes);
 
 if (!ok1 || !ok2) {
   console.error('\nEl empaquetado no ha salido íntegro.');
