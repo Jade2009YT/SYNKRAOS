@@ -465,8 +465,14 @@ const json = (res, codigo, cuerpo) => {
     'Content-Type': 'application/json; charset=utf-8',
     // La app se sirve desde otra dirección (o desde un archivo), así que el
     // navegador necesita permiso explícito para hablar con el servidor.
+    //
+    // `x-synkra-local` tiene que estar en la lista, y faltaba. Es la cabecera
+    // con la clave del negocio, o sea que va en TODAS las peticiones: sin
+    // permitirla, el navegador ni llega a enviarlas. Se rechazan en el
+    // preflight, antes de salir. Desde una tablet con la app instalada —que
+    // es otra dirección que la del NAS— no habría sincronizado ninguna.
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, x-synkra-local',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Cache-Control': 'no-store',
   });

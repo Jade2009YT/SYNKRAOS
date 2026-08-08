@@ -4224,36 +4224,60 @@
       const actual = Sync.config();
       const values = await S.formModal({
         title: 'Servidor de sincronización',
-        subtitle: 'La caja que está en este local, no en internet',
+        subtitle: 'Dónde se ponen de acuerdo los aparatos de este negocio',
         fields: [
           {
-            name: 'url', label: 'Dirección del servidor', required: true,
-            placeholder: '192.168.1.50',
-            hint: 'La dirección que sale por pantalla al arrancar el servidor. Si no pones puerto, se usa el 8787.',
+            name: 'destino', label: '¿Dónde está el servidor?', type: 'select', required: true,
+            options: [
+              { value: 'local', label: '🏠 En este local (NAS o mini-PC)' },
+              { value: 'supabase', label: '☁️ En Supabase' },
+            ],
+            hint: 'Los dos funcionan igual. Se puede cambiar de uno a otro cuando se quiera sin perder nada: lo que no se haya subido todavía se sube al nuevo.',
           },
           {
-            name: 'clave', label: 'Clave del servidor', type: 'password', required: true,
-            hint: 'La misma con la que se arrancó el servidor. Sin ella no sincroniza: es lo que evita que otro en la misma wifi pueda pedir los datos del negocio.',
+            name: 'url', label: 'Dirección', required: true,
+            placeholder: '192.168.1.50',
+            hint: 'Del NAS: la dirección que sale al arrancarlo (sin puerto se usa el 8787). De Supabase: la del proyecto, https://loquesea.supabase.co',
+          },
+          {
+            name: 'anon', label: 'Clave pública de Supabase', type: 'password',
+            hint: 'Solo para Supabase. Está en Project Settings → API, como «anon public». Déjalo vacío si el servidor está en el local.',
+          },
+          {
+            name: 'clave', label: 'Clave del negocio', type: 'password', required: true,
+            hint: 'Es la que autoriza de verdad, con NAS y con Supabase. Sin ella no sincroniza: es lo que evita que otro pueda pedir los datos del negocio.',
           },
           {
             name: 'activo', label: 'Sincronizar automáticamente cada minuto', type: 'checkbox', value: true,
           },
         ],
-        values: { url: actual.url, clave: actual.clave, activo: actual.activo || !actual.url },
+        values: {
+          destino: actual.destino || 'local',
+          url: actual.url, clave: actual.clave, anon: actual.anon,
+          activo: actual.activo || !actual.url,
+        },
         submitLabel: 'Comprobar y guardar',
         onValidate: async (data) => {
+          // Supabase enruta por la clave pública: sin ella la petición no
+          // llega ni a la función, y el error que sale no lo explica.
+          if (data.destino === 'supabase' && !String(data.anon || '').trim()) {
+            return { anon: 'Con Supabase hace falta la clave pública del proyecto.' };
+          }
+
+          const extra = { destino: data.destino, anon: data.anon };
+
           // No se guarda una dirección sin comprobar antes que hay un servidor
           // al otro lado: si no, el fallo aparece días después y sin pistas.
           try {
-            await Sync.probar(data.url, data.clave);
+            await Sync.probar(data.url, data.clave, extra);
           } catch (error) {
             return { url: error.message };
           }
           // La clave se comprueba de verdad, con una sincronización en seco:
-          // /salud no la pide, así que una clave mal escrita habría pasado el
-          // formulario y roto la sincronización horas después.
+          // una clave mal escrita habría pasado el formulario y roto la
+          // sincronización horas después.
           try {
-            await Sync.probarClave(data.url, data.clave);
+            await Sync.probarClave(data.url, data.clave, extra);
             return null;
           } catch (error) {
             return { clave: error.message };
@@ -4262,7 +4286,13 @@
       });
       if (!values) return;
 
-      Sync.guardarConfig({ url: Sync.normalizarUrl(values.url), clave: values.clave, activo: values.activo });
+      Sync.guardarConfig({
+        destino: values.destino,
+        url: Sync.normalizarUrl(values.url),
+        clave: values.clave,
+        anon: String(values.anon || '').trim(),
+        activo: values.activo,
+      });
       Sync.arrancar();
       Store.logAction('sync_config', Sync.normalizarUrl(values.url));
       commit('Servidor configurado. Se sincronizará en unos segundos.');

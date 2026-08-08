@@ -145,8 +145,22 @@ const Sync = (() => {
   /* --------------------------------------------------- CONFIGURACIÓN --- */
 
   /* `clave` es la del servidor del local. Sin ella el servidor no sincroniza,
-     y así nadie que esté en la misma wifi puede pedir los datos del negocio. */
-  const configDefecto = { url: '', clave: '', activo: false, cursores: {} };
+     y así nadie que esté en la misma wifi puede pedir los datos del negocio.
+
+     `destino` dice CONTRA QUÉ se sincroniza, y es lo que permite empezar con
+     Supabase y pasarse al NAS del local cuando esté montado sin tocar la app:
+
+       'local'    · el servidor del NAS o del mini-PC (servidor/)
+       'supabase' · la función `sincronizar` (supabase/)
+
+     Los dos hablan el mismo contrato a propósito. Lo único que cambia es la
+     dirección y un par de cabeceras, que es de lo que se ocupa `pedir()`.
+
+     `anon` es la clave pública de Supabase. Es pública de verdad —va dentro
+     de la app, así que la tiene cualquiera— y por eso no autoriza nada por sí
+     sola: quien autoriza es `clave`, la del negocio. Las tablas están cerradas
+     con RLS justamente para que esta no sirva para leer nada. */
+  const configDefecto = { destino: 'local', url: '', clave: '', anon: '', activo: false, cursores: {} };
 
   function config() {
     const guardada = S.storage.json(CONFIG_KEY, null);
@@ -180,8 +194,41 @@ const Sync = (() => {
 
   /* ------------------------------------------------------- CONEXIÓN --- */
 
-  async function pedir(ruta, cuerpo, url = config().url, clave = config().clave) {
+  /**
+   * A dónde va cada ruta y con qué cabeceras, según el destino.
+   *
+   * En el NAS las rutas son `/sync` y `/salud`. En Supabase cada función
+   * tiene su propia dirección, y además hay que mandar la clave pública en
+   * `apikey` —es como Supabase enruta la petición al proyecto correcto—.
+   *
+   * Quien AUTORIZA sigue siendo `x-synkra-local`, la clave del negocio, en los
+   * dos casos. La pública de Supabase no abre nada por sí sola.
+   */
+  function destinoDe(ruta, opciones = {}) {
+    const cfg = { ...config(), ...opciones };
+    if (cfg.destino !== 'supabase') {
+      return {
+        url: `${cfg.url}${ruta}`,
+        cabeceras: cfg.clave ? { 'x-synkra-local': cfg.clave } : {},
+      };
+    }
+
+    // `/salud` no tiene función propia: se comprueba que la de sincronizar
+    // responde, que es lo que de verdad importa saber.
+    const funcion = ruta === '/salud' ? 'sincronizar' : ruta.replace(/^\//, '');
+    return {
+      url: `${cfg.url.replace(/\/+$/, '')}/functions/v1/${funcion}`,
+      cabeceras: {
+        ...(cfg.clave ? { 'x-synkra-local': cfg.clave } : {}),
+        ...(cfg.anon ? { apikey: cfg.anon, Authorization: `Bearer ${cfg.anon}` } : {}),
+      },
+    };
+  }
+
+  async function pedir(ruta, cuerpo, url = config().url, clave = config().clave, extra = {}) {
     if (!url) throw new Error('No hay servidor configurado');
+
+    const { url: direccion, cabeceras } = destinoDe(ruta, { url, clave, ...extra });
 
     // Sin límite de tiempo, una tablet fuera de cobertura se quedaría
     // esperando para siempre y el temporizador se acumularía.
@@ -189,11 +236,11 @@ const Sync = (() => {
     const alarma = setTimeout(() => corte.abort(), TIEMPO_MAXIMO_MS);
 
     try {
-      const respuesta = await fetch(`${url}${ruta}`, {
+      const respuesta = await fetch(direccion, {
         method: cuerpo ? 'POST' : 'GET',
         headers: {
           ...(cuerpo ? { 'Content-Type': 'application/json' } : {}),
-          ...(clave ? { 'x-synkra-local': clave } : {}),
+          ...cabeceras,
         },
         body: cuerpo ? JSON.stringify(cuerpo) : undefined,
         signal: corte.signal,
@@ -225,9 +272,21 @@ const Sync = (() => {
     }
   }
 
-  /** Comprueba que hay un servidor de SynkraOS al otro lado. */
-  async function probar(url, clave) {
-    const datos = await pedir('/salud', null, normalizarUrl(url), clave);
+  /**
+   * Comprueba que hay un servidor de SynkraOS al otro lado.
+   *
+   * Contra el NAS se pregunta por `/salud`, que contesta quién es. Supabase no
+   * tiene esa ruta —cada función es una dirección— así que allí se comprueba
+   * lo que de verdad importa: que la función de sincronizar responda y acepte
+   * la clave del negocio. Si contesta, está bien puesta.
+   */
+  async function probar(url, clave, extra = {}) {
+    const destino = extra.destino || config().destino;
+    if (destino === 'supabase') {
+      await probarClave(url, clave, extra);
+      return { servicio: 'SynkraOS', destino: 'supabase' };
+    }
+    const datos = await pedir('/salud', null, normalizarUrl(url), clave, extra);
     if (!datos || datos.servicio !== 'SynkraOS') {
       throw new Error('Ahí hay algo, pero no es un servidor de SynkraOS');
     }
@@ -241,12 +300,13 @@ const Sync = (() => {
    * contesta 401 y se sabe al configurar, no dos días después cuando alguien
    * se da cuenta de que su tablet no sube nada.
    */
-  async function probarClave(url, clave) {
+  async function probarClave(url, clave, extra = {}) {
     await pedir(
       '/sync',
       { businessId: Store.business ? Store.business.id : 'prueba', deviceId: deviceId(), desde: 0, cambios: [] },
       normalizarUrl(url),
-      clave
+      clave,
+      extra
     );
     return true;
   }
