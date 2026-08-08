@@ -72,8 +72,14 @@
       await Store.seedDemoData();
     } else if (vacio) {
       // Instalación de verdad recién puesta: entra únicamente la cuenta del
-      // propietario, sin contraseña de fábrica. Los negocios se dan de alta
-      // después desde el panel global, uno a uno, con su administrador.
+      // propietario. Los negocios se dan de alta después desde el panel
+      // global, uno a uno, con su administrador.
+      await Store.sembrarPropietario();
+    } else if (!modoDemo() && Store.sembradoCaduco()) {
+      // El aparato ya se había instalado, pero nadie llegó a estrenarlo y
+      // mientras tanto la app se actualizó. Se pone al día la cuenta sembrada
+      // en vez de dejar la vieja, que ya no serviría para entrar. Solo ocurre
+      // si no hay absolutamente nada montado: ver `sembradoCaduco`.
       await Store.sembrarPropietario();
     }
 
@@ -6217,13 +6223,30 @@
      * encima del hombro— y si no, la contraseña.
      */
     async function confirmarQueEresTu(motivo) {
-      if (Seguridad.credenciales().length) {
+      const yo = Store.user;
+
+      // Solo TUS huellas, no las del aparato. En una tablet de mostrador hay
+      // varias registradas, y aceptar cualquiera convertía esto en un colador:
+      // bastaba con la huella de un compañero para cambiarle el correo al
+      // dueño aprovechando su sesión abierta.
+      const misHuellas = Seguridad.credenciales().filter((c) => c.dueño === yo.id);
+      if (misHuellas.length) {
         try {
-          if (await Seguridad.abrirConBiometria()) return true;
+          if (await Seguridad.abrirConBiometria(yo.id)) return true;
         } catch (_) {
-          // Si la biometría falla o se cancela, queda la contraseña.
+          // Si falla o se cancela, queda la contraseña.
         }
       }
+
+      // El mismo freno que la pantalla de acceso. Sin él, este cuadro era la
+      // puerta de atrás: se podía probar contraseñas sin límite ni espera,
+      // justo lo que allí está cuidado.
+      const frenado = Store.loginBlockedMinutes(yo.email);
+      if (frenado > 0) {
+        S.toast(`Demasiados intentos. Prueba dentro de ${frenado} min.`, 'error', 6000);
+        return false;
+      }
+
       const valores = await S.formModal({
         title: 'Confirma que eres tú',
         subtitle: motivo,
@@ -6233,8 +6256,12 @@
       });
       if (!valores) return false;
 
-      const vale = await Store.verifyPassword(valores.clave, Store.user.salt, Store.user.passwordHash);
-      if (!vale) S.toast('La contraseña no es correcta.', 'error');
+      const vale = await Store.verifyPassword(valores.clave, yo.salt, yo.passwordHash);
+      Store.recordLoginAttempt(yo.email, vale);
+      if (!vale) {
+        await new Promise((listo) => setTimeout(listo, 600));
+        S.toast('La contraseña no es correcta.', 'error');
+      }
       return vale;
     }
 
@@ -6265,6 +6292,16 @@
     S.action('cuenta:dos-pasos', async () => {
       const usuario = Store.user;
       if (Dosfactores.estadoDe(usuario).activo) return S.toast('Ya la tienes activada.', 'info');
+
+      // Confirmar identidad ANTES de activar, no solo al desactivar.
+      //
+      // Sin esto era la peor de las tres: quien pasara por delante de una
+      // sesión abierta podía atar la verificación a SU móvil y cerrar el
+      // cuadro de los códigos de respaldo sin apuntarlos. Como no hay
+      // servidor, no hay a quién pedir que la quite: el dueño se quedaba
+      // fuera de su cuenta para siempre. Desactivarla, que es menos grave,
+      // sí lo pedía.
+      if (!(await confirmarQueEresTu('Vas a activar la verificación en dos pasos.'))) return;
 
       /*
          El secreto se genera UNA vez y se conserva mientras dure el intento.
@@ -6318,10 +6355,12 @@
       }
 
       const codigos = Dosfactores.nuevosCodigosRespaldo();
+      const sal = Dosfactores.nuevaSal();
       usuario.dosFactores = {
         activo: true,
         secreto,
-        respaldos: await Dosfactores.huellasDe(codigos, Store.semilla()),
+        sal,
+        respaldos: await Dosfactores.huellasDe(codigos, sal),
         gastados: [],
         activadoEl: new Date().toISOString(),
       };
@@ -6354,7 +6393,9 @@
       // Los viejos dejan de valer en cuanto se generan otros. Si no, quien
       // tuviera una copia antigua seguiría pudiendo entrar para siempre.
       const codigos = Dosfactores.nuevosCodigosRespaldo();
-      Store.user.dosFactores.respaldos = await Dosfactores.huellasDe(codigos, Store.semilla());
+      const sal = Dosfactores.nuevaSal();
+      Store.user.dosFactores.sal = sal;
+      Store.user.dosFactores.respaldos = await Dosfactores.huellasDe(codigos, sal);
       Store.user.dosFactores.gastados = [];
       Store.logAction('respaldos_nuevos', `${Store.user.email} generó códigos de respaldo nuevos`);
       await Store.guardarYa();
@@ -6382,9 +6423,23 @@
       if (!valores) return;
 
       const nuevo = String(valores.correo).trim();
-      const yaEsta =
-        Store.data.users.some((u) => u.id !== Store.user.id && S.normalize(u.email) === S.normalize(nuevo)) ||
-        Store.data.synkraUsers.some((u) => u.id !== Store.user.id && S.normalize(u.email) === S.normalize(nuevo));
+      const mismo = (u) => u.id !== Store.user.id && S.normalize(u.email) === S.normalize(nuevo);
+
+      /*
+         El choque se mira DENTRO del mismo negocio, no en toda la instalación.
+
+         La app admite a propósito que un mismo correo esté en varios negocios
+         —es lo que hace `Auth.findBusinessUsers`, y por eso pide el código de
+         negocio cuando pasa—, y las altas de equipo lo comprueban así. Mirarlo
+         aquí en global era más estricto que en el resto: a quien comparte
+         correo con otro local se le impedía corregir el suyo.
+
+         Las cuentas de Synkra sí son únicas en todas partes: no pertenecen a
+         ningún negocio, así que no hay nada que las separe.
+      */
+      const yaEsta = Store.user.businessId
+        ? Store.data.users.some((u) => mismo(u) && u.businessId === Store.user.businessId)
+        : Store.data.synkraUsers.some(mismo);
       if (yaEsta) return S.toast('Ya hay una cuenta con ese correo.', 'error');
 
       const anterior = Store.user.email;

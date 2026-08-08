@@ -97,7 +97,17 @@ const hayPanel = await p.evaluate(() =>
 paso('Ajustes ofrece la verificación en dos pasos', hayPanel);
 
 await p.click('[data-action="cuenta:dos-pasos"]');
-await p.waitForSelector('.modal');
+
+// Antes de nada pide confirmar quién eres. Sin este paso, quien pasara por
+// delante de una sesión abierta podría atar la verificación a SU móvil y
+// dejar al dueño fuera de su cuenta para siempre, porque no hay servidor que
+// pueda quitarla.
+await p.waitForSelector('.modal:has-text("Confirma que eres tú")', { timeout: 8000 });
+paso('activarla pide confirmar quién eres', true);
+await p.fill('#f_clave', 'carlos123');
+await p.click('.modal button[type="submit"]');
+
+await p.waitForSelector('.dosfactores__qr', { timeout: 8000 });
 
 const cuadro = await p.evaluate(() => ({
   hayQr: Boolean(document.querySelector('.dosfactores__qr svg')),
@@ -158,12 +168,12 @@ paso('los respaldos se guardan como huella, no en claro',
 
 const respaldo = await p.evaluate(async (codigo) => {
   const antes = Dosfactores.respaldosDisponibles(Store.user);
-  const primera = await Dosfactores.comprobarEntrada(Store.user, codigo, Store.semilla());
+  const primera = await Dosfactores.comprobarEntrada(Store.user, codigo);
   // Se gasta igual que lo hace el acceso.
   if (primera.ok && primera.tipo === 'respaldo') {
     Store.user.dosFactores.gastados.push(primera.huella);
   }
-  const segunda = await Dosfactores.comprobarEntrada(Store.user, codigo, Store.semilla());
+  const segunda = await Dosfactores.comprobarEntrada(Store.user, codigo);
   return { antes, primera: primera.ok, tipo: primera.tipo, segunda: segunda.ok,
     ahora: Dosfactores.respaldosDisponibles(Store.user) };
 }, respaldos[0]);
@@ -171,6 +181,27 @@ const respaldo = await p.evaluate(async (codigo) => {
 paso('un código de respaldo sirve para entrar', respaldo.primera && respaldo.tipo === 'respaldo');
 paso('pero solo una vez', respaldo.segunda === false);
 paso('y queda uno menos', respaldo.ahora === respaldo.antes - 1, `${respaldo.antes} → ${respaldo.ahora}`);
+
+/* ---- 5. Los respaldos sobreviven a cambiar de tablet ------------------- */
+/*
+   El caso para el que existen: se pierde el móvil Y se cambia de aparato.
+   Si la sal viviera fuera de la cuenta —como estaba al principio, usando la
+   del aparato— al restaurar la copia de seguridad en otra tablet todos los
+   códigos impresos dejarían de valer, justo el día que se necesitan.
+*/
+const sobrevive = await p.evaluate(async (codigo) => {
+  const copia = JSON.parse(JSON.stringify(Store.data));           // lo que se exporta
+  const enOtraTablet = copia.users.find((u) => u.id === Store.user.id)
+    || copia.synkraUsers.find((u) => u.id === Store.user.id);
+  return {
+    laSalViajaConLaCuenta: Boolean(enOtraTablet?.dosFactores?.sal),
+    // Se comprueba contra el objeto restaurado, no contra el vivo.
+    valeEnOtroAparato: (await Dosfactores.comprobarEntrada(enOtraTablet, codigo)).ok,
+  };
+}, respaldos[1]);
+
+paso('la sal de los respaldos viaja dentro de la cuenta', sobrevive.laSalViajaConLaCuenta);
+paso('así que los códigos siguen valiendo tras restaurar en otra tablet', sobrevive.valeEnOtroAparato);
 
 sinErrores('la verificación en dos pasos no suelta ningún error');
 

@@ -4384,7 +4384,7 @@ const Views = (() => {
 
     return section(
       'Mi cuenta',
-      `<dl class="datos">
+      `<dl class="details">
          <div><dt>Nombre</dt><dd>${esc(usuario.name || '—')}</dd></div>
          <div><dt>Correo</dt><dd>${esc(usuario.email || '—')}</dd></div>
        </dl>

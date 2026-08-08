@@ -249,13 +249,29 @@ const Dosfactores = (() => {
   const normalizarRespaldo = (codigo) =>
     String(codigo || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
 
-  async function huellaRespaldo(codigo, semilla) {
-    return S.sha256Hex(`respaldo|${semilla}|${normalizarRespaldo(codigo)}`);
+  /**
+   * Una sal propia para los códigos de respaldo, guardada CON la cuenta.
+   *
+   * Antes se usaba la semilla del aparato, y eso los rompía justo cuando
+   * hacían falta: esa semilla vive aparte y no entra en la copia de
+   * seguridad, así que al restaurar en una tablet nueva —el caso del móvil
+   * perdido o el aparato roto— todos los códigos impresos dejaban de valer.
+   *
+   * Yendo dentro de `dosFactores`, viajan con la cuenta a donde vaya.
+   */
+  function nuevaSal() {
+    const bytes = new Uint8Array(16);
+    window.crypto.getRandomValues(bytes);
+    return aBase32(bytes);
   }
 
-  async function huellasDe(codigos, semilla) {
+  async function huellaRespaldo(codigo, sal) {
+    return S.sha256Hex(`respaldo|${sal}|${normalizarRespaldo(codigo)}`);
+  }
+
+  async function huellasDe(codigos, sal) {
     const huellas = [];
-    for (const codigo of codigos) huellas.push(await huellaRespaldo(codigo, semilla));
+    for (const codigo of codigos) huellas.push(await huellaRespaldo(codigo, sal));
     return huellas;
   }
 
@@ -269,6 +285,7 @@ const Dosfactores = (() => {
       secreto: cfg?.secreto || null,
       respaldos: Array.isArray(cfg?.respaldos) ? cfg.respaldos : [],
       gastados: Array.isArray(cfg?.gastados) ? cfg.gastados : [],
+      sal: cfg?.sal || null,
       activadoEl: cfg?.activadoEl || null,
     };
   }
@@ -286,14 +303,17 @@ const Dosfactores = (() => {
    * hay que decírselo al dueño —le quedan menos— y hay que marcarlo para que
    * no valga dos veces.
    */
-  async function comprobarEntrada(usuario, codigo, semilla) {
+  // La sal sale de la propia cuenta, no la pasa quien llama: así no hay forma
+  // de comprobar un código con una sal distinta de la que lo generó.
+  async function comprobarEntrada(usuario, codigo) {
     const estado = estadoDe(usuario);
     if (!estado.activo) return { ok: true, tipo: 'no-hace-falta' };
 
     if (await verificar(estado.secreto, codigo)) return { ok: true, tipo: 'aplicacion' };
+    if (!estado.sal) return { ok: false, tipo: null };
 
     // Los de respaldo llevan guion, pero se acepta escrito de cualquier forma.
-    const huella = await huellaRespaldo(codigo, semilla);
+    const huella = await huellaRespaldo(codigo, estado.sal);
     const indice = estado.respaldos.indexOf(huella);
     if (indice >= 0 && !estado.gastados.includes(huella)) {
       return { ok: true, tipo: 'respaldo', huella, quedan: respaldosDisponibles(usuario) - 1 };
@@ -311,6 +331,7 @@ const Dosfactores = (() => {
     segundosRestantes,
     verificar,
     nuevosCodigosRespaldo,
+    nuevaSal,
     huellasDe,
     huellaRespaldo,
     normalizarRespaldo,

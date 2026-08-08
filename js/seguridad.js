@@ -147,6 +147,14 @@ const Seguridad = (() => {
       publicKey: aB64url(spki),
       alg,
       etiqueta: etiqueta || 'Empleado',
+      // De quién es esta huella.
+      //
+      // Para desbloquear la tablet da igual —cualquiera de las registradas
+      // vale, que es lo que se quiere en un mostrador—, pero para confirmar
+      // «soy yo» antes de tocar una cuenta NO da igual: sin esto, la huella
+      // de la cajera servía para cambiarle el correo al dueño en su sesión
+      // abierta. Ver `abrirConBiometria(soloDe)`.
+      dueño: Store.user?.id || null,
       createdAt: new Date().toISOString(),
     };
     const lista = credenciales();
@@ -207,9 +215,26 @@ const Seguridad = (() => {
    * generar (no una respuesta reutilizada), y que el chip haya confirmado a la
    * persona (el bit «user verified»). Si algo de eso falla, no se abre.
    */
-  async function abrirConBiometria() {
-    const lista = credenciales();
-    if (!lista.length) throw new Error('No hay ninguna huella registrada en este aparato.');
+  /**
+   * @param soloDe  Identificador de usuario. Si viene, solo se aceptan las
+   *                huellas suyas. Sin él vale cualquiera de las del aparato.
+   *
+   * La diferencia importa. Para abrir la tablet vale cualquier huella de las
+   * registradas: es un mostrador y la usa quien esté. Para confirmar que eres
+   * TÚ antes de tocar tu cuenta, no: ahí hay que exigir la tuya, o la huella
+   * de un compañero valdría para cambiarte el correo aprovechando que dejaste
+   * la sesión abierta.
+   */
+  async function abrirConBiometria(soloDe = null) {
+    const todas = credenciales();
+    const lista = soloDe ? todas.filter((c) => c.dueño === soloDe) : todas;
+    if (!lista.length) {
+      throw new Error(
+        soloDe
+          ? 'No tienes ninguna huella tuya registrada en este aparato.'
+          : 'No hay ninguna huella registrada en este aparato.'
+      );
+    }
 
     const reto = window.crypto.getRandomValues(new Uint8Array(32));
     const retoB64 = aB64url(reto);

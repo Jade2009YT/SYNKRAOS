@@ -131,6 +131,59 @@ paso('el botón de alta de negocio abre su formulario', true);
   paso('que también estrena contraseña en su primer acceso', creado.adminDebePonerClave);
 }
 
+/* ---------- 4. Una instalación sin estrenar se pone al día sola --------- */
+/*
+   El caso real: la tablet se prepara, se queda en un cajón, y la app se
+   actualiza antes de entregarla. Como ya había una cuenta, antes no se
+   volvía a sembrar y se quedaba la vieja para siempre: el correo nuevo no
+   entraba y parecía que la app estaba rota.
+
+   Pero solo si NADIE ha empezado a montar nada. Eso es lo segundo que se
+   comprueba aquí, y es lo que impide que esto se convierta en un borrado.
+*/
+
+// Se deja el aparato como estaba antes de esta versión: cuenta vieja, sin
+// estrenar y sin nada montado.
+await p.evaluate(() => {
+  const d = Store.data;
+  d.businesses = [];
+  d.users = [];
+  d.synkraUsers = [{
+    id: 'usr_viejo', name: 'Álvaro Rodrigo', email: 'alvaro@synkra.es',
+    role: 'synkra_admin', propietario: true, sembradoAuto: true,
+    createdAt: new Date().toISOString(),
+  }];
+  return Store.guardarYa();
+});
+await p.reload({ waitUntil: 'domcontentloaded' });
+await p.waitForTimeout(1600);
+
+const puestaAlDia = await p.evaluate(() => Store.data.synkraUsers.map((u) => u.email));
+paso('una instalación sin estrenar se pone al día con la cuenta nueva',
+  puestaAlDia.length === 1 && puestaAlDia[0] === 'synkraos@gmail.com', puestaAlDia.join(', '));
+
+// Y ahora al revés: alguien que YA usó el aparato no puede perder su trabajo.
+await p.evaluate(() => {
+  const d = Store.data;
+  d.synkraUsers = [{
+    id: 'usr_suyo', name: 'Álvaro Rodrigo', email: 'otro@correo.es',
+    role: 'synkra_admin', propietario: true, salt: 'aa', passwordHash: 'bb',
+    createdAt: new Date().toISOString(),
+  }];
+  d.businesses = [{ id: 'REST-009', code: 'REST-009', name: 'Su restaurante', type: 'restaurante', modules: [], config: {} }];
+  return Store.guardarYa();
+});
+await p.reload({ waitUntil: 'domcontentloaded' });
+await p.waitForTimeout(1600);
+
+const intacto = await p.evaluate(() => ({
+  correos: Store.data.synkraUsers.map((u) => u.email),
+  negocios: Store.data.businesses.length,
+}));
+paso('pero una instalación ya en uso no se toca',
+  intacto.correos[0] === 'otro@correo.es' && intacto.negocios === 1,
+  `${intacto.correos.join(', ')} · ${intacto.negocios} negocio`);
+
 sinErrores('la instalación limpia no suelta ningún error');
 
 await cerrar();

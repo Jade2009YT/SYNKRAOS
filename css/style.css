@@ -2530,6 +2530,13 @@ body.tv-mode .view { padding: 0; gap: 0; }
   border-left-color: var(--warn);
   background: color-mix(in srgb, var(--warn) 10%, transparent);
 }
+/* Hacía falta para el aviso de «verificación activada»: sin definirla salía
+   en gris neutro, o sea igual que una advertencia, que es lo contrario. */
+.aviso--ok {
+  color: var(--ok);
+  border-left-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+}
 
 .rent { display: grid; gap: 8px; }
 .rent__fila {

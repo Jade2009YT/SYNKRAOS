@@ -113,7 +113,12 @@ const Auth = (() => {
       submitLabel: 'Entrar',
       fields: [
         {
-          name: 'codigo', label: 'Código', type: 'text', required: true, autofocus: true,
+          // El nombre del campo distingue este cuadro del de activarla en
+          // Ajustes. Los borradores de formulario se guardan por título y
+          // campo, así que llamándose los dos `codigo` compartían borrador: un
+          // código caducado de un intento de acceso abandonado aparecía escrito
+          // al ir a activar la verificación, y daba un error incomprensible.
+          name: 'codigoAcceso', label: 'Código', type: 'text', required: true, autofocus: true,
           placeholder: '000000',
           hint: `Si has perdido el móvil, escribe aquí uno de tus códigos de respaldo (te quedan ${quedan}).`,
         },
@@ -121,7 +126,7 @@ const Auth = (() => {
     });
     if (!valores) return false;
 
-    const resultado = await Dosfactores.comprobarEntrada(user, valores.codigo, Store.semilla());
+    const resultado = await Dosfactores.comprobarEntrada(user, valores.codigoAcceso);
     if (!resultado.ok) {
       Store.recordLoginAttempt(user.email, false);
       await castigo();
@@ -190,6 +195,10 @@ const Auth = (() => {
           return;
         }
         if (!(await superaDosPasos(synkraUser))) return;
+
+        // Ya la ha estrenado: a partir de ahora es su cuenta, y una
+        // actualización de la app no puede volver a sembrarla encima.
+        Store.estrenarCuentaSembrada(synkraUser);
 
         Store.recordLoginAttempt(email, true);
         Store.user = synkraUser;

@@ -2511,11 +2511,44 @@ const Store = (() => {
         passwordHash: hash,
         role: 'synkra_admin',
         propietario: true,
+        // Marca de «esta cuenta la puso la instalación, nadie la ha usado
+        // todavía». Se quita en cuanto se entra con ella. Ver `sembradoCaduco`.
+        sembradoAuto: true,
         createdAt: new Date().toISOString(),
       },
     ];
     await guardarYa();
     return data.synkraUsers[0];
+  }
+
+  /**
+   * ¿La cuenta sembrada es de una versión anterior y nadie la ha estrenado?
+   *
+   * Pasa al actualizar la app sobre un aparato donde ya se instaló pero aún no
+   * se hizo nada: la tablet que se preparó, se dejó en un cajón y se actualizó
+   * antes de entregarla. Como ya había una cuenta, no se volvía a sembrar y se
+   * quedaba la vieja para siempre — con lo cual el correo nuevo no entraba y
+   * parecía que la app estaba rota.
+   *
+   * Las condiciones son deliberadamente estrictas: ningún negocio dado de
+   * alta, ninguna cuenta de negocio, una sola cuenta de Synkra, y que siga
+   * marcada como recién sembrada. Si alguien ha entrado alguna vez o ha
+   * empezado a montar algo, aquí no se toca nada.
+   */
+  function sembradoCaduco() {
+    if (data.businesses.length || data.users.length) return false;
+    if (data.synkraUsers.length !== 1) return false;
+    const unico = data.synkraUsers[0];
+    if (!unico.sembradoAuto) return false;
+    return unico.email !== PROPIETARIO.email || unico.passwordHash !== PROPIETARIO.hash;
+  }
+
+  /** Se llama al entrar: a partir de aquí la cuenta ya es del dueño, no del instalador. */
+  function estrenarCuentaSembrada(usuario) {
+    if (!usuario || !usuario.sembradoAuto) return false;
+    delete usuario.sembradoAuto;
+    save();
+    return true;
   }
 
   async function seedDemoData() {
@@ -3024,7 +3057,7 @@ const Store = (() => {
     get tarifa() { return data.tarifa; },
 
     // Ciclo de vida
-    cargar, save, guardarYa, seedDemoData, sembrarPropietario,
+    cargar, save, guardarYa, seedDemoData, sembrarPropietario, sembradoCaduco, estrenarCuentaSembrada,
     pedirTurno, tieneTurno, alPerderTurno, soltarTurno, normalizeData, normalizeBusiness, ensureBusinessData,
     vaciarPendiente, medirCapacidad, borrarTodo,
     installSalesKit,
