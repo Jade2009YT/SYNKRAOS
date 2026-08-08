@@ -135,70 +135,100 @@ paso('con sus datos completos, no a medias',
 
 /* ---------------- 2. EL DINERO: cobrar en la sala se ve en la oficina --- */
 /*
-   Esto es lo que estaba roto y nadie veía. `cobrarCuenta` no avisaba a la
-   sincronización, así que el cobro se quedaba dentro de la tablet: en el otro
-   aparato la mesa seguía ocupada y debiendo, y el siguiente camarero la
-   volvía a cobrar. Cobrarle dos veces al cliente.
+   Aquí se toca la aplicación como la toca un camarero: pulsando los botones.
+
+   La versión anterior de esta prueba montaba la comanda llamando a
+   `Store.touch` a mano, y eso la volvía inútil justo donde más falta hacía:
+   avisar a la sincronización es EXACTAMENTE lo que los botones no hacían.
+   La prueba pasaba en verde sobre un flujo roto, porque hacía por su cuenta
+   el paso que faltaba.
+
+   Regla que sale de aquí: una prueba de sincronización tiene que entrar por
+   la misma puerta que la persona. Si se salta el manejador, no prueba el
+   manejador.
 */
 
-const mesa = await sala.pagina.evaluate(() => {
-  const m = Store.bucket().mesas.find((x) => x.estado === 'libre');
-  const prd = Store.bucket().productos.find((x) => x.nombre === 'Croquetas caseras');
-  const pedido = Store.abrirPedidoMesa
-    ? null
-    : Store.crearPedidoMesa?.(m.id, [{ productId: prd.id, cantidad: 2 }]);
-  return { id: m.id, numero: m.numero, pedido: Boolean(pedido) };
-});
+await sala.pagina.click('.nav-item[data-view="mesas"]');
+await sala.pagina.waitForTimeout(400);
 
-// Se hace por la vía normal de la app: abrir cuenta con una comanda y cobrar.
-const cobro = await sala.pagina.evaluate((mesaId) => {
-  const datos = Store.bucket();
-  const mesa = datos.mesas.find((m) => m.id === mesaId);
-  const prd = datos.productos.find((x) => x.nombre === 'Croquetas caseras');
+const libre = await sala.pagina.evaluate(() =>
+  Store.bucket().mesas.find((m) => m.estado === 'libre')?.id || null);
 
-  // Comanda: abre cuenta en la mesa.
-  const cuentaId = S.uid('cta');
-  mesa.estado = 'ocupada';
-  mesa.cuentaId = cuentaId;
-  Store.touch('mesas', mesa);
+await sala.pagina.click(`.plano__mesa[data-id="${libre}"], .table[data-id="${libre}"]`);
+await sala.pagina.waitForTimeout(300);
+await sala.pagina.click(`[data-action="mesas:order"][data-id="${libre}"]`);
+await sala.pagina.waitForSelector('.modal');
 
-  const pedido = {
-    id: S.uid('ped'), mesaId, cuentaId, fecha: S.today(), hora: S.nowTime(),
-    items: [{ productId: prd.id, nombre: prd.nombre, precio: prd.precio, cantidad: 2, pagadas: 0 }],
-  };
-  datos.pedidos.push(pedido);
-  Store.touch('pedidos', pedido);
-  Store.guardarYa();
+const croquetas = await sala.pagina.evaluate(() =>
+  Store.bucket().productos.find((x) => x.nombre === 'Croquetas caseras').id);
+await sala.pagina.fill(`#f_p_${croquetas}`, '2');
+await sala.pagina.click('.modal button[type="submit"]');
+await sala.pagina.waitForTimeout(600);
 
-  const antes = Store.cuentaMesa(mesaId);
-  const resultado = Store.cobrarCuenta(mesaId, { importe: antes.pendiente, metodo: 'efectivo', propina: 0 });
-  Store.guardarYa();
-  return { pendienteAntes: antes.pendiente, cerrada: resultado?.cerrada, ventaId: resultado?.venta?.id };
-}, mesa.id);
+// La comanda tiene que viajar ANTES de cobrarla: mientras la mesa está
+// ocupada, el resto de aparatos tienen que verla ocupada. Si no, otro
+// camarero sienta a alguien encima.
+await sincronizar(sala);
+await sincronizar(oficina);
 
-paso('la sala cobra la mesa entera', cobro.cerrada === true, `${cobro.pendienteAntes} € cobrados`);
+const mesaEnOficina = await oficina.pagina.evaluate((id) => {
+  const m = Store.bucket().mesas.find((x) => x.id === id);
+  const cuenta = Store.cuentaMesa(id);
+  return { estado: m?.estado, pendiente: cuenta.pendiente, lineas: cuenta.lineas.length };
+}, libre);
+
+paso('la comanda llega a la oficina antes de cobrarse',
+  mesaEnOficina.lineas > 0, `${mesaEnOficina.lineas} líneas`);
+paso('y allí la mesa se ve ocupada, no libre',
+  mesaEnOficina.estado === 'ocupada', `estado ${mesaEnOficina.estado}`);
+paso('con su deuda al día', mesaEnOficina.pendiente === 19, `${mesaEnOficina.pendiente} €`);
+
+// Ahora se cobra, también por el botón.
+await sala.pagina.click(`[data-action="mesas:cobrar"][data-id="${libre}"]`);
+await sala.pagina.waitForSelector('.modal');
+await sala.pagina.selectOption('#f_metodo', 'tarjeta');
+await sala.pagina.click('.modal button[type="submit"]');
+await sala.pagina.waitForTimeout(700);
 
 await sincronizar(sala);
 await sincronizar(oficina);
 
-const vistoEnOficina = await oficina.pagina.evaluate((datos) => {
+const trasCobrar = await oficina.pagina.evaluate((id) => {
   const b = Store.bucket();
-  const mesa = b.mesas.find((m) => m.id === datos.mesaId);
+  const m = b.mesas.find((x) => x.id === id);
   return {
-    estadoMesa: mesa?.estado,
-    cuentaAbierta: Boolean(mesa?.cuentaId),
-    pendiente: Store.cuentaMesa(datos.mesaId).pendiente,
-    tieneLaVenta: b.ventas.some((v) => v.id === datos.ventaId),
+    estado: m?.estado,
+    pendiente: Store.cuentaMesa(id).pendiente,
+    ventasDeLaMesa: b.ventas.filter((v) => v.mesaId === id).length,
   };
-}, { mesaId: mesa.id, ventaId: cobro.ventaId });
+}, libre);
 
-paso('la venta llega a la oficina', vistoEnOficina.tieneLaVenta);
-paso('y la mesa aparece libre allí también',
-  vistoEnOficina.estadoMesa === 'libre' && !vistoEnOficina.cuentaAbierta,
-  `estado ${vistoEnOficina.estadoMesa}`);
-// El que de verdad importa: si esto falla, el segundo camarero cobra otra vez.
-paso('sin quedar nada pendiente que se pudiera cobrar dos veces',
-  vistoEnOficina.pendiente === 0, `${vistoEnOficina.pendiente} € pendientes`);
+paso('el cobro llega a la oficina', trasCobrar.ventasDeLaMesa === 1,
+  `${trasCobrar.ventasDeLaMesa} ventas`);
+paso('y la mesa queda libre allí también', trasCobrar.estado === 'libre', `estado ${trasCobrar.estado}`);
+paso('sin nada pendiente que otro pudiera cobrar dos veces',
+  trasCobrar.pendiente === 0, `${trasCobrar.pendiente} €`);
+
+/* --------------- 2b. Una venta del TPV también tiene que viajar --------- */
+
+await sala.pagina.click('.nav-item[data-view="pos"]');
+await sala.pagina.waitForTimeout(400);
+
+const ventasAntes = await oficina.pagina.evaluate(() => Store.bucket().ventas.length);
+
+await sala.pagina.click('.pos-product');
+await sala.pagina.click('[data-action="pos:pay"][data-method="efectivo"]');
+await sala.pagina.waitForSelector('.modal');
+await sala.pagina.fill('#f_entregado', '500');
+await sala.pagina.click('.modal button[type="submit"]');
+await sala.pagina.waitForTimeout(700);
+
+await sincronizar(sala);
+await sincronizar(oficina);
+
+const ventasDespues = await oficina.pagina.evaluate(() => Store.bucket().ventas.length);
+paso('una venta del TPV llega a la oficina', ventasDespues === ventasAntes + 1,
+  `${ventasAntes} → ${ventasDespues}`);
 
 /* ------------------- 3. El stock se suma, no se pisa -------------------- */
 /*

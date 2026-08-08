@@ -1105,7 +1105,7 @@
       });
       if (!values) return;
 
-      Store.bucket()[agendaCollection()].push({ id: S.uid('agd'), ...values, createdAt: new Date().toISOString() });
+      addTo(agendaCollection(), { id: S.uid('agd'), ...values, createdAt: new Date().toISOString() });
       Store.logAction('agenda_create', `${label()} de ${values.cliente}`);
       commit(`${S.capitalize(label())} creada`);
 
@@ -1128,7 +1128,7 @@
       });
       if (!values) return;
 
-      Object.assign(item, values, { updatedAt: new Date().toISOString() });
+      editIn(collection, item, values);
       commit('Cambios guardados');
     });
 
@@ -1184,7 +1184,7 @@
       });
       if (!values) return;
 
-      Store.bucket().ventas.push({
+      addTo('ventas', {
         id: S.uid('vta'),
         ...values,
         fecha: S.today(),
@@ -1415,7 +1415,7 @@
         createdBy: Store.user.id,
         createdAt: new Date().toISOString(),
       };
-      bucket.ventas.push(venta);
+      addTo('ventas', venta);
 
       // Cada salida se apunta en el libro en vez de reescribir el número: dos
       // cajas cobrando a la vez suman sus dos apuntes, y ninguna pisa a la otra.
@@ -1510,7 +1510,7 @@
       if (!values) return;
 
       const nuevo = { id: S.uid('prd'), ...values, stock: 0, createdAt: new Date().toISOString() };
-      Store.bucket().productos.push(nuevo);
+      addTo('productos', nuevo);
       Store.touch('productos', nuevo);
       // Las existencias con las que se da de alta son el primer apunte de su
       // libro, no un número escrito en la ficha.
@@ -1713,7 +1713,7 @@
         onValidate: shiftValidator,
       });
       if (!values) return;
-      Store.bucket().turnos.push({ id: S.uid('trn'), ...values, createdAt: new Date().toISOString() });
+      addTo('turnos', { id: S.uid('trn'), ...values, createdAt: new Date().toISOString() });
       commit('Turno creado');
     });
 
@@ -1728,7 +1728,7 @@
         onValidate: shiftValidator,
       });
       if (!values) return;
-      Object.assign(turno, values);
+      editIn('turnos', turno, values);
       commit('Turno actualizado');
     });
 
@@ -1771,7 +1771,7 @@
       if (!values) return;
 
       const adjunto = await readAttachment(values.archivo);
-      Store.bucket().contratos.push({
+      addTo('contratos', {
         id: S.uid('ctr'),
         userId: values.userId,
         tipo: values.tipo,
@@ -1823,7 +1823,7 @@
     S.action('servicios:new', async () => {
       const values = await S.formModal({ title: 'Nuevo servicio', fields: serviceFields, values: { precio: 0, duracion: 30 }, submitLabel: 'Crear servicio' });
       if (!values) return;
-      Store.bucket().servicios.push({ id: S.uid('srv'), ...values, activo: true, createdAt: new Date().toISOString() });
+      addTo('servicios', { id: S.uid('srv'), ...values, activo: true, createdAt: new Date().toISOString() });
       commit('Servicio creado');
     });
 
@@ -1832,7 +1832,7 @@
       if (!servicio) return;
       const values = await S.formModal({ title: 'Editar servicio', fields: serviceFields, values: servicio, submitLabel: 'Guardar cambios' });
       if (!values) return;
-      Object.assign(servicio, values);
+      editIn('servicios', servicio, values);
       commit('Servicio actualizado');
     });
 
@@ -1871,7 +1871,7 @@
       const firma = await pedirFirma('Firma de entrada');
       if (!firma) return;
 
-      Store.bucket().fichajes.push({
+      addTo('fichajes', {
         id: S.uid('fch'),
         userId: Store.user.id,
         fecha: S.today(),
@@ -1909,6 +1909,8 @@
       fichaje.horaSalida = S.nowTime();
       fichaje.firmaSalida = firma;
       fichaje.salidaAt = new Date().toISOString();
+      Store.touch('fichajes', fichaje);
+      if (descanso) Store.touch('descansos', descanso);
 
       Store.logAction('clock_out', `Salida registrada · ${S.formatDuration(Views.workedMinutesToday())}`);
       commit(`Salida registrada. Hoy has trabajado ${S.formatDuration(Views.workedMinutesToday())}.`);
@@ -1937,7 +1939,7 @@
       });
       if (!values) return;
 
-      Store.bucket().descansos.push({
+      addTo('descansos', {
         id: S.uid('dsc'),
         userId: Store.user.id,
         fecha: S.today(),
@@ -1997,7 +1999,7 @@
       if (!values) return;
 
       const destinatario = values.userId || Store.user.id;
-      Store.bucket().tareas.push({
+      addTo('tareas', {
         id: S.uid('tsk'),
         userId: destinatario,
         titulo: values.titulo,
@@ -2016,6 +2018,7 @@
       if (!tarea) return;
       tarea.estado = 'completada';
       tarea.completadaAt = new Date().toISOString();
+      Store.touch('tareas', tarea);
       commit('¡Tarea completada!');
     });
 
@@ -2043,7 +2046,7 @@
 
       const dias = Math.round((S.parseDate(values.fechaFin) - S.parseDate(values.fechaInicio)) / 86400000) + 1;
       const adjunto = await readAttachment(values.justificante);
-      Store.bucket().vacaciones.push({
+      addTo('vacaciones', {
         id: S.uid('vac'),
         userId: Store.user.id,
         fechaInicio: values.fechaInicio,
@@ -2210,6 +2213,7 @@
       const mesa = findIn('mesas', id);
       if (!mesa) return;
       mesa.estado = state;
+      Store.touch('mesas', mesa);
       commit(state === 'libre' ? 'Mesa liberada' : `Mesa marcada como ${state}`);
     });
 
@@ -2275,7 +2279,7 @@
         .filter((item) => item.cantidad > 0)
         .map((item) => ({ ...item, subtotal: item.precio * item.cantidad }));
 
-      Store.bucket().pedidos.push({
+      addTo('pedidos', {
         id: S.uid('pdd'),
         mesaId: mesa.id,
         mesaNumero: mesa.numero,
@@ -2293,6 +2297,7 @@
         createdBy: Store.user.id,
       });
       mesa.estado = 'ocupada';
+      Store.touch('mesas', mesa);
       S.beep({ times: 2 });
       commit('Comanda enviada a cocina');
     });
@@ -2483,6 +2488,7 @@
       if (!pedido) return;
       pedido.estado = next;
       pedido[next === 'preparando' ? 'iniciadoAt' : 'servidoAt'] = new Date().toISOString();
+      Store.touch('pedidos', pedido);
 
       // Servir no es cobrar. Antes, al marcar servida la última comanda la
       // mesa se liberaba sola — con la cuenta sin pagar y sin que la venta se
@@ -2495,6 +2501,7 @@
         if (sinComandasVivas && Store.cuentaMesa(mesa.id).pendiente <= 0) {
           mesa.estado = 'libre';
           mesa.cuentaId = null;
+          Store.touch('mesas', mesa);
         }
       }
       commit(next === 'preparando' ? 'Comanda en preparación' : 'Comanda servida');
@@ -2734,7 +2741,7 @@
         .map((item) => ({ ...item, subtotal: item.precio * item.cantidad }));
 
       const mesa = bucket.mesas.find((m) => m.id === values.mesaId);
-      bucket.pedidos.push({
+      addTo('pedidos', {
         id: S.uid('pdd'),
         mesaId: mesa ? mesa.id : null,
         mesaNumero: mesa ? mesa.numero : null,
@@ -2746,7 +2753,10 @@
         hora: S.nowTime(),
         createdBy: Store.user.id,
       });
-      if (mesa) mesa.estado = 'ocupada';
+      if (mesa) {
+        mesa.estado = 'ocupada';
+        Store.touch('mesas', mesa);
+      }
       S.beep({ times: 2 });
       commit('Comanda enviada a cocina');
     });
@@ -2799,7 +2809,7 @@
         hora: S.nowTime(),
         createdAt: new Date().toISOString(),
       };
-      Store.bucket().deliveryOrders.push(pedido);
+      addTo('deliveryOrders', pedido);
 
       // El ingrediente sale del almacén al aceptar el pedido, no al
       // entregarlo: es cuando cocina se compromete a prepararlo. Si el
@@ -2827,7 +2837,7 @@
       order.estado = 'entregado';
       // Los `items` viajan a la venta: sin ellos, esta entrega no contaría
       // para Rentabilidad ni para Previsión, que leen `venta.items`.
-      Store.bucket().ventas.push({
+      addTo('ventas', {
         id: S.uid('vta'),
         concepto: `Delivery · ${order.cliente}`,
         importe: order.total,
@@ -2909,7 +2919,7 @@
     if (!content) return;
 
     const bucket = Store.bucket();
-    bucket.chatMessages.push({
+    addTo('chatMessages', {
       id: S.uid('msg'),
       fromUserId: Store.user.id,
       fromUserName: Store.user.name,
@@ -2924,7 +2934,7 @@
     refresh();
 
     setTimeout(() => {
-      bucket.chatMessages.push({
+      addTo('chatMessages', {
         id: S.uid('msg'),
         fromUserId: 'synkra',
         fromUserName: 'Soporte Synkra',
@@ -2945,7 +2955,7 @@
     const content = field.value.trim();
     if (!content) return;
 
-    Store.bucket().mensajes.push({
+    addTo('mensajes', {
       id: S.uid('msg'),
       fromUserId: Store.user.id,
       toUserId: 'admin',
@@ -2982,7 +2992,7 @@
       vacacion.resueltaEl = new Date().toISOString();
 
       // La respuesta llega como mensaje, para que la persona se entere.
-      Store.bucket().mensajes.push({
+      addTo('mensajes', {
         id: S.uid('msg'),
         fromUserId: Store.user.id,
         toUserId: vacacion.userId,
@@ -3035,7 +3045,7 @@
       const bucket = Store.bucket();
       // Republicar sustituye la anterior en vez de duplicarla.
       bucket.nominas = bucket.nominas.filter((n) => !(n.userId === user.id && n.mes === month));
-      bucket.nominas.push(buildNomina(user, month));
+      addTo('nominas', buildNomina(user, month));
     };
 
     S.action('nominas:publish', ({ id }) => {
@@ -3135,7 +3145,7 @@
     const content = field.value.trim();
     if (!content) return;
 
-    Store.bucket().mensajes.push({
+    addTo('mensajes', {
       id: S.uid('msg'),
       fromUserId: Store.user.id,
       toUserId: form.dataset.user,
@@ -3161,7 +3171,7 @@
     S.action('clientes:new', async () => {
       const values = await S.formModal({ title: 'Nuevo cliente', fields: clientFields, submitLabel: 'Guardar cliente' });
       if (!values) return;
-      Store.bucket().clientes.push({
+      addTo('clientes', {
         id: S.uid('cli'),
         ...values,
         puntos: 0,
@@ -3177,7 +3187,7 @@
       if (!cliente) return;
       const values = await S.formModal({ title: 'Editar cliente', fields: clientFields, values: cliente, submitLabel: 'Guardar cambios' });
       if (!values) return;
-      Object.assign(cliente, values);
+      editIn('clientes', cliente, values);
       commit('Cliente actualizado');
     });
 
@@ -3209,7 +3219,7 @@
       cliente.ultimaVisita = S.today();
 
       if (values.registrarVenta && Store.hasModule('sales')) {
-        Store.bucket().ventas.push({
+        addTo('ventas', {
           id: S.uid('vta'),
           concepto: `Visita · ${cliente.nombre}`,
           importe: values.importe,
@@ -3293,7 +3303,7 @@
       });
       if (!values) return;
 
-      Store.bucket().vehiculos.push({ id: S.uid('veh'), ...values, createdAt: new Date().toISOString() });
+      addTo('vehiculos', { id: S.uid('veh'), ...values, createdAt: new Date().toISOString() });
       Store.logAction('vehiculo_create', `${values.matricula} · ${values.marca} ${values.modelo}`);
       commit('Vehículo dado de alta');
     });
@@ -3309,7 +3319,7 @@
         onValidate: (data) => (plateTaken(data.matricula, id) ? { matricula: 'Otra ficha ya usa esa matrícula' } : null),
       });
       if (!values) return;
-      Object.assign(vehiculo, values, { updatedAt: new Date().toISOString() });
+      editIn('vehiculos', vehiculo, values);
       commit('Ficha actualizada');
     });
 
@@ -3424,7 +3434,7 @@
       const vehiculo = bucket.vehiculos.find((v) => v.id === values.vehiculoId);
       if (values.kmEntrada && vehiculo) vehiculo.km = values.kmEntrada;
 
-      bucket.ordenes.push({
+      addTo('ordenes', {
         id: S.uid('ord'),
         numero: nextOrderNumber(),
         vehiculoId: values.vehiculoId,
@@ -3495,7 +3505,7 @@
         });
         if (!values) return;
 
-        bucket.ventas.push({
+        addTo('ventas', {
           id: S.uid('vta'),
           concepto: `${orden.numero} · ${Views.vehiculoLabel(orden.vehiculoId)}`,
           importe: orden.total,
@@ -3521,6 +3531,7 @@
 
       orden.estado = next;
       orden[`${next}At`] = new Date().toISOString();
+      Store.touch('ordenes', orden);
       Store.logAction('orden_' + next, `${orden.numero} · ${money(orden.total)}`);
       commit(
         next === 'facturada' ? `${orden.numero} facturada · ${money(orden.total)}`
@@ -3540,6 +3551,7 @@
       });
       if (!confirmed) return;
       orden.estado = 'rechazada';
+      Store.touch('ordenes', orden);
       commit('Presupuesto rechazado');
     });
 
@@ -4384,7 +4396,7 @@
           estado: 'pendiente',
         },
       };
-      bucket.chatMessages.push(mensaje);
+      addTo('chatMessages', mensaje);
       Store.touch('chatMessages', mensaje, business.id);
       Store.logAction('permiso_pedido', `${business.name} · ${values.seccion} · ${referencia}`);
       commit(`Permiso ${referencia} enviado a ${business.name}`);
