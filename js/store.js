@@ -1269,8 +1269,22 @@ const Store = (() => {
   /** Todos los intentos de este aparato, sin mirar contra qué cuenta. */
   const CLAVE_APARATO = '__aparato__';
 
+  /**
+   * La clave del contador, siempre normalizada.
+   *
+   * Se hace aquí dentro y no en quien llama, para que no se pueda olvidar.
+   * El buscador de usuarios ya compara con `S.normalize`, pero el contador
+   * de intentos guardaba el email tal cual: `Ana@x.es` y `ana@x.es` eran dos
+   * cuentas distintas a efectos del freno, así que cambiando una mayúscula
+   * se conseguían cinco intentos nuevos, y otros cinco, y otros cinco.
+   *
+   * Las claves que no son un email (la del aparato, la del PIN) pasan por
+   * aquí sin cambiar: ya vienen en minúsculas y sin acentos.
+   */
+  const claveIntentos = (clave) => S.normalize(String(clave || ''));
+
   function registroIntentos(clave) {
-    return data.security.loginAttempts[clave] || { count: 0, lastAttempt: 0 };
+    return data.security.loginAttempts[claveIntentos(clave)] || { count: 0, lastAttempt: 0 };
   }
 
   /**
@@ -1296,7 +1310,7 @@ const Store = (() => {
         // para volver a tener cinco intentos gratis una y otra vez.
         registro.count = Math.max(0, registro.count - 1);
         registro.lastAttempt = 0;
-        data.security.loginAttempts[clave] = registro;
+        data.security.loginAttempts[claveIntentos(clave)] = registro;
         limpiado = true;
         continue;
       }
@@ -1312,7 +1326,7 @@ const Store = (() => {
       // Acertar limpia la cuenta, pero no el contador del aparato: si no,
       // bastaría con entrar en la cuenta propia para desbloquear los intentos
       // contra las demás.
-      delete data.security.loginAttempts[email];
+      delete data.security.loginAttempts[claveIntentos(email)];
       save();
       return;
     }
@@ -1321,7 +1335,7 @@ const Store = (() => {
       const registro = registroIntentos(clave);
       registro.count += 1;
       registro.lastAttempt = Date.now();
-      data.security.loginAttempts[clave] = registro;
+      data.security.loginAttempts[claveIntentos(clave)] = registro;
     }
     save();
   }
@@ -1410,10 +1424,25 @@ const Store = (() => {
   const pendingChanges = () => data.outbox.filter((entry) => !entry.syncedAt);
 
   /** Marca como sincronizados los cambios hasta un número de secuencia. */
-  function markSynced(untilSeq) {
+  /**
+   * Marca como enviados los cambios de UN negocio hasta cierto número.
+   *
+   * El negocio no es opcional aunque lo parezca. El outbox es uno solo para
+   * todos los negocios del aparato, y los números corren seguidos entre
+   * ellos: si el negocio A anota el 10 y el 12, y el B anota el 11 en medio,
+   * al sincronizar A —que sube hasta el 12— se marcaba también el 11 del B.
+   * Ese cambio quedaba dado por enviado sin haber salido nunca, y como al
+   * podar el outbox se tiran primero los confirmados, acababa borrado.
+   *
+   * Una cuenta con varios negocios perdía datos en silencio, que es la peor
+   * forma de perderlos.
+   */
+  function markSynced(untilSeq, businessId) {
     const at = new Date().toISOString();
     for (const entry of data.outbox) {
-      if (entry.seq <= untilSeq && !entry.syncedAt) entry.syncedAt = at;
+      if (entry.seq > untilSeq || entry.syncedAt) continue;
+      if (businessId !== undefined && entry.businessId !== businessId) continue;
+      entry.syncedAt = at;
     }
     save();
   }
@@ -1673,7 +1702,12 @@ const Store = (() => {
       //
       // Es el mismo criterio que ya siguen las líneas de una comanda.
       nombre: ficha?.nombre || '',
-      coste: Number(ficha?.coste) || 0,
+      // Si el producto no tiene coste puesto, el campo NO se escribe. Un cero
+      // aquí sería mentira —«esto no costó nada»— y además dejaría muerto el
+      // respaldo de `analisis.js`, que ante un apunte sin coste tira de la
+      // ficha del producto: con un 0 escrito, esa merma valdría 0 € para
+      // siempre aunque mañana se rellene el coste.
+      ...(Number(ficha?.coste) > 0 ? { coste: Number(ficha.coste) } : {}),
       motivo: MOTIVOS_MOVIMIENTO[motivo] ? motivo : 'ajuste',
       referencia: referencia ? String(referencia) : null,
       at: new Date().toISOString(),
@@ -2203,6 +2237,18 @@ const Store = (() => {
     const extra = Math.round((Number(propina) || 0) * 100) / 100;
     if (base <= 0 && extra <= 0) return null;
 
+    /*
+       Todo lo que se toca aquí pasa por `touch`, y no es un detalle: el
+       outbox de sincronización SOLO se llena desde ahí. `save()` guarda en
+       este aparato, pero no apunta nada para los demás.
+
+       Sin esto, cobrar una mesa se quedaba dentro de la tablet que cobró. En
+       la otra la mesa seguía ocupada y debiendo, así que el siguiente
+       camarero la volvía a cobrar. En un local con dos tablets, eso es
+       cobrarle dos veces al cliente.
+    */
+    const pedidosTocados = new Set();
+
     if (Array.isArray(lineas)) {
       for (const { pedidoId, indice, unidades } of lineas) {
         const pedido = (datos.pedidos || []).find((p) => p.id === pedidoId);
@@ -2210,6 +2256,7 @@ const Store = (() => {
         if (!item) continue;
         const cantidad = Number(item.cantidad ?? item.quantity ?? 1) || 0;
         item.pagadas = Math.min(cantidad, (Number(item.pagadas) || 0) + (Number(unidades) || 0));
+        pedidosTocados.add(pedido);
       }
     }
 
@@ -2229,15 +2276,23 @@ const Store = (() => {
       createdAt: new Date().toISOString(),
     };
     datos.ventas.push(venta);
+    touch('ventas', venta);
 
     // ¿Queda algo por cobrar? Se recalcula después de apuntar la venta.
     const estado = cuentaMesa(mesaId);
     if (estado.pendiente <= 0) {
-      for (const pedido of estado.pedidos) pedido.pagado = true;
+      for (const pedido of estado.pedidos) {
+        pedido.pagado = true;
+        pedidosTocados.add(pedido);
+      }
       mesa.estado = 'libre';
       mesa.cuentaId = null;
       mesa.abiertaAt = null;
     }
+
+    // La mesa siempre: aunque siga abierta, sus líneas pagadas cambiaron.
+    touch('mesas', mesa);
+    for (const pedido of pedidosTocados) touch('pedidos', pedido);
 
     return { venta, cuenta: cuentaMesa(mesaId), cerrada: estado.pendiente <= 0 };
   }

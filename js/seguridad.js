@@ -272,15 +272,52 @@ const Seguridad = (() => {
     if (!credenciales().length) guardarConfig({ activo: false });
   }
 
+  /**
+   * Clave propia del PIN dentro del contador de intentos que ya usa el
+   * acceso. No es un email de nadie: es un hueco aparte para que los fallos
+   * del PIN no gasten los intentos de la cuenta, pero sí sumen al freno del
+   * aparato, que `loginBlockedMinutes` mira siempre.
+   */
+  const CLAVE_PIN = '__pin_bloqueo__';
+
+  /**
+   * Abre con el PIN, con el mismo freno escalado que el acceso normal.
+   *
+   * El freno faltaba, y era grave: un PIN de cuatro números son diez mil
+   * combinaciones, que un script prueba en segundos. Justo la pantalla que
+   * protege la tablet cuando el encargado la deja encima de la barra era la
+   * única sin límite de intentos, mientras el formulario de acceso sí lo
+   * tenía.
+   *
+   * Devuelve `true` si abre. Si está frenado lanza, para que quien llame
+   * tenga que enseñar el motivo en vez de decir «PIN incorrecto» y dejar al
+   * dueño probando sin entender por qué no entra.
+   */
   function abrirConPin(pin) {
     const guardado = S.storage.get(PIN_KEY);
     if (!guardado) throw new Error('No hay PIN configurado.');
+
+    const frenado = Store.loginBlockedMinutes(CLAVE_PIN);
+    if (frenado > 0) {
+      throw new Error(
+        `Demasiados intentos. Prueba dentro de ${frenado} ${frenado === 1 ? 'minuto' : 'minutos'}, ` +
+          'o entra con tu contraseña.'
+      );
+    }
+
     const prueba = S.sha256Hex(`pin|${Store.semilla()}|${pin}`);
     // Comparación de tiempo constante.
-    if (prueba.length !== guardado.length) return false;
-    let diff = 0;
-    for (let i = 0; i < prueba.length; i += 1) diff |= prueba.charCodeAt(i) ^ guardado.charCodeAt(i);
-    if (diff !== 0) return false;
+    let diff = prueba.length === guardado.length ? 0 : 1;
+    for (let i = 0; i < prueba.length && i < guardado.length; i += 1) {
+      diff |= prueba.charCodeAt(i) ^ guardado.charCodeAt(i);
+    }
+
+    if (diff !== 0) {
+      Store.recordLoginAttempt(CLAVE_PIN, false);
+      return false;
+    }
+
+    Store.recordLoginAttempt(CLAVE_PIN, true);
     Geo.registrarUbicacion('desbloqueo').catch(() => {});
     return true;
   }

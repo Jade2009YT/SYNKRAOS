@@ -13,6 +13,9 @@ const Auth = (() => {
 
   let onAuthenticated = () => {};
   let pendingPasswordUser = null; // usuario en flujo de "primer acceso"
+  // Negocio cuya licencia bloqueó el acceso. Hace falta al importar una
+  // licencia nueva: es contra este contra el que hay que comprobarla.
+  let negocioBloqueado = null;
 
   /* --------------------------------------------------------- CREDENCIALES */
 
@@ -139,8 +142,21 @@ const Auth = (() => {
         return;
       }
 
+      /*
+         Las salidas de aquí abajo confirman que el email existe. El mensaje
+         concreto se conserva a propósito —a un empleado con la cuenta
+         desactivada hay que decirle eso, no «credenciales mal»—, pero todas
+         pasan por `castigo()`, que es lo que impedía probar correos.
+
+         Sin la espera, esta pantalla era una lista de clientes: se metían mil
+         emails, se miraba cuáles daban un mensaje distinto, y ya se sabía
+         quién usa SynkraOS. Las que además son un callejón sin salida cuentan
+         como intento fallido; las que son un paso intermedio legítimo, solo
+         esperan.
+      */
       if (candidates.length > 1) {
         if (!businessCode) {
+          await castigo();
           revealBusinessCodeField();
           setError('Ese email pertenece a varios negocios. Indica el código para continuar.');
           return;
@@ -160,16 +176,22 @@ const Auth = (() => {
       const user = candidates[0];
       const business = Store.data.businesses.find((item) => item.id === user.businessId);
       if (!business) {
+        Store.recordLoginAttempt(email, false);
+        await castigo();
         setError('El negocio asociado a esta cuenta ya no existe.');
         return;
       }
       if (user.status === 'inactivo') {
+        Store.recordLoginAttempt(email, false);
+        await castigo();
         setError('Esta cuenta está desactivada. Contacta con tu responsable.');
         return;
       }
 
-      // Primer acceso: la cuenta aún no tiene contraseña definida.
+      // Primer acceso: la cuenta aún no tiene contraseña definida. Espera
+      // como las demás salidas, para que no se distinga por lo rápida.
       if (user.mustSetPassword || (!user.passwordHash && !user.legacyPassword)) {
+        await castigo();
         pendingPasswordUser = { user, business };
         showSetPasswordForm(user);
         return;
@@ -258,8 +280,26 @@ const Auth = (() => {
     user.mustSetPassword = false;
     delete user.legacyPassword;
 
+    // La licencia se comprueba también aquí, igual que en el acceso normal.
+    // Faltaba, y era la puerta de atrás del producto: estrenando contraseña
+    // se entraba sin mirar la licencia, y como `Store.grant` se quedaba sin
+    // poner, `hasModule()` decía que sí a todos los módulos del negocio. Un
+    // plan básico veía el producto entero, y una licencia caducada entraba.
+    //
+    // La contraseña ya se ha guardado a estas alturas a propósito: quien la
+    // acaba de crear no debería tener que repetirla el día que se renueve la
+    // licencia.
+    const licencia = await License.status(business.id);
+    Store.guardarYa();
+    if (!licencia.valid) {
+      hideSetPasswordForm();
+      showLicenseScreen(licencia, business);
+      return;
+    }
+
     Store.user = user;
     Store.business = business;
+    Store.grant = License.grantOf(licencia.license);
     Store.ensureBusinessData(business.id);
     Store.logAction('password_set', `Contraseña establecida para ${user.email}`);
     Store.guardarYa();
@@ -274,6 +314,7 @@ const Auth = (() => {
 
   /** Bloquea el acceso y explica por qué, sin dejar al usuario en un callejón. */
   function showLicenseScreen(estado, business) {
+    negocioBloqueado = business || null;
     $('#auth-screen').hidden = true;
     $('#app').hidden = true;
     $('#license-screen').hidden = false;
@@ -442,7 +483,13 @@ const Auth = (() => {
         if (!file) return;
         try {
           const licencia = JSON.parse(await S.readFileAsText(file));
-          const estado = await License.verify(licencia, licencia.businessId);
+          // Se comprueba contra el negocio que está bloqueado, no contra el
+          // que dice el propio archivo. Compararlo consigo mismo hacía que el
+          // aviso de «esta licencia es de otro negocio» no saltara nunca: se
+          // podía instalar la licencia del restaurante en la tablet del
+          // colegio, pisar la buena y dejar el aparato sin acceso.
+          const contra = negocioBloqueado?.id || Store.business?.id || licencia.businessId;
+          const estado = await License.verify(licencia, contra);
           if (!estado.valid) {
             S.toast(License.REASONS[estado.reason] || 'Licencia no válida.', 'error', 6000);
             return;

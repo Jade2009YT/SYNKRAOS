@@ -1128,12 +1128,27 @@ const S = (() => {
    */
   function signatureSvg(signature, height = 34) {
     if (!signature || !Array.isArray(signature.strokes)) return '';
-    const { w = 600, h = 260, strokes } = signature;
-    const d = strokes
-      .filter((stroke) => stroke.length)
-      .map((stroke) => `M${stroke.map(([x, y]) => `${x} ${y}`).join('L')}`)
+
+    /*
+       Todo lo que sale de aquí se fuerza a número antes de entrar en el SVG,
+       y esto no es celo de más: el resultado se pinta con `innerHTML`, y una
+       firma no siempre la ha dibujado quien la mira. Puede llegar de otra
+       tablet por la sincronización, que comprueba el sobre del cambio pero
+       no los campos de dentro.
+
+       Con los valores puestos tal cual, un `w` que fuera texto podía cerrar
+       el atributo y colar sus propias etiquetas en la pantalla de otro. Un
+       número no puede: si no lo es, sale el valor por defecto.
+    */
+    const num = (valor, porDefecto) => (Number.isFinite(Number(valor)) ? Number(valor) : porDefecto);
+    const w = num(signature.w, 600);
+    const h = num(signature.h, 260);
+
+    const d = signature.strokes
+      .filter((stroke) => Array.isArray(stroke) && stroke.length)
+      .map((stroke) => `M${stroke.map(([x, y]) => `${num(x, 0)} ${num(y, 0)}`).join('L')}`)
       .join('');
-    return `<svg class="sig-thumb" viewBox="0 0 ${w} ${h}" height="${height}" role="img" aria-label="Firma"
+    return `<svg class="sig-thumb" viewBox="0 0 ${w} ${h}" height="${num(height, 34)}" role="img" aria-label="Firma"
       xmlns="http://www.w3.org/2000/svg"><path d="${d}" fill="none" stroke="currentColor"
       stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   }

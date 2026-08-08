@@ -315,8 +315,11 @@ const License = (() => {
     if (!license || !license.soporteHasta) return { estado: 'sin_declarar', dias: null, hasta: null };
     const fin = Date.parse(license.soporteHasta);
     if (!Number.isFinite(fin)) return { estado: 'sin_declarar', dias: null, hasta: null };
-    const dias = Math.ceil((fin - Date.now()) / 86400000);
-    return { estado: dias < 0 ? 'caducado' : 'al_dia', dias, hasta: license.soporteHasta };
+    // Mismo cuidado que en `status`: el estado sale del instante, no de los
+    // días redondeados, porque `Math.ceil` de una fracción negativa da -0.
+    const restanteMs = fin - Date.now();
+    const dias = Math.ceil(restanteMs / 86400000);
+    return { estado: restanteMs < 0 ? 'caducado' : 'al_dia', dias, hasta: license.soporteHasta };
   }
 
   function expiryFrom({ days = 365, until = null } = {}) {
@@ -402,8 +405,16 @@ const License = (() => {
     }
 
     if (license.expiresAt) {
-      const daysLeft = Math.ceil((new Date(license.expiresAt) - Date.now()) / 86400000);
-      if (daysLeft < 0) return { valid: false, reason: 'expired', license, daysLeft };
+      // Se compara el instante, no los días redondeados. `Math.ceil` de una
+      // fracción negativa pequeña da -0, y `-0 < 0` es falso: una licencia
+      // caducada esta madrugada seguía valiendo el día entero.
+      //
+      // El redondeo hacia arriba se conserva para ENSEÑAR los días, que ahí
+      // sí es lo correcto: si quedan doce horas, al usuario se le dice «1
+      // día», no «0 días».
+      const restanteMs = new Date(license.expiresAt) - Date.now();
+      const daysLeft = Math.ceil(restanteMs / 86400000);
+      if (restanteMs < 0) return { valid: false, reason: 'expired', license, daysLeft };
       return { valid: true, reason: 'ok', license, daysLeft };
     }
 

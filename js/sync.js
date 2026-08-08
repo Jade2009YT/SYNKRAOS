@@ -452,8 +452,11 @@ const Sync = (() => {
       guardarCursor(businessId, Number(respuesta.seq) || cursor(businessId));
 
       // Solo se marcan como enviados los cambios que iban en este paquete y
-      // que el servidor confirmó.
-      if (paquete.length) Store.markSynced(hastaSeq);
+      // que el servidor confirmó. El negocio se pasa siempre: el outbox lo
+      // comparten todos los del aparato y los números corren seguidos entre
+      // ellos, así que sin acotarlo se daban por enviados cambios de otro
+      // negocio que nunca salieron.
+      if (paquete.length) Store.markSynced(hastaSeq, businessId);
 
       if (bajados) Store.guardarYa();
 
