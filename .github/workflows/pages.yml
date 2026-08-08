@@ -10,6 +10,11 @@
 #   https://<usuario>.github.io/<repositorio>/dist/synkraos.html → archivo único
 #
 # Para activarlo: Settings → Pages → Source: "GitHub Actions".
+#
+# Esta es la dirección que se abre en Safari para instalar la app en un iPhone
+# o en un iPad (Compartir → Añadir a pantalla de inicio), y también la que mira
+# `js/actualizar.js` para enterarse de que hay versión nueva. Ver
+# INSTALAR-APP.md.
 # ============================================================================
 
 name: Publicar en GitHub Pages
@@ -56,10 +61,30 @@ jobs:
       - name: Generar la versión de un solo archivo
         run: node build.mjs
 
+      # Se junta a mano lo que se publica en vez de subir la carpeta entera.
+      #
+      # Antes se subía el proyecto completo, y eso son 101 MB por push: los 67
+      # del vídeo promocional, los proyectos de Android y de Xcode, los
+      # instaladores... nada de lo cual sirve para abrir la app en un
+      # navegador. GitHub cobra ese peso contra la cuota de artefactos de la
+      # cuenta, la cuota se llenó, y desde entonces TODAS las publicaciones
+      # fallaban con «Artifact storage quota has been hit» — la web se quedó
+      # sin actualizar y no era evidente por qué.
+      #
+      # Esto son unos 9 MB: la aplicación y nada más.
+      - name: Juntar solo lo que se sirve
+        run: |
+          mkdir -p _sitio
+          cp index.html manifest.json sw.js _sitio/
+          cp -r js css assets _sitio/
+          mkdir -p _sitio/dist
+          cp dist/synkraos.html _sitio/dist/
+          du -sh _sitio
+
       - name: Preparar los archivos a publicar
         uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _sitio
 
       - name: Publicar
         id: deployment
