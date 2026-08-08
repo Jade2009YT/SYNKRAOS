@@ -1348,6 +1348,30 @@ const S = (() => {
       .replace(/_+/g, '_');
   }
 
+  /**
+   * Una celda de CSV, lista para Excel.
+   *
+   * Además de las comillas, desactiva las fórmulas. Excel evalúa el contenido
+   * de una celda que empiece por `=`, `+`, `-` o `@` AUNQUE venga entrecomillada,
+   * así que un producto llamado `=HYPERLINK(...)` se ejecuta al abrir el
+   * archivo — y no en la tablet, sino en el ordenador de quien lleva las
+   * cuentas.
+   *
+   * Los nombres de productos y de personas los escribe cualquiera y llegan
+   * también por sincronización desde otro aparato, así que no son texto de
+   * fiar. El apóstrofo delante hace que Excel lo trate como texto y no se ve
+   * al abrirlo.
+   */
+  function celdaCsv(valor) {
+    const texto = String(valor ?? '');
+    const seguro = /^[=+\-@]/.test(texto) ? `'${texto}` : texto;
+    return `"${seguro.replace(/"/g, '""')}"`;
+  }
+
+  /** Una tabla entera en CSV, con sus celdas ya a salvo. */
+  const filasCsv = (filas, separador = ';') =>
+    filas.map((fila) => fila.map(celdaCsv).join(separador)).join('\n');
+
   function downloadFile(content, filename, type = 'application/json') {
     const url = URL.createObjectURL(new Blob([content], { type }));
     const link = el('a', { href: url, download: safeFilename(filename) });
@@ -1561,6 +1585,7 @@ const S = (() => {
     MONEDAS, usarMoneda, monedaDelNegocio, redondearMoneda, techoMoneda,
     minutesBetween, formatDuration, capitalize, normalize, compararTexto, sha256Hex, debounce,
     storage, almacen, pedirEspacioPermanente, medirEspacio,
+    celdaCsv, filasCsv,
     toast, beep, Modal, confirm: confirmDialog, formModal, signatureModal, signatureSvg, qrSvg,
     action, bindDelegation,
     downloadFile, safeFilename, readFileAsDataURL, readFileAsText, waLink,

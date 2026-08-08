@@ -306,8 +306,12 @@ const Views = (() => {
     // justo a primera hora, que es cuando más se mira esa cifra.
     yesterday.setMinutes(yesterday.getMinutes() - yesterday.getTimezoneOffset());
     const yesterdayIso = yesterday.toISOString().slice(0, 10);
+    // Con el mismo filtro que hoy. Sin él, los dos lados de la comparación
+    // seguían reglas distintas: una venta de ayer cobrada dos veces y anulada
+    // seguía sumando en el «ayer», así que esta mañana el dueño leía que la
+    // caja se ha hundido cuando en realidad va igual.
     const totalAyer = data.ventas
-      .filter((v) => v.fecha === yesterdayIso)
+      .filter((v) => v.fecha === yesterdayIso && Store.cuentaEnCaja(v))
       .reduce((sum, v) => sum + (Number(v.importe) || 0), 0);
     const delta = totalAyer > 0 ? Math.round(((totalHoy - totalAyer) / totalAyer) * 100) : null;
 
@@ -1196,10 +1200,20 @@ const Views = (() => {
   function renderTurnos() {
     const turnos = [...bucket().turnos].sort((a, b) => String(a.dia).localeCompare(b.dia) || String(a.horaInicio).localeCompare(b.horaInicio));
 
-    const start = new Date();
+    /*
+       La semana empieza el lunes A MEDIANOCHE, no a la hora que sea ahora.
+
+       Con `new Date()` sin más, el corte quedaba en «lunes a las 15:30», y los
+       turnos se leen con `S.parseDate`, que devuelve medianoche. Así que el
+       turno del lunes nunca entraba: lunes 00:00 no es mayor que lunes 15:30.
+       Los lunes desaparecían de «Turnos esta semana» y de las horas
+       planificadas, toda la semana y en todos los negocios.
+    */
+    const start = S.parseDate(S.today());
     start.setDate(start.getDate() - ((start.getDay() + 6) % 7)); // lunes
     const end = new Date(start);
     end.setDate(start.getDate() + 6);
+    end.setHours(23, 59, 59, 999);
 
     const semana = turnos.filter((t) => {
       const date = S.parseDate(t.dia);
@@ -3703,7 +3717,18 @@ const Views = (() => {
         alertas.push({ tone: 'warn', icon: '🔑', titulo: `Sin licencia · ${business.name}`, detalle: 'El negocio no podrá entrar si el control de licencias está activo', accion: 'nav:licencias' });
       }
       const bucket = Store.data.businessData[business.id];
-      const ultimaVenta = bucket?.ventas?.length ? bucket.ventas[bucket.ventas.length - 1].fecha : null;
+      /*
+         La última venta es la de FECHA más alta, no la última de la lista.
+
+         Dos motivos. Uno: al juntar lo que llega de otro aparato el orden es
+         el de llegada, no el cronológico, así que un negocio que ha vendido
+         esta mañana podía leerse como que lleva semanas parado y saltaba un
+         aviso de «cliente inactivo» que no era verdad. Y dos: un hueco al
+         final de la lista —que aquí al lado ya se contempla como algo que
+         pasa— tiraba la pantalla de Alertas entera con un error.
+      */
+      const fechasDeVenta = (bucket?.ventas || []).map((v) => v?.fecha).filter(Boolean);
+      const ultimaVenta = fechasDeVenta.length ? fechasDeVenta.reduce((a, b) => (a > b ? a : b)) : null;
       if (ultimaVenta) {
         const inactivo = Math.floor((Date.now() - new Date(ultimaVenta)) / 86400000);
         if (inactivo > 21) {

@@ -600,11 +600,22 @@
            </button>`
         : '');
 
-    const primary = views.slice(0, MOBILE_NAV_SLOTS);
-    // En la barra de abajo, «Más» se decide con TODAS las secciones, no con
-    // las que se estén viendo: en el móvil no hay un «Ver todo», así que las
-    // avanzadas tienen que seguir alcanzándose desde ahí.
-    const overflow = Views.available().slice(MOBILE_NAV_SLOTS);
+    /*
+       La barra de abajo y el «Más» salen de LA MISMA lista, y eso importa.
+
+       Antes los cinco botones salían del menú corto y el «Más» del menú
+       completo, cortando los dos por el mismo sitio. Como no son la misma
+       lista, el corte no cuadraba: en un restaurante, `mesas` aparecía en la
+       barra Y en el «Más», mientras que `ventas` no aparecía en ninguno de los
+       dos. Desde el móvil no había forma de llegar a Ventas.
+
+       En el móvil no hay «Ver todo», así que se parte siempre de la lista
+       completa: los cinco primeros abajo y el resto detrás del «Más». Así no
+       falta ninguna ni se repite.
+    */
+    const todasLasVistas = Views.available({ incluir: currentView });
+    const primary = todasLasVistas.slice(0, MOBILE_NAV_SLOTS);
+    const overflow = todasLasVistas.slice(MOBILE_NAV_SLOTS);
 
     $('#bottom-nav').innerHTML =
       primary
@@ -700,14 +711,15 @@
 
     let clase = 'is-ok';
     let texto = 'Al día';
-    let detalle = 'Todo lo de esta tablet está en el servidor del local.';
+    const donde = Sync.config().destino === 'supabase' ? 'en Supabase' : 'en el servidor del local';
+    let detalle = `Todo lo de esta tablet está ${donde}.`;
 
     if (sinRed || falloUltimo) {
       clase = 'is-off';
       texto = pendientes ? `Sin conexión · ${pendientes}` : 'Sin conexión';
       detalle = pendientes
         ? `${pendientes} ${pendientes === 1 ? 'cambio' : 'cambios'} guardados en esta tablet, esperando al servidor. No se pierde nada: se envían solos cuando vuelva la red.`
-        : 'No se llega al servidor del local. Se sigue trabajando con normalidad.';
+        : `No se llega al servidor (${donde}). Se sigue trabajando con normalidad.`;
     } else if (pendientes) {
       clase = 'is-wait';
       texto = `${pendientes} sin enviar`;
@@ -797,7 +809,9 @@
   }
 
   async function showMoreMenu() {
-    const overflow = Views.available().slice(MOBILE_NAV_SLOTS);
+    // El mismo corte que en `buildNavigation`, sobre la misma lista: si aquí
+    // se cortara distinto, volverían las secciones repetidas y las perdidas.
+    const overflow = Views.available({ incluir: currentView }).slice(MOBILE_NAV_SLOTS);
     const choice = await S.Modal.open({
       title: 'Más secciones',
       size: 'sm',
@@ -1287,7 +1301,7 @@
         ['', '', 'TOTAL', ventas.reduce((sum, v) => sum + Number(v.importe || 0), 0).toFixed(2)],
       ];
       // Punto y coma: es el separador que Excel espera en configuración española.
-      const csv = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(';')).join('\n');
+      const csv = S.filasCsv(rows);
       S.downloadFile(`﻿${csv}`, `cierre_${Store.business.code}_${today}.csv`, 'text/csv;charset=utf-8');
       S.toast('Cierre del día descargado', 'success');
     });
@@ -3095,7 +3109,7 @@
           ];
         }),
       ];
-      const csv = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(';')).join('\n');
+      const csv = S.filasCsv(rows);
       S.downloadFile(`﻿${csv}`, `nominas_${Store.business.code}_${month}.csv`, 'text/csv;charset=utf-8');
       S.toast('Resumen de nóminas descargado', 'success');
     });
@@ -3836,7 +3850,18 @@
           tutor: a.tutor,
           tutorTelefono: a.tutorTelefono,
           tutorEmail: a.tutorEmail,
-          cuota: a.cuota ?? Number(porDefecto) ?? 0,
+          /*
+             `Number(porDefecto) ?? 0` no llega nunca al cero: `Number(undefined)`
+             es NaN, y `??` deja pasar NaN tal cual. Como `cuotaAlumno` no lo
+             escribe nadie en toda la aplicación, importar una matrícula sin
+             columna de cuota dejaba a los 200 alumnos con `cuota: NaN`.
+
+             Eso no se ve: el campo sale en blanco al abrir la ficha, y al
+             emitir recibos el `Number(a.cuota) > 0` los salta a todos en
+             silencio. El colegio se quedaba sin poder cobrar y sin saber por
+             qué.
+          */
+          cuota: Number(a.cuota ?? porDefecto) || 0,
           notasMedicas: a.notasMedicas,
           estado: 'activo',
           createdAt: new Date().toISOString(),
@@ -4587,7 +4612,14 @@
               until: null,
               devices: plan.devices,
               notes: eleccion.notes || '',
-              soporteMeses: Number(eleccion.soporteMeses) || null,
+              // `|| null` no vale aquí: «Sin mantenimiento» vale '0', y
+              // `Number('0') || null` da null, que es exactamente lo que
+              // `emitir` lee como «no me lo han dicho» y sustituye por los 36
+              // meses de siempre. Se le estaban regalando tres años de soporte
+              // a un cliente que había elegido no comprarlo.
+              soporteMeses: eleccion.soporteMeses === '' || eleccion.soporteMeses === undefined
+                ? null
+                : Number(eleccion.soporteMeses),
             });
             S.toast(`Licencia ${plan.label} emitida y descargada.`, 'success', 6000);
           } catch (error) {
@@ -5604,8 +5636,24 @@
     /* — Facturación — */
     function nextInvoiceNumber() {
       const year = new Date().getFullYear();
-      const delAno = sk().facturas.filter((f) => String(f.numero).includes(String(year)));
-      return `F${year}-${String(delAno.length + 1).padStart(4, '0')}`;
+      /*
+         El siguiente sale del número MÁS ALTO que ya se ha emitido, no de
+         cuántas facturas hay.
+
+         Contando, borrar una factura hacía que la siguiente repitiera un
+         número ya enviado a un cliente: se emiten la 0001 y la 0002, se borra
+         la 0001, y la siguiente vuelve a ser la 0002. Dos documentos distintos
+         con el mismo número, en el módulo que factura lo nuestro.
+
+         Es lo mismo que ya hace `nextOrderNumber` con los presupuestos.
+      */
+      const numeros = sk()
+        .facturas.map((f) => String(f?.numero || ''))
+        .filter((n) => n.startsWith(`F${year}-`))
+        .map((n) => Number(n.split('-')[1]))
+        .filter((n) => Number.isFinite(n));
+      const siguiente = (numeros.length ? Math.max(...numeros) : 0) + 1;
+      return `F${year}-${String(siguiente).padStart(4, '0')}`;
     }
 
     async function emitirFactura({ businessId, concepto, importe, dias = 15 }) {
@@ -6644,11 +6692,21 @@
       if (!filas.length) return S.toast('No hay fichajes ese mes.', 'info');
 
       const nombreMes = new Date(anio, mes, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+      // Contenido primero y nombre después, que es como los espera
+      // `downloadFile`. Estaban al revés: el archivo que se descargaba tenía
+      // como CONTENIDO su propio nombre, y como NOMBRE el CSV entero con las
+      // comillas y los saltos de línea convertidos en guiones bajos. O sea que
+      // el registro de jornada —que es obligatorio y es el motivo de este
+      // botón— no se exportaba nunca.
+      //
+      // La marca del principio le dice a Excel que el archivo va en UTF-8;
+      // sin ella, los acentos de los nombres salen rotos.
       S.downloadFile(
-        S.safeFilename(`fichajes_${quien.name}_${nombreMes}.csv`),
-        [['Fecha', 'Entrada', 'Salida', 'Trabajado', 'Firma entrada', 'Firma salida'], ...filas]
-          .map((fila) => fila.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
-          .join('\n'),
+        `\ufeff${S.filasCsv(
+          [['Fecha', 'Entrada', 'Salida', 'Trabajado', 'Firma entrada', 'Firma salida'], ...filas],
+          ','
+        )}`,
+        `fichajes_${quien.name}_${nombreMes}.csv`,
         'text/csv;charset=utf-8'
       );
       Store.logAction('fichajes_export', `Registro de jornada de ${quien.name} · ${nombreMes}`);
