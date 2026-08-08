@@ -19,6 +19,12 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+# Sin esto, adjuntar el APK a la publicación falla: por defecto el permiso del
+# flujo es de solo lectura, y crear una Release es escribir en el repositorio.
+# El fallo aparece al final, después de compilar, que es cuando más fastidia.
+permissions:
+  contents: write
+
 jobs:
   # ------------------------------------------------------------- ANDROID --
   android:

@@ -17,6 +17,9 @@ name: Pruebas
 on:
   push:
     branches: [claude/app-code-review-iogajd, main]
+    # También al publicar una versión: si se etiqueta algo roto, hay que
+    # enterarse en el mismo sitio donde queda la publicación.
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
