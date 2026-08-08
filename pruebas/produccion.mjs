@@ -25,52 +25,57 @@ const arranque = await p.evaluate(() => ({
   usuarios: Store.data.users.length,
   synkra: Store.data.synkraUsers.map((u) => ({
     email: u.email,
-    tieneClave: Boolean(u.passwordHash),
-    debePonerla: Boolean(u.mustSetPassword),
+    guardaHuella: Boolean(u.passwordHash),
   })),
+  // El código fuente entero, tal como se entrega, para poder registrarlo.
+  fuente: document.documentElement.outerHTML,
 }));
 
 paso('la copia va en modo producción', arranque.modo === 'produccion', arranque.modo);
 paso('no trae ningún negocio de ejemplo', arranque.negocios === 0, `${arranque.negocios} negocios`);
 paso('ni ninguna cuenta de negocio', arranque.usuarios === 0, `${arranque.usuarios} usuarios`);
-paso('solo está la cuenta del propietario', arranque.synkra.length === 1,
+paso('solo hay una cuenta, la del propietario', arranque.synkra.length === 1,
   arranque.synkra.map((u) => u.email).join(', '));
+paso('y es la suya', arranque.synkra[0]?.email === 'synkraos@gmail.com', arranque.synkra[0]?.email);
 
-// Lo importante de todo el archivo: una contraseña de fábrica en una app que
-// se entrega a clientes acaba publicada. Aquí no hay ninguna que filtrar.
-paso('sin contraseña de fábrica que adivinar',
-  arranque.synkra[0]?.tieneClave === false && arranque.synkra[0]?.debePonerla === true);
+/*
+   Lo más importante del archivo: la copia que se entrega NO puede llevar la
+   contraseña escrita. Lleva su huella, que es de ida y vuelta imposible.
+
+   Se busca la contraseña de verdad dentro del código fuente entregado. Si
+   algún día alguien la pone en claro «para probar», esta comprobación se
+   pone roja antes de que salga por la puerta.
+*/
+paso('la contraseña no aparece escrita en la copia que se entrega',
+  !arranque.fuente.includes('Rodrigo20099152026*'));
+paso('lo que se guarda es su huella', arranque.synkra[0]?.guardaHuella === true);
 
 const tarjetas = await p.$$eval('.demo-card', (n) => n.length).catch(() => 0);
 paso('la pantalla de acceso no ofrece cuentas de demostración', tarjetas === 0, `${tarjetas} tarjetas`);
 
-/* ------------------- 2. El propietario estrena su contraseña ------------ */
+/* ----------------------- 2. El propietario entra con su clave ----------- */
 
-await p.fill('#login-email', 'alvaro@synkra.es');
-await p.fill('#login-password', 'loquesea');
+// Primero, que una contraseña equivocada no entre.
+await p.fill('#login-email', 'synkraos@gmail.com');
+await p.fill('#login-password', 'Rodrigo2009915202');
+await p.click('#login-submit');
+await p.waitForTimeout(1200);
+const coló = await p.evaluate(() => !document.querySelector('#app')?.hidden);
+paso('con la contraseña equivocada no entra', !coló);
+
+await p.fill('#login-email', 'synkraos@gmail.com');
+await p.fill('#login-password', 'Rodrigo20099152026*');
 await p.click('#login-submit');
 
-const pidePonerla = await p
-  .waitForSelector('#set-password-form:not([hidden]), #set-password-screen:not([hidden])', { timeout: 8000 })
-  .then(() => true)
-  .catch(() => false);
-paso('al entrar por primera vez pide crear la contraseña', pidePonerla);
+const dentro = await p.waitForSelector('#app:not([hidden])', { timeout: 10000 }).then(() => true).catch(() => false);
+paso('y con la suya entra directamente', dentro);
 
-if (pidePonerla) {
-  const campos = await p.$$eval('#set-password-form input[type="password"]', (n) => n.map((x) => x.id));
-  for (const id of campos) await p.fill(`#${id}`, 'Malabo2026');
-  await p.click('#set-password-form button[type="submit"]');
-
-  const dentro = await p.waitForSelector('#app:not([hidden])', { timeout: 10000 }).then(() => true).catch(() => false);
-  paso('y con ella entra directamente', dentro);
-
+if (dentro) {
   const sesion = await p.evaluate(() => ({
     quien: Store.user?.email,
     propietario: Boolean(Store.user?.propietario),
-    yaTieneClave: Boolean(Store.data.synkraUsers[0].passwordHash),
   }));
-  paso('entra como el propietario', sesion.quien === 'alvaro@synkra.es' && sesion.propietario, sesion.quien);
-  paso('y la contraseña queda guardada para la próxima vez', sesion.yaTieneClave);
+  paso('entra como propietario', sesion.quien === 'synkraos@gmail.com' && sesion.propietario, sesion.quien);
 }
 
 /* ------------------- 3. Desde el panel global se crea el negocio -------- */

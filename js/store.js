@@ -2467,25 +2467,50 @@ const Store = (() => {
   /**
    * Arranque de una instalación de verdad: solo la cuenta del propietario.
    *
-   * Ni negocios, ni clientes, ni datos de ejemplo. Se entra con este email,
-   * la app pide crear una contraseña —no viene ninguna puesta de fábrica, que
-   * es como se filtran— y desde el panel global se dan de alta los negocios,
-   * cada uno con su cuenta de administración.
+   * Ni negocios, ni clientes, ni datos de ejemplo. Se entra con este email y
+   * desde el panel global se dan de alta los negocios, cada uno con su cuenta
+   * de administración.
    *
-   * `mustSetPassword` sin `passwordHash` es el mismo camino que ya usaba un
-   * empleado que estrena cuenta. No hay contraseña que adivinar porque no
-   * existe hasta que el dueño la escribe.
+   * ------------------------------------------------------------------
+   * Lo que hay aquí NO es la contraseña: es su huella.
+   *
+   * `PROPIETARIO.hash` es el resultado de pasar la contraseña por PBKDF2 con
+   * 120.000 vueltas y esta sal, exactamente lo mismo que hace
+   * `hashPassword()` cuando alguien la escribe en la pantalla de acceso. De
+   * la huella no se puede volver a la contraseña.
+   *
+   * Se guarda así y no en claro porque este archivo viaja: está en el
+   * repositorio, y va dentro de cada copia que se entrega a un cliente. Una
+   * contraseña escrita tal cual ahí la puede leer cualquiera que abra el
+   * archivo con el bloc de notas.
+   *
+   * Para cambiarla hay que generar una huella nueva, no editar un texto:
+   *
+   *   node -e "const c=require('node:crypto');
+   *     const s=c.randomBytes(16).toString('hex');
+   *     console.log(s, c.pbkdf2Sync(process.argv[1], Buffer.from(s,'utf8'),
+   *       120000, 32, 'sha256').toString('hex'))" 'LA-NUEVA'
+   * ------------------------------------------------------------------
    */
-  async function sembrarPropietario({ nombre = 'Álvaro Rodrigo', email = 'alvaro@synkra.es' } = {}) {
+  const PROPIETARIO = {
+    nombre: 'Álvaro Rodrigo',
+    email: 'synkraos@gmail.com',
+    salt: '0a214bc895445190d6e1d9d6d7001c0b',
+    hash: 'e0c202304f1c39fd731649bdeb17abf3bca032b2b38a2102764b90d1b1ea9852',
+  };
+
+  async function sembrarPropietario(quien = {}) {
+    const { nombre, email, salt, hash } = { ...PROPIETARIO, ...quien };
     data = emptyData();
     data.synkraUsers = [
       {
         id: S.uid('usr'),
         name: nombre,
         email,
+        salt,
+        passwordHash: hash,
         role: 'synkra_admin',
         propietario: true,
-        mustSetPassword: true,
         createdAt: new Date().toISOString(),
       },
     ];
