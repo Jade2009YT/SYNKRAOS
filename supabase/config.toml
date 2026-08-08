@@ -1,0 +1,13 @@
+# Configuración mínima para que la herramienta de Supabase reconozca esta
+# carpeta como un proyecto y pueda subir la función.
+#
+# `project_id` es solo una etiqueta local: el proyecto de verdad se elige con
+# `npx supabase link --project-ref TU-REF`.
+
+project_id = "synkraos"
+
+[functions.sincronizar]
+# Aquí no autoriza Supabase: autoriza la clave del negocio, que la función
+# comprueba por su cuenta. Es el mismo modelo que el servidor del NAS, y es lo
+# que permite que la app hable igual con los dos.
+verify_jwt = false

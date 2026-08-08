@@ -31,14 +31,45 @@ usuario llegan a ellas. Solo la función de sincronizar.
 
 ### 3. Subir la función
 
+Hay dos caminos. **El primero no necesita instalar nada.**
+
+#### Camino A · Desde la web de Supabase (más fácil)
+
+1. En el panel, **Edge Functions** → **Deploy a new function** → crearla desde
+   el editor.
+2. Ponle de nombre exactamente **`sincronizar`**. El nombre importa: es lo que
+   la app busca.
+3. Borra el ejemplo que trae y pega entero el contenido de
+   `supabase/functions/sincronizar/index.ts`.
+4. Busca la opción de **verificar JWT** y **desactívala**. Si no la ves al
+   crearla, está después en los ajustes de la función.
+5. Deploy.
+
+#### Camino B · Desde tu ordenador
+
+Desde la carpeta del proyecto (donde está `package.json`):
+
 ```bash
 npx supabase login
 npx supabase link --project-ref TU-REF
-npx supabase functions deploy sincronizar --no-verify-jwt
+npx supabase functions deploy sincronizar
 ```
 
-El `--no-verify-jwt` es a propósito: **aquí no autoriza Supabase, autoriza la
-clave del negocio**, igual que contra el NAS.
+`TU-REF` sale en Project Settings → General, como *Reference ID*.
+
+No hace falta añadir `--no-verify-jwt`: ya está puesto en `supabase/config.toml`.
+
+#### Por qué se desactiva la verificación de JWT
+
+Porque **aquí no autoriza Supabase: autoriza la clave del negocio**, que la
+función comprueba por su cuenta. Es el mismo modelo que el servidor del NAS, y
+es justo lo que permite que la app hable igual con los dos y que mudarse sea
+cambiar un ajuste.
+
+#### Las claves de la función
+
+No hay que configurar ninguna. Supabase le pasa sola `SUPABASE_URL` y
+`SUPABASE_SERVICE_ROLE_KEY`, que es lo que usa para entrar a las tablas.
 
 ### 4. Dar de alta cada negocio
 
