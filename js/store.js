@@ -715,7 +715,7 @@ const Store = (() => {
     }
     // Los productos que vengan de una versión anterior estrenan libro aquí:
     // es el único sitio por el que pasan todos los negocios al abrirse.
-    estrenarLibroDeStock(bucket);
+    estrenarLibroDeStock(bucket, businessId);
     return bucket;
   }
 
@@ -1768,7 +1768,7 @@ const Store = (() => {
    * deducido del producto para que la conversión sea la misma en todos los
    * aparatos y no se duplique al sincronizar.
    */
-  function estrenarLibroDeStock(bucket) {
+  function estrenarLibroDeStock(bucket, businessId) {
     if (!bucket || !Array.isArray(bucket.productos)) return 0;
     if (!Array.isArray(bucket.movimientos)) bucket.movimientos = [];
 
@@ -1778,9 +1778,11 @@ const Store = (() => {
     for (const producto of bucket.productos) {
       if (conLibro.has(producto.id)) continue;
       const existencias = Number(producto.stock) || 0;
-      bucket.movimientos.push({
+      const inicial = {
         id: `mov_ini_${producto.id}`,
         productoId: producto.id,
+        nombre: producto.nombre || '',
+        coste: Number(producto.coste) > 0 ? Number(producto.coste) : undefined,
         delta: existencias,
         motivo: 'inicial',
         referencia: null,
@@ -1788,9 +1790,33 @@ const Store = (() => {
         fecha: String(producto.updatedAt || S.today()).slice(0, 10),
         hora: '00:00',
         por: null,
-      });
+      };
+      bucket.movimientos.push(inicial);
+      /*
+         El apunte inicial se sincroniza como cualquier otro, y esto NO es un
+         detalle: es el saldo de partida del producto.
+
+         Sin `touch` se quedaba dentro del aparato donde nació. Como el stock
+         es la SUMA del libro, en cualquier otro aparato ese producto valía la
+         suma de los movimientos que sí habían llegado — sin el saldo inicial.
+         Un plato dado de alta con 20 unidades del que se venden 2 salía a −2
+         en la tablet de al lado, y de ahí a la pantalla de compras diciendo
+         que hay que pedir urgentemente algo que está lleno.
+      */
+      touch('movimientos', inicial, businessId);
       creados += 1;
     }
+
+    /*
+       Y los que ya estaban antes de este arreglo: se apuntan una vez para que
+       suban. Se reconocen porque nunca han pasado por `touch`, así que no
+       tienen `updatedAt`. Después de la primera vez ya lo tienen y esto no
+       vuelve a hacer nada.
+    */
+    for (const mov of bucket.movimientos) {
+      if (mov && mov.motivo === 'inicial' && !mov.updatedAt) touch('movimientos', mov, businessId);
+    }
+
     return creados;
   }
 
