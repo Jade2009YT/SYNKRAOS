@@ -4396,6 +4396,42 @@ const Views = (() => {
    * configura el suyo. Va antes que el bloqueo del aparato porque protege la
    * cuenta esté donde esté, mientras que aquel protege solo esta tablet.
    */
+  /**
+   * Si hay una versión más nueva publicada.
+   *
+   * El botón dice cosas distintas según cómo esté instalada esta copia, y no
+   * es un detalle: como aplicación web se actualiza sola al pulsarlo, pero
+   * empaquetada hay que instalar el archivo. Decir «Actualizar» en los dos
+   * casos dejaría a medio mundo creyendo que ya está al día cuando no.
+   */
+  function actualizacionPanel() {
+    const nueva = Actualizar.disponible();
+    if (!nueva) return '';
+
+    const forma = Actualizar.envoltorio();
+    const enlace = forma === 'android' ? nueva.urlAndroid : forma === 'windows' ? nueva.urlWindows : null;
+    if (forma !== 'web' && !enlace) return '';
+
+    return section(
+      'Hay una versión nueva',
+      `<div class="aviso ${nueva.urgente ? 'aviso--warn' : 'aviso--ok'}">
+         ${nueva.urgente ? '⚠️ <b>Conviene no dejarlo.</b> ' : '✨ '}
+         Versión <b>${esc(nueva.version)}</b>, y esta tablet tiene la ${esc(Actualizar.versionActual())}.
+       </div>
+       ${nueva.notas ? `<p class="panel__text">${esc(nueva.notas)}</p>` : ''}
+       <p class="panel__text panel__text--dim">
+         ${forma === 'web'
+           ? 'Se pone al día sola: al pulsar se recarga con la versión nueva y no se pierde nada.'
+           : 'Se descarga el instalador nuevo. Los datos de esta tablet no se tocan.'}
+       </p>
+       <div class="panel__actions">
+         <button class="btn btn--primary" data-action="app:actualizar">
+           ${forma === 'web' ? 'Actualizar ahora' : 'Descargar la versión nueva'}
+         </button>
+       </div>`
+    );
+  }
+
   function miCuentaPanel() {
     const usuario = Store.user;
     if (!usuario) return '';
@@ -4782,6 +4818,7 @@ const Views = (() => {
       )}
       ${businessSections}
       ${syncPanel()}
+      ${actualizacionPanel()}
       ${miCuentaPanel()}
       ${seguridadPanel()}
       ${dispositivosPanel()}

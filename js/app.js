@@ -609,6 +609,10 @@
         }
       });
       Geo.obedecer();
+
+      // Y mira si hay versión nueva. Va con retraso: al abrir la app la gente
+      // va a cobrar, no a leer avisos.
+      Actualizar.arrancar();
     } else {
       Sync.parar();
     }
@@ -6905,6 +6909,15 @@
       if (!aparato) return;
       Geo.marcarPerdido(id, !aparato.perdido);
       commit(aparato.perdido ? 'Marcada como recuperada' : 'Marcada como perdida: dará su posición cada minuto');
+    });
+
+    S.action('app:actualizar', async () => {
+      const r = await Actualizar.aplicar();
+      if (r.motivo === 'descarga-manual') {
+        S.toast('Descargando el instalador. Ábrelo cuando termine para actualizar.', 'info', 8000);
+      } else if (r.motivo === 'sin-enlace') {
+        S.toast('Hay una versión nueva pero no se ha publicado el archivo para este tipo de aparato.', 'warning', 8000);
+      }
     });
 
     S.action('parque:mapa', ({ id }) => {
