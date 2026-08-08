@@ -90,6 +90,62 @@ const Auth = (() => {
   */
   const castigo = () => new Promise((listo) => setTimeout(listo, 600));
 
+  /**
+   * El segundo paso, cuando la cuenta lo tiene puesto.
+   *
+   * Va DESPUÉS de dar la contraseña por buena, nunca antes: preguntar el
+   * código a quien no ha acertado la contraseña le estaría diciendo que ese
+   * correo existe y que además tiene verificación, que es justo lo que no
+   * queremos regalar.
+   *
+   * Devuelve `true` si puede pasar. Si el usuario cierra el cuadro, no pasa:
+   * quedarse a medias no es entrar.
+   */
+  async function superaDosPasos(user) {
+    const estado = Dosfactores.estadoDe(user);
+    if (!estado.activo) return true;
+
+    const quedan = Dosfactores.respaldosDisponibles(user);
+    const valores = await S.formModal({
+      title: 'Verificación en dos pasos',
+      subtitle: 'Escribe el código de seis cifras de tu aplicación de autenticación.',
+      size: 'sm',
+      submitLabel: 'Entrar',
+      fields: [
+        {
+          name: 'codigo', label: 'Código', type: 'text', required: true, autofocus: true,
+          placeholder: '000000',
+          hint: `Si has perdido el móvil, escribe aquí uno de tus códigos de respaldo (te quedan ${quedan}).`,
+        },
+      ],
+    });
+    if (!valores) return false;
+
+    const resultado = await Dosfactores.comprobarEntrada(user, valores.codigo, Store.semilla());
+    if (!resultado.ok) {
+      Store.recordLoginAttempt(user.email, false);
+      await castigo();
+      setError('El código no es correcto o ya ha caducado. Mira el que sale ahora en tu móvil.');
+      return false;
+    }
+
+    // Un código de respaldo vale una sola vez. Se marca gastado en cuanto se
+    // usa, y se avisa de cuántos quedan: enterarse de que no queda ninguno el
+    // día que se pierde el móvil es demasiado tarde.
+    if (resultado.tipo === 'respaldo') {
+      user.dosFactores.gastados = [...(user.dosFactores.gastados || []), resultado.huella];
+      Store.guardarYa();
+      S.toast(
+        resultado.quedan > 0
+          ? `Código de respaldo usado. Te quedan ${resultado.quedan}.`
+          : 'Has usado el último código de respaldo. Genera códigos nuevos desde Ajustes.',
+        resultado.quedan > 2 ? 'info' : 'warning',
+        7000
+      );
+    }
+    return true;
+  }
+
   async function handleLogin(event) {
     event.preventDefault();
     setError('');
@@ -133,6 +189,8 @@ const Auth = (() => {
           setError(CREDENCIALES_MAL);
           return;
         }
+        if (!(await superaDosPasos(synkraUser))) return;
+
         Store.recordLoginAttempt(email, true);
         Store.user = synkraUser;
         Store.business = null;
@@ -213,6 +271,8 @@ const Auth = (() => {
         setError(CREDENCIALES_MAL);
         return;
       }
+
+      if (!(await superaDosPasos(user))) return;
 
       // La licencia se comprueba tras validar las credenciales: así el usuario
       // sabe que su contraseña es correcta y que el problema es la licencia.
@@ -368,7 +428,7 @@ const Auth = (() => {
   const DEMO_GROUPS = [
     {
       grupo: 'Synkra · nosotros', cuentas: [
-        { email: 'alvaro@synkra.es', password: 'admin123', label: 'Álvaro Rodrigo', detail: 'Panel global de negocios', icon: '🛡️' },
+        { email: 'synkraos@gmail.com', password: 'admin123', label: 'Álvaro Rodrigo', detail: 'Panel global de negocios', icon: '🛡️' },
         { email: 'santiago@synkra.es', password: 'santiago123', label: 'Santiago López', detail: 'Panel global de negocios', icon: '🛡️' },
         { email: 'nerea@synkra.es', password: 'nerea123', label: 'Nerea Ortiz', detail: 'Panel global de negocios', icon: '🛡️' },
       ],

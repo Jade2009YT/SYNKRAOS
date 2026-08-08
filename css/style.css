@@ -3114,3 +3114,79 @@ body.tv-mode .view { padding: 0; gap: 0; }
   padding: 5px 9px;
   max-width: 100%;
 }
+
+/* ============================================================ MI CUENTA ==
+   Verificación en dos pasos y códigos de respaldo.
+   ======================================================================== */
+
+.separador {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: var(--gap-lg) 0 var(--gap);
+}
+
+.panel__subtitulo {
+  margin: 0 0 var(--gap);
+  font-family: var(--font-display, inherit);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.field__bloque { margin-bottom: var(--gap); }
+
+/* El QR al lado de su explicación, y uno debajo de otro en el móvil, que es
+   donde se escanea con la otra mano. */
+.dosfactores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-lg);
+  align-items: flex-start;
+}
+.dosfactores__qr {
+  flex: 0 0 auto;
+  background: #fff;          /* el lector necesita fondo blanco, siempre */
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  line-height: 0;
+}
+.dosfactores__ayuda { flex: 1 1 15rem; min-width: 0; }
+
+/* La clave a mano: separada en grupos y con espacio de sobra, porque se teclea
+   mirando la pantalla del móvil, no copiando y pegando. */
+.dosfactores__secreto {
+  display: block;
+  margin-top: 6px;
+  padding: 10px 12px;
+  background: var(--surface-3, var(--surface));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 0.95rem;
+  letter-spacing: 0.08em;
+  word-break: break-all;
+  user-select: all;
+}
+
+/* Los códigos de respaldo se enseñan una vez y se copian o se imprimen, así
+   que van en rejilla y con números tabulares para leerlos sin equivocarse. */
+.respaldos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 8px;
+  margin-top: var(--gap);
+}
+.respaldo {
+  padding: 10px;
+  text-align: center;
+  background: var(--surface-3, var(--surface));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  user-select: all;
+}
+
+@media print {
+  .respaldos { grid-template-columns: repeat(2, 1fr); }
+}

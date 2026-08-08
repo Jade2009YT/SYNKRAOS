@@ -748,7 +748,7 @@ const S = (() => {
   /**
    * Construye el control de un campo a partir de su descriptor.
    * Tipos: text, email, tel, password, number, date, time, textarea,
-   *        select, checkbox, file, static.
+   *        select, checkbox, file, static, html.
    */
   function buildControl(field, value) {
     const common = {
@@ -949,6 +949,25 @@ const S = (() => {
             continue;
           }
 
+          /*
+             Un bloque de marcado dentro del formulario, sin control asociado.
+
+             Hace falta cuando el cuadro tiene que ENSEÑAR algo además de
+             pedirlo: el QR de la verificación en dos pasos, la lista de
+             códigos de respaldo. Con `static` no vale, porque eso es texto
+             plano y aquí hay dibujo.
+
+             El marcado lo pone quien llama, nunca el usuario: es plantilla
+             del propio código, no un dato que venga de fuera. Lo que se
+             intercale dentro tiene que venir ya escapado por quien lo monta.
+          */
+          if (field.type === 'html') {
+            const bloque = el('div', { class: 'field__bloque' });
+            bloque.innerHTML = field.html || '';
+            form.append(bloque);
+            continue;
+          }
+
           const control = buildControl(field, inicio[field.name]);
           controls.set(field.name, control);
 
@@ -989,7 +1008,7 @@ const S = (() => {
         function collect() {
           const result = {};
           for (const field of fields) {
-            if (field.type === 'static') continue;
+            if (field.type === 'static' || field.type === 'html') continue;
             result[field.name] = readControl(controls.get(field.name), field);
           }
           return result;
@@ -997,7 +1016,7 @@ const S = (() => {
 
         function showErrors(errors) {
           for (const field of fields) {
-            if (field.type === 'static') continue;
+            if (field.type === 'static' || field.type === 'html') continue;
             const wrapper = controls.get(field.name).closest('.field');
             const errorNode = $(`#e_${field.name}`, form);
             const message = errors[field.name];
@@ -1014,7 +1033,7 @@ const S = (() => {
           const errors = {};
 
           for (const field of fields) {
-            if (field.type === 'static') continue;
+            if (field.type === 'static' || field.type === 'html') continue;
             const value = data[field.name];
             const isEmpty = value === '' || value === null || value === undefined;
 

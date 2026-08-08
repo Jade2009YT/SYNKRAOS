@@ -2527,7 +2527,7 @@ const Store = (() => {
     data = emptyData();
 
     data.synkraUsers = [
-      { ...(await make('Álvaro Rodrigo', 'alvaro@synkra.es', 'admin123', 'synkra_admin')), propietario: true },
+      { ...(await make('Álvaro Rodrigo', PROPIETARIO.email, 'admin123', 'synkra_admin')), propietario: true },
       await make('Santiago López', 'santiago@synkra.es', 'santiago123', 'synkra_admin'),
       await make('Nerea Ortiz', 'nerea@synkra.es', 'nerea123', 'synkra_admin'),
     ];

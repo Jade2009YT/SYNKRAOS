@@ -4346,6 +4346,63 @@ const Views = (() => {
    * no esconde nada peligroso: registrar una huella exige pasar el chip del
    * aparato, y quitarla también.
    */
+  /**
+   * Mi cuenta: contraseña, correo y verificación en dos pasos.
+   *
+   * Es de cada persona, no del negocio, así que lo ve todo el mundo y cada uno
+   * configura el suyo. Va antes que el bloqueo del aparato porque protege la
+   * cuenta esté donde esté, mientras que aquel protege solo esta tablet.
+   */
+  function miCuentaPanel() {
+    const usuario = Store.user;
+    if (!usuario) return '';
+
+    const dos = Dosfactores.estadoDe(usuario);
+    const quedan = Dosfactores.respaldosDisponibles(usuario);
+    const hayBiometria = Seguridad.credenciales().length > 0;
+
+    const estadoDos = dos.activo
+      ? `<div class="aviso aviso--ok">
+           ✅ <b>Verificación activada.</b> Al entrar se te pedirá el código de tu móvil.
+           ${quedan > 0
+             ? `Te quedan <b>${quedan}</b> códigos de respaldo.`
+             : '<b>No te queda ningún código de respaldo.</b> Genera unos nuevos por si pierdes el móvil.'}
+         </div>
+         <div class="panel__actions">
+           <button class="btn btn--ghost" data-action="cuenta:respaldos-nuevos">Generar códigos nuevos</button>
+           <button class="btn btn--ghost btn--danger" data-action="cuenta:dos-pasos-quitar">Desactivar</button>
+         </div>`
+      : `<p class="panel__text panel__text--dim">
+           Con la contraseña sola, quien la sepa entra. Añadiendo este paso hace falta
+           además tu móvil: un código de seis cifras que cambia cada medio minuto.
+           Funciona con Google Authenticator y con cualquier otra aplicación parecida,
+           y no necesita cobertura.
+         </p>
+         <div class="panel__actions">
+           <button class="btn btn--primary" data-action="cuenta:dos-pasos">Activar verificación</button>
+         </div>`;
+
+    return section(
+      'Mi cuenta',
+      `<dl class="datos">
+         <div><dt>Nombre</dt><dd>${esc(usuario.name || '—')}</dd></div>
+         <div><dt>Correo</dt><dd>${esc(usuario.email || '—')}</dd></div>
+       </dl>
+       <p class="panel__text panel__text--dim">
+         El correo es con lo que entras. Cambiarlo pide ${hayBiometria ? 'tu huella o tu cara' : 'tu contraseña'},
+         porque es la llave de la cuenta.
+       </p>
+       <div class="panel__actions">
+         <button class="btn btn--ghost" data-action="cuenta:cambiar-correo">Cambiar correo</button>
+         <button class="btn btn--ghost" data-action="cuenta:cambiar-clave">Cambiar contraseña</button>
+       </div>
+
+       <hr class="separador">
+       <h4 class="panel__subtitulo">Verificación en dos pasos</h4>
+       ${estadoDos}`
+    );
+  }
+
   function seguridadPanel() {
     const creds = Seguridad.credenciales();
     const hayPin = Seguridad.tienePin();
@@ -4682,6 +4739,7 @@ const Views = (() => {
       )}
       ${businessSections}
       ${syncPanel()}
+      ${miCuentaPanel()}
       ${seguridadPanel()}
       ${dispositivosPanel()}
       ${espacioPanel()}

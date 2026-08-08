@@ -6206,6 +6206,228 @@
       commit('PIN quitado');
     });
 
+    /* ===================================================== MI CUENTA ===== */
+
+    /**
+     * Vuelve a pedir quién eres antes de tocar algo delicado.
+     *
+     * Una sesión abierta encima del mostrador es una cuenta abierta: quien
+     * pase por delante podría cambiar el correo y quedarse con ella. Se pide
+     * la huella o la cara si las hay —es más rápido y no se puede mirar por
+     * encima del hombro— y si no, la contraseña.
+     */
+    async function confirmarQueEresTu(motivo) {
+      if (Seguridad.credenciales().length) {
+        try {
+          if (await Seguridad.abrirConBiometria()) return true;
+        } catch (_) {
+          // Si la biometría falla o se cancela, queda la contraseña.
+        }
+      }
+      const valores = await S.formModal({
+        title: 'Confirma que eres tú',
+        subtitle: motivo,
+        size: 'sm',
+        submitLabel: 'Confirmar',
+        fields: [{ name: 'clave', label: 'Tu contraseña', type: 'password', required: true, autofocus: true }],
+      });
+      if (!valores) return false;
+
+      const vale = await Store.verifyPassword(valores.clave, Store.user.salt, Store.user.passwordHash);
+      if (!vale) S.toast('La contraseña no es correcta.', 'error');
+      return vale;
+    }
+
+    /** Enseña los códigos de respaldo una sola vez, para copiarlos o imprimirlos. */
+    async function enseñarRespaldos(codigos) {
+      await S.formModal({
+        title: 'Tus códigos de respaldo',
+        subtitle: 'Guárdalos ahora. No se vuelven a enseñar.',
+        size: 'md',
+        submitLabel: 'Ya los he guardado',
+        fields: [
+          {
+            name: 'aviso', type: 'html',
+            html: `
+              <p class="panel__text">
+                Cada uno vale <b>una sola vez</b>, y sirve para entrar el día que no tengas
+                el móvil a mano. Imprímelos o guárdalos donde guardas los papeles del
+                negocio, no en el mismo móvil.
+              </p>
+              <div class="respaldos">
+                ${codigos.map((c) => `<code class="respaldo">${S.esc(c)}</code>`).join('')}
+              </div>`,
+          },
+        ],
+      });
+    }
+
+    S.action('cuenta:dos-pasos', async () => {
+      const usuario = Store.user;
+      if (Dosfactores.estadoDe(usuario).activo) return S.toast('Ya la tienes activada.', 'info');
+
+      /*
+         El secreto se genera UNA vez y se conserva mientras dure el intento.
+
+         Si al fallar el código se generase otro, el QR que el dueño acaba de
+         escanear dejaría de valer: tendría que borrar la entrada del móvil y
+         empezar de cero sin entender por qué. Fallar un código es normal —se
+         teclea tarde, el móvil va desajustado—, así que se vuelve a preguntar
+         sobre el MISMO secreto.
+      */
+      const secreto = Dosfactores.nuevoSecreto();
+      const guia = `
+        <div class="dosfactores">
+          <div class="dosfactores__qr">${Dosfactores.qrSvg(secreto, usuario.email)}</div>
+          <div class="dosfactores__ayuda">
+            <p class="panel__text">
+              Vale cualquier aplicación de autenticación: Google Authenticator,
+              la de Microsoft, Authy, o la que ya lleva el iPhone.
+            </p>
+            <p class="panel__text panel__text--dim">Si la cámara no lee el código, escribe esta clave a mano:</p>
+            <code class="dosfactores__secreto">${S.esc(Dosfactores.secretoLegible(secreto))}</code>
+          </div>
+        </div>`;
+
+      // Se comprueba un código ANTES de dar por buena la configuración. Si se
+      // guardara sin comprobar y el móvil hubiera leído mal el QR, la próxima
+      // vez que entrase se quedaría fuera de su propia cuenta.
+      let aviso = '';
+      let confirmado = false;
+      while (!confirmado) {
+        const valores = await S.formModal({
+          title: 'Verificación en dos pasos',
+          subtitle: aviso || 'Escanea el código con tu aplicación de autenticación y escribe el número que te dé.',
+          size: 'md',
+          submitLabel: 'Comprobar y activar',
+          fields: [
+            { name: 'guia', type: 'html', html: guia },
+            {
+              name: 'codigo', label: 'Código de tu móvil', type: 'text', required: true,
+              placeholder: '000000',
+              validate: (valor) => (/^\d{6}$/.test(String(valor || '').replace(/\s/g, '')) ? null : 'Son seis cifras.'),
+            },
+          ],
+        });
+        if (!valores) return;
+
+        confirmado = await Dosfactores.verificar(secreto, valores.codigo);
+        if (!confirmado) {
+          aviso = 'Ese código no coincide. Escribe el que salga AHORA en tu móvil; si sigue fallando, comprueba que la hora del teléfono sea la correcta.';
+        }
+      }
+
+      const codigos = Dosfactores.nuevosCodigosRespaldo();
+      usuario.dosFactores = {
+        activo: true,
+        secreto,
+        respaldos: await Dosfactores.huellasDe(codigos, Store.semilla()),
+        gastados: [],
+        activadoEl: new Date().toISOString(),
+      };
+      Store.logAction('dos_pasos_activado', `${usuario.email} activó la verificación en dos pasos`);
+      await Store.guardarYa();
+
+      await enseñarRespaldos(codigos);
+      commit('Verificación en dos pasos activada');
+    });
+
+    S.action('cuenta:dos-pasos-quitar', async () => {
+      const ok = await S.confirm({
+        title: 'Desactivar la verificación',
+        message: 'Volverás a entrar solo con la contraseña. Si alguien la sabe, entrará.',
+        confirmLabel: 'Desactivar',
+        tone: 'danger',
+      });
+      if (!ok) return;
+      if (!(await confirmarQueEresTu('Vas a desactivar la verificación en dos pasos.'))) return;
+
+      delete Store.user.dosFactores;
+      Store.logAction('dos_pasos_quitado', `${Store.user.email} desactivó la verificación en dos pasos`);
+      await Store.guardarYa();
+      commit('Verificación desactivada');
+    });
+
+    S.action('cuenta:respaldos-nuevos', async () => {
+      if (!(await confirmarQueEresTu('Vas a generar códigos de respaldo nuevos.'))) return;
+
+      // Los viejos dejan de valer en cuanto se generan otros. Si no, quien
+      // tuviera una copia antigua seguiría pudiendo entrar para siempre.
+      const codigos = Dosfactores.nuevosCodigosRespaldo();
+      Store.user.dosFactores.respaldos = await Dosfactores.huellasDe(codigos, Store.semilla());
+      Store.user.dosFactores.gastados = [];
+      Store.logAction('respaldos_nuevos', `${Store.user.email} generó códigos de respaldo nuevos`);
+      await Store.guardarYa();
+
+      await enseñarRespaldos(codigos);
+      commit('Códigos de respaldo nuevos. Los anteriores ya no valen.');
+    });
+
+    S.action('cuenta:cambiar-correo', async () => {
+      if (!(await confirmarQueEresTu('Vas a cambiar el correo con el que entras.'))) return;
+
+      const valores = await S.formModal({
+        title: 'Cambiar mi correo',
+        subtitle: 'Con este correo entrarás a partir de ahora.',
+        size: 'sm',
+        submitLabel: 'Cambiar',
+        fields: [
+          {
+            name: 'correo', label: 'Correo nuevo', type: 'email', required: true,
+            value: Store.user.email,
+            hint: 'Que sea uno al que entres de verdad: es tu forma de identificarte.',
+          },
+        ],
+      });
+      if (!valores) return;
+
+      const nuevo = String(valores.correo).trim();
+      const yaEsta =
+        Store.data.users.some((u) => u.id !== Store.user.id && S.normalize(u.email) === S.normalize(nuevo)) ||
+        Store.data.synkraUsers.some((u) => u.id !== Store.user.id && S.normalize(u.email) === S.normalize(nuevo));
+      if (yaEsta) return S.toast('Ya hay una cuenta con ese correo.', 'error');
+
+      const anterior = Store.user.email;
+      Store.user.email = nuevo;
+      Store.logAction('correo_cambiado', `${anterior} pasó a ser ${nuevo}`);
+      await Store.guardarYa();
+      commit('Correo cambiado');
+    });
+
+    S.action('cuenta:cambiar-clave', async () => {
+      const valores = await S.formModal({
+        title: 'Cambiar mi contraseña',
+        size: 'sm',
+        submitLabel: 'Cambiar',
+        fields: [
+          { name: 'actual', label: 'Contraseña actual', type: 'password', required: true, autofocus: true },
+          {
+            name: 'nueva', label: 'Contraseña nueva', type: 'password', required: true,
+            validate: (valor) => {
+              const texto = String(valor || '');
+              if (texto.length < 8) return 'Al menos 8 caracteres.';
+              if (!/[a-zA-Z]/.test(texto) || !/[0-9]/.test(texto)) return 'Combina letras y números.';
+              return null;
+            },
+          },
+          { name: 'repetir', label: 'Repite la nueva', type: 'password', required: true },
+        ],
+      });
+      if (!valores) return;
+      if (valores.nueva !== valores.repetir) return S.toast('Las contraseñas nuevas no coinciden.', 'error');
+
+      const vale = await Store.verifyPassword(valores.actual, Store.user.salt, Store.user.passwordHash);
+      if (!vale) return S.toast('La contraseña actual no es correcta.', 'error');
+
+      const { salt, hash } = await Store.hashPassword(valores.nueva);
+      Store.user.salt = salt;
+      Store.user.passwordHash = hash;
+      delete Store.user.mustSetPassword;
+      Store.logAction('clave_cambiada', `${Store.user.email} cambió su contraseña`);
+      await Store.guardarYa();
+      commit('Contraseña cambiada');
+    });
+
     /*
        Cuándo se bloquea la tablet sola.
 
