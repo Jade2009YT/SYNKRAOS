@@ -162,6 +162,27 @@ const puestaAlDia = await p.evaluate(() => Store.data.synkraUsers.map((u) => u.e
 paso('una instalación sin estrenar se pone al día con la cuenta nueva',
   puestaAlDia.length === 1 && puestaAlDia[0] === 'synkraos@gmail.com', puestaAlDia.join(', '));
 
+// El caso de verdad: aparatos instalados ANTES de que existiera la marca
+// `sembradoAuto`. Sin contemplarlos, el arreglo no arreglaba nada en las
+// tablets que ya estaban por ahí — que son justo las que tenían el problema.
+await p.evaluate(() => {
+  const d = Store.data;
+  d.businesses = [];
+  d.users = [];
+  d.synkraUsers = [{
+    id: 'usr_antiguo', name: 'Álvaro Rodrigo', email: 'alvaro@synkra.es',
+    role: 'synkra_admin', propietario: true, mustSetPassword: true,
+    createdAt: new Date().toISOString(),
+  }];
+  return Store.guardarYa();
+});
+await p.reload({ waitUntil: 'domcontentloaded' });
+await p.waitForTimeout(1600);
+
+const sinMarca = await p.evaluate(() => Store.data.synkraUsers.map((u) => u.email));
+paso('también las instaladas antes de que existiera esa marca',
+  sinMarca.length === 1 && sinMarca[0] === 'synkraos@gmail.com', sinMarca.join(', '));
+
 // Y ahora al revés: alguien que YA usó el aparato no puede perder su trabajo.
 await p.evaluate(() => {
   const d = Store.data;

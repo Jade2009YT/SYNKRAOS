@@ -2536,11 +2536,29 @@ const Store = (() => {
    * empezado a montar algo, aquí no se toca nada.
    */
   function sembradoCaduco() {
+    // Sin un solo negocio ni una sola cuenta de negocio no hay NADA montado:
+    // pase lo que pase aquí, no se pierde trabajo de nadie. Es la condición
+    // que hace que el resto se pueda permitir.
     if (data.businesses.length || data.users.length) return false;
     if (data.synkraUsers.length !== 1) return false;
+
     const unico = data.synkraUsers[0];
-    if (!unico.sembradoAuto) return false;
-    return unico.email !== PROPIETARIO.email || unico.passwordHash !== PROPIETARIO.hash;
+
+    // Con la marca puesta basta con que la identidad no cuadre.
+    if (unico.sembradoAuto) {
+      return unico.email !== PROPIETARIO.email || unico.passwordHash !== PROPIETARIO.hash;
+    }
+
+    /*
+       Y sin la marca, que es el caso de los aparatos instalados ANTES de que
+       esta marca existiera. Ahí solo se mira el correo: si el que hay guardado
+       ya no es el del propietario, esa cuenta no sirve para entrar y el
+       aparato estaría muerto —que es exactamente lo que pasaba—.
+
+       Si el correo coincide no se toca, aunque la contraseña sea distinta: eso
+       es alguien que puso la suya, y su instalación es buena.
+    */
+    return unico.email !== PROPIETARIO.email;
   }
 
   /** Se llama al entrar: a partir de aquí la cuenta ya es del dueño, no del instalador. */
