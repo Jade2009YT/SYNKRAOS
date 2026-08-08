@@ -70,6 +70,11 @@
     const vacio = !Store.data.synkraUsers.length && !Store.data.businesses.length;
     if (vacio && modoDemo()) {
       await Store.seedDemoData();
+    } else if (vacio) {
+      // Instalación de verdad recién puesta: entra únicamente la cuenta del
+      // propietario, sin contraseña de fábrica. Los negocios se dan de alta
+      // después desde el panel global, uno a uno, con su administrador.
+      await Store.sembrarPropietario();
     }
 
     // Pedirle al navegador que no borre nada cuando el disco vaya justo, y
@@ -94,9 +99,18 @@
 
     Auth.init({ onAuthenticated: enterApp });
 
-    // Producción recién instalada, sin ningún negocio: el asistente de primera
-    // vez. Hasta que no se cree el negocio no hay nada que hacer en la app.
-    if (vacio && !modoDemo()) {
+    /*
+       El asistente de primera vez es para quien se instala SynkraOS por su
+       cuenta y monta un solo negocio: pide nombre, sector y cuenta del dueño,
+       y arranca ahí mismo.
+
+       No se usa cuando ya hay una cuenta de propietario sembrada, que es lo
+       normal en las instalaciones que entrega Synkra: ahí se entra con esa
+       cuenta y los negocios se dan de alta desde el panel global, cada uno
+       con su administrador. Poner el asistente delante en ese caso obligaría
+       a inventarse un negocio antes de poder hacer nada.
+    */
+    if (vacio && !modoDemo() && !Store.data.synkraUsers.length) {
       // El splash se quita ANTES del asistente: si no, tapa el formulario
       // (el asistente espera a que se rellene, así que nada de después corre).
       hideSplash();

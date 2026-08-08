@@ -100,11 +100,21 @@ export async function abrir(quien = null, opciones = {}) {
   pagina.on('pageerror', (e) => errores.push('PAGEERROR: ' + e.message));
   pagina.on('console', (m) => { if (m.type() === 'error') errores.push('CONSOLE: ' + m.text()); });
 
-  await pagina.goto(`${url}/index.html`, { waitUntil: 'domcontentloaded' });
+  // Normalmente se abre la app de pruebas, pero `archivo` permite apuntar a
+  // otra copia —la de producción, por ejemplo—, que no trae datos de ejemplo
+  // ni tarjetas de acceso rápido. Por eso lo de esperarlas es condicional: en
+  // esa copia no aparecen nunca y la espera agotaría el tiempo.
+  const destino = opciones.archivo || 'index.html';
+  await pagina.goto(`${url}/${destino}`, { waitUntil: 'domcontentloaded' });
   await pagina.waitForTimeout(400);
   await pagina.evaluate(() => localStorage.clear());
   await pagina.reload({ waitUntil: 'domcontentloaded' });
-  await pagina.waitForSelector('.demo-card', { timeout: 15000 });
+
+  if (opciones.archivo) {
+    await pagina.waitForSelector('#login-email', { timeout: 15000 });
+  } else {
+    await pagina.waitForSelector('.demo-card', { timeout: 15000 });
+  }
 
   if (quien) {
     await pagina.click(`.demo-card:has-text("${quien}")`);

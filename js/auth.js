@@ -117,6 +117,16 @@ const Auth = (() => {
       // 1) Equipo Synkra (acceso global, sin código de negocio).
       const synkraUser = Store.data.synkraUsers.find((user) => S.normalize(user.email) === S.normalize(email));
       if (synkraUser) {
+        // Primer acceso también para el equipo de Synkra. Una instalación
+        // nueva trae la cuenta del propietario SIN contraseña puesta —así no
+        // hay ninguna de fábrica que se pueda filtrar—, y la crea él la
+        // primera vez que entra. Sin esto, esa cuenta no podría entrar nunca.
+        if (synkraUser.mustSetPassword || (!synkraUser.passwordHash && !synkraUser.legacyPassword)) {
+          await castigo();
+          pendingPasswordUser = { user: synkraUser, business: null };
+          showSetPasswordForm(synkraUser);
+          return;
+        }
         if (!(await checkPassword(synkraUser, password))) {
           Store.recordLoginAttempt(email, false);
           await castigo();
@@ -289,18 +299,22 @@ const Auth = (() => {
     // La contraseña ya se ha guardado a estas alturas a propósito: quien la
     // acaba de crear no debería tener que repetirla el día que se renueve la
     // licencia.
-    const licencia = await License.status(business.id);
-    Store.guardarYa();
-    if (!licencia.valid) {
-      hideSetPasswordForm();
-      showLicenseScreen(licencia, business);
-      return;
+    // Sin negocio es una cuenta del equipo de Synkra, que no lleva licencia:
+    // la licencia es del negocio del cliente, no de quien lo administra.
+    if (business) {
+      const licencia = await License.status(business.id);
+      Store.guardarYa();
+      if (!licencia.valid) {
+        hideSetPasswordForm();
+        showLicenseScreen(licencia, business);
+        return;
+      }
+      Store.grant = License.grantOf(licencia.license);
+      Store.ensureBusinessData(business.id);
     }
 
     Store.user = user;
-    Store.business = business;
-    Store.grant = License.grantOf(licencia.license);
-    Store.ensureBusinessData(business.id);
+    Store.business = business || null;
     Store.logAction('password_set', `Contraseña establecida para ${user.email}`);
     Store.guardarYa();
     Store.saveSession();

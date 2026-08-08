@@ -2464,6 +2464,35 @@ const Store = (() => {
 
   /* ----------------------------------------------------------- DEMO SEED -- */
 
+  /**
+   * Arranque de una instalación de verdad: solo la cuenta del propietario.
+   *
+   * Ni negocios, ni clientes, ni datos de ejemplo. Se entra con este email,
+   * la app pide crear una contraseña —no viene ninguna puesta de fábrica, que
+   * es como se filtran— y desde el panel global se dan de alta los negocios,
+   * cada uno con su cuenta de administración.
+   *
+   * `mustSetPassword` sin `passwordHash` es el mismo camino que ya usaba un
+   * empleado que estrena cuenta. No hay contraseña que adivinar porque no
+   * existe hasta que el dueño la escribe.
+   */
+  async function sembrarPropietario({ nombre = 'Álvaro Rodrigo', email = 'alvaro@synkra.es' } = {}) {
+    data = emptyData();
+    data.synkraUsers = [
+      {
+        id: S.uid('usr'),
+        name: nombre,
+        email,
+        role: 'synkra_admin',
+        propietario: true,
+        mustSetPassword: true,
+        createdAt: new Date().toISOString(),
+      },
+    ];
+    await guardarYa();
+    return data.synkraUsers[0];
+  }
+
   async function seedDemoData() {
     const make = async (name, email, password, role, extra = {}) => {
       const { salt, hash } = await hashPassword(password);
@@ -2970,7 +2999,7 @@ const Store = (() => {
     get tarifa() { return data.tarifa; },
 
     // Ciclo de vida
-    cargar, save, guardarYa, seedDemoData,
+    cargar, save, guardarYa, seedDemoData, sembrarPropietario,
     pedirTurno, tieneTurno, alPerderTurno, soltarTurno, normalizeData, normalizeBusiness, ensureBusinessData,
     vaciarPendiente, medirCapacidad, borrarTodo,
     installSalesKit,
