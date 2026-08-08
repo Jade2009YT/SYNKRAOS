@@ -4166,9 +4166,13 @@ const Views = (() => {
     return section(
       'Sincronizar con las demás tablets',
       `<p class="panel__text">
-        Los datos de cada dispositivo se ponen en común a través de un servidor que va
-        <strong>en este local</strong>. Funciona por la wifi interna, así que sigue sincronizando
-        aunque se caiga internet.
+        Los datos de cada aparato se ponen en común a través de un servidor. Puede estar
+        <strong>en este local</strong> —una caja enchufada al router, que sigue sincronizando
+        aunque se caiga internet— o <strong>en Supabase</strong>, que no hay que montar y llega
+        desde cualquier sitio.
+      </p>
+      <p class="panel__text panel__text--dim">
+        Se puede cambiar de uno a otro cuando se quiera: lo que esté sin subir se sube al nuevo.
       </p>
       <dl class="details">
         <div><dt>Estado</dt><dd><span class="badge badge--${esc(semaforo.tono)}">${esc(semaforo.texto)}</span></dd></div>
