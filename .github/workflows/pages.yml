@@ -6,8 +6,15 @@
 #   2. Sube el proyecto entero como sitio estático.
 #
 # Resultado:
-#   https://<usuario>.github.io/<repositorio>/              → la app (PWA)
-#   https://<usuario>.github.io/<repositorio>/dist/synkraos.html → archivo único
+#   https://<usuario>.github.io/<repositorio>/       → la app LIMPIA (PWA)
+#   https://<usuario>.github.io/<repositorio>/demo/  → la de enseñar, con el
+#                                                      colegio de ejemplo
+#   .../dist/synkraos.html                           → archivo único (limpio)
+#
+# Ojo con la diferencia: la raíz es la que se instala en la tablet de un
+# cliente. La de /demo/ trae catorce cuentas de prueba con la contraseña
+# escrita en pantalla, y es pública: no se le pasa a nadie como si fuera la
+# suya.
 #
 # Para activarlo: Settings → Pages → Source: "GitHub Actions".
 #
@@ -58,8 +65,10 @@ jobs:
           done
           echo "Sintaxis correcta en todos los archivos."
 
-      - name: Generar la versión de un solo archivo
-        run: node build.mjs
+      - name: Generar las dos versiones
+        run: |
+          node build.mjs --produccion
+          node build.mjs
 
       # Se junta a mano lo que se publica en vez de subir la carpeta entera.
       #
@@ -72,13 +81,42 @@ jobs:
       # sin actualizar y no era evidente por qué.
       #
       # Esto son unos 9 MB: la aplicación y nada más.
+      #
+      # ------------------------------------------------------------------
+      # EN LA RAÍZ VA LA DE PRODUCCIÓN. Esto es lo importante de este paso.
+      #
+      # Antes se publicaba `index.html` tal cual, que es la versión de
+      # DEMOSTRACIÓN: trae el colegio de ejemplo, las catorce cuentas de
+      # prueba y sus contraseñas escritas en la propia pantalla de acceso.
+      # Un sitio de GitHub Pages es público, así que esa dirección habría
+      # dejado entrar a cualquiera que diera con ella — y, peor, es la
+      # dirección desde la que el colegio y la clínica iban a instalar la
+      # aplicación: habrían acabado trabajando sobre datos de mentira.
+      #
+      # La demo sigue publicada, pero en /demo/ y por separado: hace falta
+      # para enseñar la aplicación y para grabar los vídeos.
+      # ------------------------------------------------------------------
       - name: Juntar solo lo que se sirve
         run: |
-          mkdir -p _sitio
-          cp index.html manifest.json sw.js _sitio/
-          cp -r js css assets _sitio/
-          mkdir -p _sitio/dist
-          cp dist/synkraos.html _sitio/dist/
+          mkdir -p _sitio/demo _sitio/dist
+
+          # Raíz: la aplicación de verdad, limpia.
+          cp -r www-produccion/. _sitio/
+          cp dist/synkraos-produccion.html _sitio/dist/synkraos.html
+
+          # /demo/: la de enseñar, con los datos de ejemplo. Sin el archivo
+          # único: la demo ya está entera ahí al lado y esa copia son 1,3 MB
+          # de nada.
+          cp -r www/. _sitio/demo/
+
+          # Se comprueba, en vez de confiar: un fallo aquí no da error, solo
+          # publica en abierto la versión que no era.
+          grep -q "modo: 'produccion'" _sitio/js/config.js \
+            || { echo "::error::La raíz NO ha salido en modo producción"; exit 1; }
+          grep -q "modo: 'demo'" _sitio/demo/js/config.js \
+            || { echo "::error::La demo no ha salido en modo demo"; exit 1; }
+
+          echo "Raíz en producción y /demo/ en demostración."
           du -sh _sitio
 
       - name: Preparar los archivos a publicar
