@@ -170,11 +170,31 @@ const nombresDelNegocio = await tablet.pagina.evaluate(() =>
 const seCuela = nombresDelNegocio.filter((n) => texto.includes(n));
 paso('el parte NO lleva ni un nombre de cliente', seCuela.length === 0, seCuela.join(', '));
 
-// Las fechas del propio parte se apartan antes de buscar teléfonos: un
-// «2026-08-09» tiene la misma pinta que un número y daba un falso positivo.
-const sinFechas = texto.replace(/\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z?)?/g, '');
+/*
+   Se buscan datos personales solo en los TEXTOS del parte, no en el JSON
+   entero.
+
+   La primera versión miraba la cadena completa y era intermitente: el parte
+   lleva la cuota de disco del aparato («cuota: 1073741824»), y un número de
+   diez cifras tiene exactamente la misma forma que un teléfono. Según lo que
+   el navegador dijera ese día, la prueba pasaba o no — el peor tipo de
+   prueba, porque enseña un fallo que no existe y esconde el día que exista.
+
+   Los números del parte son cuotas, contadores y tamaños: ninguno puede ser
+   un teléfono. Lo que hay que vigilar son los campos de texto.
+*/
+const textos = [];
+(function recoger(v) {
+  if (typeof v === 'string') textos.push(v);
+  else if (v && typeof v === 'object') Object.values(v).forEach(recoger);
+}(parte));
+// Y de esos textos se apartan las fechas, que son la otra cosa con forma de
+// teléfono: «2026-08-09» son diez caracteres de dígitos y guiones.
+const soloTexto = textos.join(' | ').replace(/\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z?)?/g, '');
+
 paso('ni correos ni teléfonos',
-  !/@[\w-]+\.\w+/.test(sinFechas) && !/\+?\d[\d\s().-]{8,}\d/.test(sinFechas));
+  !/@[\w-]+\.\w+/.test(soloTexto) && !/\+?\d[\d\s().-]{8,}\d/.test(soloTexto),
+  soloTexto.slice(0, 100));
 
 await sincronizar(tablet);
 await sincronizar(oficina);

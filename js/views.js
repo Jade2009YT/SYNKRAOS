@@ -146,6 +146,9 @@ const Views = (() => {
     // Calendario de fichajes: `null` es «hoy» y «yo», que es lo que hace falta
     // el 99 % de las veces.
     fichajes: { userId: null, anio: null, mes: null },
+    // La agenda personal de Synkra. `dia` es el día abierto abajo; `null` es
+    // hoy, que es lo que quiere ver quien entra.
+    agenda: { anio: null, mes: null, dia: null },
     albaran: {
       estado: 'vacio', fase: '', progreso: 0, resultado: null, marcadas: new Set(),
       // `null` = todavía no se ha mirado si el motor está guardado.
@@ -4153,6 +4156,141 @@ const Views = (() => {
       )}`;
   }
 
+  /* --- Calendario personal de Synkra ---------------------------------------
+     La libreta de quien lleva la empresa, no la agenda de ningún negocio: «el
+     martes llamar a la clínica», «el 12 vuelo a Malabo». Cada admin ve la
+     suya. La lógica está en `js/avisos.js`. */
+
+  function renderCalendario() {
+    const hoy = new Date();
+    const anio = ui.agenda.anio ?? hoy.getFullYear();
+    const mes = ui.agenda.mes ?? hoy.getMonth();
+    const diaAbierto = ui.agenda.dia || S.today();
+
+    const primero = `${anio}-${String(mes + 1).padStart(2, '0')}-01`;
+    const diasDelMes = new Date(anio, mes + 1, 0).getDate();
+    const ultimo = `${anio}-${String(mes + 1).padStart(2, '0')}-${String(diasDelMes).padStart(2, '0')}`;
+
+    const delMes = Avisos.mios({ desde: primero, hasta: ultimo });
+    const porDia = new Map();
+    for (const a of delMes) {
+      if (!porDia.has(a.fecha)) porDia.set(a.fecha, []);
+      porDia.get(a.fecha).push(a);
+    }
+
+    // getDay() da 0 para domingo; aquí la semana empieza en lunes.
+    const primerHueco = (new Date(anio, mes, 1).getDay() + 6) % 7;
+    const celdas = [];
+    for (let i = 0; i < primerHueco; i += 1) celdas.push('<div class="cal__hueco"></div>');
+
+    for (let dia = 1; dia <= diasDelMes; dia += 1) {
+      const fecha = `${anio}-${String(mes + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+      const suyos = porDia.get(fecha) || [];
+      const pendientes = suyos.filter((a) => !a.hecho);
+      const finde = [5, 6].includes((new Date(anio, mes, dia).getDay() + 6) % 7);
+
+      celdas.push(`
+        <button class="cal__dia ${suyos.length ? 'cal__dia--con' : ''} ${fecha === S.today() ? 'cal__dia--hoy' : ''} ${
+        fecha === diaAbierto ? 'cal__dia--abierto' : ''
+      } ${finde ? 'cal__dia--finde' : ''}"
+                data-action="agenda:dia" data-id="${fecha}"
+                ${suyos.length ? `title="${esc(suyos.map((a) => a.titulo).join(' · '))}"` : ''}>
+          <span class="cal__num">${dia}</span>
+          ${
+            pendientes.length
+              ? `<span class="cal__puntos">${pendientes
+                  .slice(0, 3)
+                  .map((a) => `<span class="cal__punto" aria-hidden="true">${Avisos.TIPOS[a.tipo]?.icono || '📌'}</span>`)
+                  .join('')}${pendientes.length > 3 ? `<span class="cal__mas">+${pendientes.length - 3}</span>` : ''}</span>`
+              : ''
+          }
+        </button>`);
+    }
+
+    const NOMBRE_MES = new Date(anio, mes, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+    const delDia = (porDia.get(diaAbierto) || []).slice().sort((a, b) => (a.hora || '99').localeCompare(b.hora || '99'));
+    const atrasados = Avisos.atrasados();
+    const avisosPuestos = Avisos.permisoDado();
+
+    const fila = (a) =>
+      listRow({
+        title: `${Avisos.TIPOS[a.tipo]?.icono || '📌'} ${esc(a.titulo)}`,
+        sub: [a.hora || 'Todo el día', a.notas].filter(Boolean).join(' · '),
+        meta: a.fecha !== diaAbierto ? formatDate(a.fecha) : '',
+        badge: a.hecho
+          ? '<span class="badge badge--ok">Hecho</span>'
+          : a.avisar === null
+          ? ''
+          : `<span class="badge">${a.avisar ? `Aviso ${a.avisar} min antes` : 'Aviso a la hora'}</span>`,
+        actions: [
+          { icon: a.hecho ? '↩️' : '✅', label: a.hecho ? 'Volver a pendiente' : 'Hecho', action: 'agenda:hecho', id: a.id },
+          { icon: '✏️', label: 'Editar', action: 'agenda:editar', id: a.id },
+          { icon: '🗑️', label: 'Borrar', action: 'agenda:borrar', id: a.id, tone: 'danger' },
+        ],
+      });
+
+    return `
+      ${pageHeader({
+        title: 'Mi calendario',
+        subtitle: 'Tus cosas. Cada admin ve las suyas',
+        actions: [{ label: 'Apuntar algo', action: 'agenda:nuevo', icon: '＋' }],
+      })}
+
+      ${
+        !avisosPuestos
+          ? `<div class="note">
+               Los avisos del sistema están apagados: sin ellos solo verás lo pendiente al entrar aquí.
+               <button class="btn btn--ghost" data-action="agenda:permiso">Activar los avisos</button>
+             </div>`
+          : ''
+      }
+
+      ${statGrid([
+        { icon: '📅', label: 'Hoy', value: String(Avisos.deHoy().length), sub: 'Sin marcar como hecho' },
+        {
+          icon: '⏰', label: 'Se te ha pasado', value: String(atrasados.length),
+          tone: atrasados.length ? 'danger' : 'ok',
+          sub: atrasados.length ? 'De días anteriores' : 'Nada atrasado',
+        },
+        { icon: '🗓️', label: 'Este mes', value: String(delMes.filter((a) => !a.hecho).length) },
+      ])}
+
+      ${
+        atrasados.length
+          ? section(
+              'Se te ha pasado',
+              listOf(atrasados, fila, { icon: '✅', title: '', text: '' })
+            )
+          : ''
+      }
+
+      <div class="toolbar">
+        <div class="cal__nav">
+          <button class="btn btn--ghost" data-action="agenda:mes" data-id="-1" aria-label="Mes anterior">‹</button>
+          <strong class="cal__mes">${esc(S.capitalize(NOMBRE_MES))}</strong>
+          <button class="btn btn--ghost" data-action="agenda:mes" data-id="1" aria-label="Mes siguiente">›</button>
+        </div>
+        <button class="btn btn--ghost" data-action="agenda:hoy">Hoy</button>
+      </div>
+
+      ${section(
+        'El mes',
+        `<div class="cal cal--agenda">
+           ${DIAS_SEMANA.map((d) => `<div class="cal__cabecera">${d}</div>`).join('')}
+           ${celdas.join('')}
+         </div>`
+      )}
+
+      ${section(
+        S.capitalize(S.formatDateLong(diaAbierto)),
+        listOf(delDia, fila, {
+          icon: '📭',
+          title: 'Nada apuntado ese día',
+          text: 'Toca «Apuntar algo» para añadir una reunión, una llamada o un recordatorio.',
+        })
+      )}`;
+  }
+
   /* --- Wiki interna -------------------------------------------------------- */
 
   function renderWiki() {
@@ -4932,6 +5070,7 @@ const Views = (() => {
     mensajes:    { label: 'Mensajes', icon: '💬', roles: ['empleado'], render: renderMensajes },
 
     panel:            { label: 'Panel', icon: '📊', roles: ['synkra'], render: renderPanelSynkra },
+    calendario:       { label: 'Mi calendario', icon: '📅', roles: ['synkra'], render: renderCalendario },
     negocios:         { label: 'Negocios', icon: '🏢', roles: ['synkra'], render: renderNegocios },
     parque:           { label: 'Dispositivos', icon: '📱', roles: ['synkra'], render: renderParque },
     crm:              { label: 'CRM', icon: '🎯', roles: ['synkra'], render: renderCrm },
@@ -4964,7 +5103,10 @@ const Views = (() => {
       'clientes', 'tareas', 'vacaciones', 'nominas', 'documentos', 'mensajes', 'ajustes',
     ],
     synkra: [
-      'panel', 'negocios', 'parque', 'crm', 'facturacion', 'contratosSynkra', 'licencias',
+      // El calendario va el segundo a propósito: en el móvil solo caben cinco
+      // secciones abajo y el resto quedan detrás del «Más». Una agenda que hay
+      // que ir a buscar es una agenda que no se mira.
+      'panel', 'calendario', 'negocios', 'parque', 'crm', 'facturacion', 'contratosSynkra', 'licencias',
       'referidos', 'nominasSynkra', 'alertas', 'wiki', 'actividad', 'ajustes',
     ],
   };

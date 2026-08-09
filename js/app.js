@@ -674,6 +674,11 @@
       // una lista de errores no dice a quién llamar.
       Diagnostico.arrancar();
 
+      // La agenda personal, solo para quien lleva Synkra: es la única que la
+      // tiene, y poner un temporizador cada cuarto de hora en la tablet de un
+      // camarero sería gastar batería para nada.
+      if (Store.isSynkraAdmin()) Avisos.arrancar();
+
       /*
          Y obedece lo que la dirección le haya mandado.
 
@@ -6189,6 +6194,120 @@
     });
 
     S.action('wiki:search', buscador('wiki'));
+
+    /* — Mi calendario — */
+
+    const camposApunte = (valores = {}) => [
+      { name: 'titulo', label: 'Qué', required: true, placeholder: 'Llamar a la clínica de Bata', value: valores.titulo || '' },
+      {
+        name: 'tipo', label: 'De qué va', type: 'select', value: valores.tipo || 'nota',
+        options: Object.entries(Avisos.TIPOS).map(([v, t]) => ({ value: v, label: `${t.icono} ${t.label}` })),
+        width: 'half',
+      },
+      { name: 'fecha', label: 'Qué día', type: 'date', required: true, value: valores.fecha || S.today(), width: 'half' },
+      {
+        name: 'hora', label: 'A qué hora', type: 'time', value: valores.hora || '', width: 'half',
+        hint: 'Déjalo vacío si es para todo el día',
+      },
+      {
+        name: 'avisar', label: 'Avisarme', type: 'select', value: String(valores.avisar ?? 0), width: 'half',
+        options: [
+          { value: '0', label: 'A la hora' },
+          { value: '10', label: '10 minutos antes' },
+          { value: '30', label: '30 minutos antes' },
+          { value: '60', label: 'Una hora antes' },
+          { value: '1440', label: 'El día antes' },
+          { value: 'no', label: 'No me avises' },
+        ],
+      },
+      { name: 'notas', label: 'Notas', type: 'textarea', value: valores.notas || '' },
+    ];
+
+    // El desplegable devuelve texto, y `avisar` distingue tres cosas: un
+    // número de minutos, «a la hora» (0) y «no me avises» (null). Sin esto,
+    // «no me avises» llegaría como la cadena 'no' y `Number('no')` da NaN,
+    // que acabaría en un aviso a una hora inventada.
+    const minutosDeAviso = (valor) => (valor === 'no' ? null : Number(valor) || 0);
+
+    S.action('agenda:nuevo', async () => {
+      const valores = await S.formModal({
+        title: 'Apuntar algo',
+        fields: camposApunte({ fecha: Views.ui?.agenda?.dia || S.today() }),
+        submitLabel: 'Apuntar',
+      });
+      if (!valores) return;
+      try {
+        Avisos.apuntar({ ...valores, avisar: minutosDeAviso(valores.avisar) });
+        commit('Apuntado');
+      } catch (e) {
+        S.toast(e.message, 'error');
+      }
+    });
+
+    S.action('agenda:editar', async ({ id }) => {
+      const apunte = Store.synkra.apuntes.find((a) => a.id === id);
+      if (!apunte) return;
+      const valores = await S.formModal({
+        title: 'Editar',
+        fields: camposApunte({ ...apunte, avisar: apunte.avisar === null ? 'no' : apunte.avisar }),
+        submitLabel: 'Guardar',
+      });
+      if (!valores) return;
+      Avisos.editar(id, { ...valores, avisar: minutosDeAviso(valores.avisar) });
+      commit('Cambiado');
+    });
+
+    S.action('agenda:borrar', async ({ id }) => {
+      if (!(await confirmDelete('este apunte'))) return;
+      Avisos.borrar(id);
+      commit('Borrado');
+    });
+
+    S.action('agenda:hecho', ({ id }) => {
+      const apunte = Store.synkra.apuntes.find((a) => a.id === id);
+      if (!apunte) return;
+      Avisos.marcarHecho(id, !apunte.hecho);
+      commit(apunte.hecho ? 'Hecho' : 'Vuelve a estar pendiente');
+    });
+
+    S.action('agenda:dia', ({ id }) => {
+      Views.ui.agenda.dia = id;
+      refresh();
+    });
+
+    S.action('agenda:hoy', () => {
+      const hoy = new Date();
+      Views.ui.agenda = { anio: hoy.getFullYear(), mes: hoy.getMonth(), dia: S.today() };
+      refresh();
+    });
+
+    S.action('agenda:mes', ({ id }) => {
+      const hoy = new Date();
+      const anio = Views.ui.agenda.anio ?? hoy.getFullYear();
+      const mes = (Views.ui.agenda.mes ?? hoy.getMonth()) + Number(id);
+      // `new Date(2026, 12, 1)` es enero de 2027: se deja que la fecha haga el
+      // cambio de año en vez de calcularlo a mano, que es donde se falla.
+      const movido = new Date(anio, mes, 1);
+      Views.ui.agenda.anio = movido.getFullYear();
+      Views.ui.agenda.mes = movido.getMonth();
+      refresh();
+    });
+
+    S.action('agenda:permiso', async () => {
+      const respuesta = await Avisos.pedirPermiso();
+      if (respuesta === 'granted') {
+        Avisos.repasar();
+        S.toast('Avisos activados. Te sonarán a su hora mientras la app esté abierta.', 'success', 6000);
+      } else if (respuesta === 'denied') {
+        // Una vez denegado, el navegador ya no vuelve a preguntar: hay que
+        // decirle dónde se cambia o se quedará esperando un cartel que no
+        // va a salir.
+        S.toast('Los avisos están bloqueados en este aparato. Se cambia en los ajustes del navegador, en los permisos de esta página.', 'warning', 9000);
+      } else {
+        S.toast('Este aparato no admite avisos del sistema.', 'info');
+      }
+      refresh();
+    });
   }
 
   /* --- Informes -------------------------------------------------------------- */

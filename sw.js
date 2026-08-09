@@ -42,6 +42,7 @@ const SHELL = [
   './js/actualizar.js',
   './js/geo.js',
   './js/diagnostico.js',
+  './js/avisos.js',
   './js/sync.js',
   './js/app.js',
   './assets/icon.svg',
@@ -133,4 +134,60 @@ self.addEventListener('fetch', (event) => {
 // Permite que la app fuerce la activación de una versión nueva sin recargar dos veces.
 self.addEventListener('message', (event) => {
   if (event.data === 'skip-waiting') self.skipWaiting();
+});
+
+/* ==========================================================================
+   AVISOS
+
+   Tocar un aviso tiene que llevar a la aplicación, y a la aplicación que ya
+   está abierta si la hay. Sin esto, cada aviso abría una pestaña nueva y al
+   cabo de una mañana había seis SynkraOS abiertos, cada uno con su copia de
+   los datos en memoria.
+   ========================================================================== */
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ventanas) => {
+      for (const ventana of ventanas) {
+        if ('focus' in ventana) {
+          // Se le dice cuál era el apunte para que pueda abrirlo, si quiere.
+          ventana.postMessage({ tipo: 'aviso-tocado', datos: event.notification.data || null });
+          return ventana.focus();
+        }
+      }
+      return self.clients.openWindow('./');
+    })
+  );
+});
+
+/*
+   EL PUSH DE VERDAD, EL QUE LLEGA CON LA APLICACIÓN CERRADA.
+
+   Esto está escrito y NO se usa todavía: para que llegue un push hace falta
+   un servidor que lo empuje, con sus claves VAPID, y ese servidor —Supabase—
+   está sin montar. El día que lo esté, esta parte ya está.
+
+   `showNotification` es obligatorio dentro de este manejador: los navegadores
+   exigen que todo push acabe enseñando algo. Un push silencioso repetido hace
+   que dejen de entregarte los siguientes.
+*/
+self.addEventListener('push', (event) => {
+  let aviso = {};
+  try {
+    aviso = event.data ? event.data.json() : {};
+  } catch (_) {
+    aviso = { titulo: 'SynkraOS', cuerpo: event.data ? event.data.text() : '' };
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(aviso.titulo || 'SynkraOS', {
+      body: aviso.cuerpo || '',
+      icon: './assets/icon-192.png',
+      badge: './assets/icon-192.png',
+      tag: aviso.tag || 'synkraos',
+      data: aviso.datos || null,
+    })
+  );
 });

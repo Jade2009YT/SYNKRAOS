@@ -3140,6 +3140,24 @@ body.tv-mode .view { padding: 0; gap: 0; }
 
 .cal__firma { position: absolute; top: 3px; right: 4px; font-size: 9px; opacity: 0.75; }
 
+/* --- Mi calendario: los iconos de lo que hay ese día -------------------- */
+
+/* Un día con cosas se reconoce de un vistazo por sus iconos, sin tener que
+   tocarlo. Se enseñan tres como mucho y luego «+2»: cuatro emojis en una
+   casilla de 40 px en un móvil no se distinguen, y lo que importa a esa
+   distancia es «ese día tengo lío», no exactamente qué. */
+.cal__puntos { display: flex; align-items: center; justify-content: center; gap: 1px; line-height: 1; }
+.cal__punto { font-size: 10px; }
+.cal__mas { font-size: 9px; font-weight: 700; color: var(--text-subtle); }
+
+/* El día que estás mirando abajo. En el calendario de fichajes esta misma
+   clase significa «jornada sin cerrar» y por eso va en ámbar; aquí es solo el
+   día abierto, así que se marca con el color de acento y sin alarma. */
+.cal--agenda .cal__dia--abierto {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface-2));
+}
+
 .cal__nav { display: flex; align-items: center; gap: 10px; }
 .cal__mes { font-size: 14px; min-width: 150px; text-align: center; }
 

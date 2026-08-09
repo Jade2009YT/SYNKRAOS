@@ -623,7 +623,11 @@ const Store = (() => {
   let licenseGrant = null;
 
   /** Colecciones internas de Synkra: la empresa gestionada con su propio producto. */
-  const SYNKRA_COLLECTIONS = ['leads', 'facturas', 'contratos', 'nominas', 'referidos', 'wiki'];
+  /* `apuntes` es la agenda personal de cada admin de Synkra: «el martes llamar
+     a la clínica», «el 12 viaje a Malabo». Va aquí y no en el bucket de un
+     negocio porque no es de ningún negocio — es de la persona. Ver
+     `js/avisos.js` y la vista Calendario. */
+  const SYNKRA_COLLECTIONS = ['leads', 'facturas', 'contratos', 'nominas', 'referidos', 'wiki', 'apuntes'];
 
   function emptyData() {
     return {
