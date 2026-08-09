@@ -21,6 +21,7 @@ está en la pestaña **Actions** del repositorio.
 | `restaurante.mjs` | Que el dinero cuadre: cuentas de mesa, reparto, propinas, alérgenos y pases | ~5 s |
 | `restaurante-sala.mjs` | Lo mismo, pero pulsando los botones de verdad | ~1 min |
 | `movil.mjs` | Que quepa en un teléfono: recorre todas las pantallas de los seis tipos de negocio a 390 y a 320 px y avisa de lo que se sale y no se puede alcanzar | ~1½ min |
+| `soporte.mjs` | Ayudar a distancia sin colarse: que el permiso del cliente sea de verdad (se prueba el «no» tanto como el «sí»), que no valga para siempre, y que el parte de estado no lleve ni un dato del negocio | ~15 s |
 | `servidor.mjs` | El servidor de respaldos en las condiciones del contenedor | ~5 s |
 
 `ayuda.mjs` no es una prueba: es el andamio que comparten todas.

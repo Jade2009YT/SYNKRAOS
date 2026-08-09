@@ -41,6 +41,7 @@ const SHELL = [
   './js/dosfactores.js',
   './js/actualizar.js',
   './js/geo.js',
+  './js/diagnostico.js',
   './js/sync.js',
   './js/app.js',
   './assets/icon.svg',

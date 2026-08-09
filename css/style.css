@@ -1120,7 +1120,11 @@ select.field__control {
 
 .modal__body { padding: 20px 22px 22px; overflow-y: auto; }
 .modal__body--confirm { display: grid; gap: 18px; }
-.modal__message { font-size: 14px; color: var(--text-muted); }
+/* `pre-line` para que un mensaje con párrafos se lea como párrafos. El texto
+   se pinta con `textContent`, así que sin esto los saltos de línea se comen y
+   queda un ladrillo — justo donde peor sienta, que es un cartel pidiendo
+   permiso para tocar el aparato de un cliente. */
+.modal__message { font-size: 14px; color: var(--text-muted); white-space: pre-line; }
 
 .modal__actions {
   grid-column: 1 / -1;

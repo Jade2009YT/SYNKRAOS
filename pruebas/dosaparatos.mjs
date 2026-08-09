@@ -23,11 +23,14 @@ import { spawn } from 'node:child_process';
 import { readFileSync, existsSync, statSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, normalize, extname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { RAIZ, ejecutable, paso, fin } from './ayuda.mjs';
+import { RAIZ, ejecutable, paso, fin, puertoLibre } from './ayuda.mjs';
 
 const CLAVE = 'clave-de-prueba-del-local';
-const PUERTO_SERVIDOR = 8791;
-const PUERTO_WEB = 4933;
+/* Puertos que el sistema da por libres, no números fijos: ver `puertoLibre`
+   en ayuda.mjs. Con números fijos, una prueba cortada a medias dejaba el
+   servidor vivo y tumbaba la siguiente ejecución por `EADDRINUSE`. */
+const PUERTO_SERVIDOR = await puertoLibre();
+const PUERTO_WEB = await puertoLibre();
 
 const TIPOS = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',

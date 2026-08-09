@@ -233,7 +233,29 @@ const Geo = (() => {
     'cerrar-sesion': 'Cerrar la sesión',
     bloquear: 'Bloquear el aparato',
     'borrar-datos': 'Borrar los datos de este aparato',
+
+    /* --- Las de ayudar, que son otra cosa --- */
+    diagnostico: 'Pedir un parte de estado',
+    resincronizar: 'Forzar una sincronización',
+    'vaciar-cache': 'Vaciar la caché y recargar',
   };
+
+  /**
+   * Las órdenes que NO se cumplen sin que alguien del negocio dé permiso.
+   *
+   * La diferencia con las de arriba no es de gravedad, es de a quién van
+   * dirigidas. Bloquear y borrar van contra un ladrón con la tablet en la
+   * mano, y pedirle permiso a un ladrón no tiene sentido: por eso esas se
+   * cumplen solas.
+   *
+   * Estas otras van dirigidas al cliente, para ayudarle. Ahí el permiso sí
+   * importa, y no por trámite: es lo que hace que la respuesta a «¿vosotros
+   * podéis entrar en nuestra tablet cuando queráis?» sea «no, solo cuando
+   * vosotros nos dejáis, y os sale en pantalla». Esa frase vale dinero
+   * cuando el cliente es una clínica.
+   */
+  const PIDEN_PERMISO = new Set(['diagnostico', 'resincronizar', 'vaciar-cache']);
+  const necesitaPermiso = (orden) => PIDEN_PERMISO.has(orden);
 
   /** Da una orden a un aparato. La cumple él, cuando le llegue. */
   function ordenar(id, orden) {
@@ -247,6 +269,13 @@ const Geo = (() => {
     // Se limpia el acuse anterior: si no, una orden nueva parecería cumplida
     // desde el primer momento y nadie sabría si ha llegado.
     aparato.ordenCumplidaAt = null;
+    // Y la respuesta al permiso, por el mismo motivo y por uno peor: sin esto,
+    // pedir un segundo parte de estado no volvería a preguntar —`obedecer` ve
+    // que ya hay respuesta y calla—, así que un «sí» de hace un mes valdría
+    // para siempre. El permiso es de una vez, no un pase.
+    aparato.ordenPermiso = null;
+    aparato.ordenRespondidaEl = null;
+    aparato.ordenResultado = null;
 
     Store.touch(RASTRO_KEY, aparato);
     Store.logAction('aparato_orden', `${ORDENES[orden] || 'Orden retirada'} · ${aparato.nombre || id}`);
@@ -280,6 +309,18 @@ const Geo = (() => {
     if (!aparato || !aparato.orden) return null;
 
     const orden = aparato.orden;
+
+    if (necesitaPermiso(orden)) {
+      // Aquí el acuse NO se apunta todavía: la orden no está cumplida, está
+      // esperando a que alguien del negocio diga que sí. Lo apunta `responder`.
+      // Y si ya se contestó —que sí o que no—, no se vuelve a preguntar: un
+      // cartel que reaparece cada vez que baja la sincronización sería un
+      // acoso, y acabaría con alguien tocando «Permitir» sin leerlo.
+      if (aparato.ordenPermiso) return null;
+      alObedecer(orden);
+      return orden;
+    }
+
     if (!aparato.ordenCumplidaAt) {
       aparato.ordenCumplidaAt = new Date().toISOString();
       Store.touch(RASTRO_KEY, aparato);
@@ -288,6 +329,28 @@ const Geo = (() => {
 
     alObedecer(orden);
     return orden;
+  }
+
+  /**
+   * La respuesta del aparato a una orden de las que piden permiso.
+   *
+   * `resultado` es lo que se lleva de vuelta al panel: el parte de estado, o
+   * un texto corto de qué se hizo. Viaja por la sincronización como todo lo
+   * demás, así que aparece en el parque cuando el aparato tenga línea — puede
+   * ser dentro de un minuto o mañana, y las dos cosas están bien.
+   */
+  function responder(permitido, resultado = null) {
+    const aparato = yo();
+    if (!aparato || !aparato.orden) return null;
+
+    aparato.ordenPermiso = permitido ? 'si' : 'no';
+    aparato.ordenRespondidaEl = new Date().toISOString();
+    aparato.ordenResultado = permitido ? resultado : null;
+    aparato.ordenCumplidaAt = new Date().toISOString();
+
+    Store.touch(RASTRO_KEY, aparato);
+    Store.save();
+    return aparato;
   }
 
   /** Se llama al arrancar la app, ya con sesión iniciada. */
@@ -300,8 +363,12 @@ const Geo = (() => {
 
   return {
     ORDENES,
+    PIDEN_PERMISO,
+    necesitaPermiso,
     ordenar,
     obedecer,
+    responder,
+    yo,
     estoyBloqueado,
     cuandoLleguenOrdenes,
     posicionActual,

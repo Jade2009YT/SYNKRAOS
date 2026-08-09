@@ -47,6 +47,11 @@ const Store = (() => {
     // La cadena de facturación (VeriFactu). Ver `js/facturacion.js`: se
     // rellena sola, no hace falta tocarla desde aquí.
     'registrosFacturacion',
+    // Lo que le ha fallado a cada aparato. Va aquí, y no en un sitio aparte,
+    // porque tiene que VIAJAR: una avería que se queda dentro de la tablet
+    // que la sufrió es una avería de la que nadie se entera hasta que el
+    // cliente llama. Ver `js/diagnostico.js`.
+    'incidencias',
   ];
 
   /**

@@ -39,6 +39,31 @@ const TIPOS = {
   '.woff2': 'font/woff2',
 };
 
+/**
+ * Un puerto que ahora mismo está libre.
+ *
+ * Las pruebas que levantan el servidor de sincronización de verdad no pueden
+ * usar un número fijo. Si una se corta a la mitad —al depurar, o porque falló
+ * una comprobación antes de llegar al `kill`— el servidor se queda vivo con el
+ * puerto cogido, y la SIGUIENTE ejecución falla con `EADDRINUSE` por algo que
+ * no tiene nada que ver con lo que estaba probando. Pasó exactamente eso, y
+ * cuesta un rato entender que la prueba roja no era la rota.
+ *
+ * Se abre en el puerto 0 (que elige el sistema), se mira cuál tocó y se
+ * suelta. Queda una rendija entre soltarlo y usarlo, pero la reparte el
+ * sistema empezando por los que no se han usado hace poco, así que en la
+ * práctica no choca.
+ */
+export function puertoLibre() {
+  return new Promise((listo) => {
+    const s = createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => listo(port));
+    });
+  });
+}
+
 /* ------------------------------------------------------------- ESTADO --- */
 
 let servidor = null;

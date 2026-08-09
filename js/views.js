@@ -3227,6 +3227,18 @@ const Views = (() => {
     const perdidos = porNegocio.reduce((n, x) => n + x.aparatos.filter((d) => d.perdido).length, 0);
     const sinSerie = porNegocio.reduce((n, x) => n + x.aparatos.filter((d) => !d.serie).length, 0);
 
+    /* Lo que ha fallado en casa de los clientes, de todos los negocios juntos.
+       Va en esta pantalla y no en una nueva porque un error sin saber en qué
+       tablet pasó no sirve de nada: se miran juntos o no se miran. */
+    const averias = Store.data.businesses
+      .flatMap((negocio) =>
+        (Store.data.businessData[negocio.id]?.incidencias || [])
+          .filter((i) => i && !i.resuelta)
+          .map((i) => ({ ...i, negocio }))
+      )
+      .sort((a, b) => String(b.ultimaEl).localeCompare(String(a.ultimaEl)))
+      .slice(0, 15);
+
     const hace = (iso) => {
       if (!iso) return 'nunca';
       const dias = Math.floor((Date.now() - Date.parse(iso)) / 86400000);
@@ -3250,6 +3262,27 @@ const Views = (() => {
         },
       ])}
       ${
+        averias.length
+          ? `<section class="panel">
+              <div class="panel__head">
+                <h3 class="panel__title">Fallos en casa de los clientes</h3>
+                <span class="panel__hint">Los apunta la propia tablet. Sin datos del negocio</span>
+              </div>
+              ${listOf(averias, (i) =>
+                listRow({
+                  title: esc(i.mensaje || 'Error sin mensaje'),
+                  sub: `${esc(i.negocio.name)} · ${esc(i.aparatoNombre || i.aparato || 'aparato desconocido')}`,
+                  meta: `${esc(i.pantalla || '')}${i.version ? ` · v${esc(i.version)}` : ''} · ${hace(i.ultimaEl)}${
+                    Number(i.veces) > 1 ? ` · ${i.veces} veces` : ''
+                  }`,
+                  badge: Number(i.veces) > 3 ? '<span class="badge badge--danger">Se repite</span>' : '',
+                  actions: [{ icon: '✅', label: 'Dar por arreglado', action: 'parque:incidencia-ok', id: i.id }],
+                })
+              )}
+            </section>`
+          : ''
+      }
+      ${
         porNegocio.length
           ? porNegocio
               .map(
@@ -3272,11 +3305,20 @@ const Views = (() => {
                     // aparato apagado o sin línea no obedece hasta que vuelva,
                     // y quien la dio necesita saberlo.
                     d.orden && !d.ordenCumplidaAt ? '<span class="badge badge--warn">Orden pendiente</span>' : '',
+                    // Que el cliente haya dicho que no es información, no un
+                    // fallo: significa que hay que llamarle, no reintentar.
+                    d.ordenPermiso === 'no' ? '<span class="badge badge--warn">Permiso denegado</span>' : '',
                   ].filter(Boolean).join(' '),
                   actions: [
                     d.ultima && {
                       icon: '📍', label: 'Ver en el mapa', action: 'parque:mapa', id: d.id,
                     },
+                    { icon: '🩺', label: 'Pedir parte de estado', action: 'parque:diagnostico', id: d.id },
+                    d.ordenResultado && {
+                      icon: '📄', label: 'Ver el último parte', action: 'parque:ver-parte', id: d.id,
+                    },
+                    { icon: '🔄', label: 'Forzar sincronización', action: 'parque:resincronizar', id: d.id },
+                    { icon: '🧹', label: 'Vaciar caché y recargar', action: 'parque:vaciar-cache', id: d.id },
                     d.orden === 'bloquear'
                       ? { icon: '🔓', label: 'Desbloquear', action: 'parque:desbloquear', id: d.id }
                       : { icon: '🔒', label: 'Bloquear', action: 'parque:bloquear', id: d.id, tone: 'danger' },

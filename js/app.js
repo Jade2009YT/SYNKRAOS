@@ -181,6 +181,93 @@
     }, 5000);
   }
 
+  /**
+   * Synkra pide hacer algo en este aparato para ayudar. Se pregunta primero.
+   *
+   * Este cartel es el producto, no un trámite. Es la diferencia entre «Synkra
+   * puede entrar en nuestras tablets» y «Synkra nos pide permiso y lo vemos en
+   * pantalla», y esa segunda frase es la que deja tranquila a una clínica.
+   *
+   * Por eso el texto dice EXACTAMENTE qué se va a hacer, sin adornos, y por
+   * eso rechazar es tan fácil como aceptar: un permiso que cuesta rechazar no
+   * es un permiso.
+   */
+  async function atenderSoporte(orden) {
+    const QUE_HACE = {
+      diagnostico: {
+        titulo: 'Synkra pide un parte de estado',
+        que: 'Se enviará cómo está esta tablet: versión, espacio libre, si está sincronizando y cuántos registros hay.',
+        no: 'No se envía ningún dato del negocio: ni clientes, ni pacientes, ni alumnos, ni importes.',
+        boton: 'Enviar el parte',
+      },
+      resincronizar: {
+        titulo: 'Synkra pide sincronizar ahora',
+        que: 'Se enviará al servidor lo que este aparato tenga pendiente y se traerá lo que haya nuevo.',
+        no: 'No se borra nada. Es lo mismo que hace la app sola cada poco, pero ahora.',
+        boton: 'Sincronizar',
+      },
+      'vaciar-cache': {
+        titulo: 'Synkra pide recargar la aplicación',
+        que: 'Se vaciará la copia guardada de la aplicación y se volverá a cargar. Tarda unos segundos.',
+        no: 'Los datos del negocio NO se tocan: siguen guardados en este aparato.',
+        boton: 'Recargar',
+      },
+    };
+    const texto = QUE_HACE[orden];
+    if (!texto) return;
+
+    const permitido = await S.confirm({
+      title: texto.titulo,
+      message: `${texto.que}\n\n${texto.no}`,
+      confirmLabel: texto.boton,
+      cancelLabel: 'Ahora no',
+    });
+
+    if (!permitido) {
+      Geo.responder(false);
+      Store.logAction('soporte_rechazado', `Se ha rechazado: ${Geo.ORDENES[orden]}`);
+      Store.save();
+      return;
+    }
+
+    Store.logAction('soporte_permitido', `Se ha permitido: ${Geo.ORDENES[orden]}`);
+
+    try {
+      if (orden === 'diagnostico') {
+        Geo.responder(true, await Diagnostico.parteDeEstado());
+        S.toast('Parte enviado a Synkra.', 'success');
+        return;
+      }
+
+      if (orden === 'resincronizar') {
+        const antes = Sync.estado().pendientes;
+        await Sync.ahora();
+        const despues = Sync.estado().pendientes;
+        Geo.responder(true, { hecho: 'resincronizar', pendientesAntes: antes, pendientesDespues: despues });
+        S.toast('Sincronizado.', 'success');
+        return;
+      }
+
+      if (orden === 'vaciar-cache') {
+        // La respuesta se apunta ANTES de recargar, no después: al recargar,
+        // este código deja de existir a media frase y el acuse no llegaría
+        // nunca. En el panel parecería una orden perdida.
+        Geo.responder(true, { hecho: 'vaciar-cache' });
+        await Sync.ahora().catch(() => {});
+        if (window.caches) {
+          const nombres = await caches.keys();
+          await Promise.all(nombres.map((n) => caches.delete(n)));
+        }
+        window.location.reload();
+      }
+    } catch (e) {
+      // Que falle la reparación no puede dejar la orden colgada para siempre:
+      // el panel tiene que ver que se intentó y que salió mal.
+      Geo.responder(true, { error: Diagnostico.limpiar(e?.message || 'No se pudo completar') });
+      S.toast('No se ha podido completar lo que pedía Synkra.', 'error');
+    }
+  }
+
   /** ¿Esta instalación es la de pruebas (con datos de ejemplo)? */
   const modoDemo = () => (window.SYNKRA_CONFIG ? window.SYNKRA_CONFIG.modo : 'demo') !== 'produccion';
 
@@ -582,6 +669,11 @@
       // La tablet apunta dónde está (o insiste, si la marcaron como perdida).
       Geo.arrancar();
 
+      // Y empieza a apuntar lo que le falle. Va aquí, después del alta del
+      // aparato, para que cada incidencia sepa de qué tablet viene: sin eso,
+      // una lista de errores no dice a quién llamar.
+      Diagnostico.arrancar();
+
       /*
          Y obedece lo que la dirección le haya mandado.
 
@@ -606,7 +698,10 @@
           S.toast('La dirección ha borrado los datos de este aparato.', 'error', 10000);
           await Store.borrarTodo();
           window.location.reload();
+          return;
         }
+
+        if (Geo.necesitaPermiso(orden)) await atenderSoporte(orden);
       });
       Geo.obedecer();
 
@@ -6909,6 +7004,81 @@
       if (!aparato) return;
       Geo.marcarPerdido(id, !aparato.perdido);
       commit(aparato.perdido ? 'Marcada como recuperada' : 'Marcada como perdida: dará su posición cada minuto');
+    });
+
+    /* --------------------------------- AYUDAR A DISTANCIA --------------- */
+
+    /*
+       Las tres de abajo NO se cumplen solas: llegan al aparato, sale un cartel
+       explicando qué se va a hacer, y hasta que alguien de allí no toca
+       «Permitir» no pasa nada. Por eso el aviso dice «se le pedirá permiso» y
+       no «hecho»: prometer lo segundo sería mentir sobre algo que el cliente
+       puede rechazar.
+    */
+    const pedirSoporte = (id, orden, aviso) => {
+      const aparato = pedirAparato(id);
+      if (!aparato) return;
+      Geo.ordenar(id, orden);
+      commit(`${aviso} Se le pedirá permiso en ${aparato.nombre || 'la tablet'}.`);
+    };
+
+    S.action('parque:diagnostico', ({ id }) => pedirSoporte(id, 'diagnostico', 'Parte de estado pedido.'));
+    S.action('parque:resincronizar', ({ id }) => pedirSoporte(id, 'resincronizar', 'Sincronización pedida.'));
+    S.action('parque:vaciar-cache', ({ id }) => pedirSoporte(id, 'vaciar-cache', 'Recarga pedida.'));
+
+    S.action('parque:ver-parte', ({ id }) => {
+      const aparato = pedirAparato(id);
+      const parte = aparato?.ordenResultado;
+      if (!parte) return S.toast('Ese aparato todavía no ha contestado.', 'info');
+
+      const linea = (etiqueta, valor) =>
+        `<div class="cuenta__linea"><span>${esc(etiqueta)}</span><span></span><strong>${esc(String(valor))}</strong></div>`;
+
+      const mb = (bytes) => (Number(bytes) ? `${(bytes / 1048576).toFixed(0)} MB` : '—');
+      const s = parte.sincronizacion || {};
+
+      S.Modal.open({
+        title: `Parte de ${aparato.nombre || 'la tablet'}`,
+        size: 'sm',
+        build: () =>
+          S.el('div', { class: 'modal__body' }, [
+            Object.assign(document.createElement('div'), {
+              className: 'cuenta__lineas',
+              innerHTML: parte.error
+                ? linea('No se pudo completar', parte.error)
+                : [
+                    linea('Hecho el', new Date(parte.hechoEl).toLocaleString('es-ES')),
+                    linea('Versión', parte.version || '—'),
+                    linea('Aparato', [parte.modelo, parte.sistema].filter(Boolean).join(' · ') || '—'),
+                    linea('Pantalla', parte.pantalla || '—'),
+                    linea('Instalada como', parte.envoltorio || '—'),
+                    linea('Tiene línea', parte.enLinea ? 'sí' : 'no'),
+                    linea('Sincroniza con', s.destino || '—'),
+                    // Lo primero que hay que mirar cuando alguien dice que «no
+                    // le aparecen» las cosas: si esto no baja, ese aparato
+                    // lleva días trabajando a solas.
+                    linea('Cambios sin enviar', s.pendientes ?? '—'),
+                    linea('Espacio usado', mb(parte.almacen?.usado)),
+                    linea('Fallos sin resolver', parte.incidenciasAbiertas ?? '—'),
+                  ].join(''),
+            }),
+          ]),
+      });
+    });
+
+    S.action('parque:incidencia-ok', ({ id }) => {
+      // Se busca en TODOS los negocios: esta lista los junta, y el negocio
+      // abierto ahora mismo no tiene por qué ser el de la incidencia.
+      for (const negocio of Store.data.businesses) {
+        const lista = Store.data.businessData[negocio.id]?.incidencias || [];
+        const incidencia = lista.find((i) => i.id === id);
+        if (!incidencia) continue;
+        incidencia.resuelta = true;
+        incidencia.resueltaEl = new Date().toISOString();
+        Store.touch('incidencias', incidencia, negocio.id);
+        break;
+      }
+      commit('Dado por arreglado');
     });
 
     S.action('app:actualizar', async () => {

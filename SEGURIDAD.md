@@ -102,6 +102,37 @@ Configúralo en **Ajustes → Bloqueo del aparato**.
   no sirve para firmar. Una licencia inventada o modificada se rechaza.
 - (Se activa cuando generas tu clave de Synkra en el panel de administración.)
 
+### 9. Que Synkra pueda mirar en casa del cliente → hace falta que él diga que sí
+
+Esta es la única de la lista que **no protege al cliente de un extraño, sino
+de nosotros**. Y por eso importa: el colegio maneja datos de menores y la
+clínica de pacientes, y antes o después alguien preguntará qué vemos desde
+aquí.
+
+La respuesta tiene que ser corta y comprobable:
+
+- Desde el panel se puede **pedir** un parte de estado, una sincronización o
+  una recarga. Pedir, no hacer.
+- En la tablet sale un cartel que dice **exactamente** qué se va a hacer y qué
+  no se envía. Hasta que alguien de allí no toca «Permitir», no pasa nada.
+- Rechazar es tan fácil como aceptar, y el rechazo se ve en el panel. Un
+  permiso que cuesta rechazar no es un permiso.
+- Un «sí» vale **para esa petición y para ninguna más**. La siguiente vuelve a
+  preguntar.
+- El parte lleva números y fechas: versión, espacio, cuántos cambios sin
+  enviar, cuántos registros. **Ni un nombre, ni un correo, ni un importe.**
+  `Diagnostico.limpiar()` recorta lo que huela a dato personal antes incluso
+  de guardarlo, y `pruebas/soporte.mjs` lo comprueba contra los clientes de
+  verdad del negocio de ejemplo.
+- Los fallos que se apuntan solos siguen la misma regla, y se pueden apagar
+  desde Ajustes.
+
+**Lo que NO pide permiso, a propósito:** bloquear, cerrar sesión y borrar una
+tablet perdida. Van contra alguien que tiene el aparato en la mano y que no te
+va a dar permiso. Esa diferencia está escrita en `Geo.PIDEN_PERMISO` y la
+defiende una comprobación de la batería, para que nadie la borre por
+descuido un martes.
+
 ---
 
 ## Lo que NO está protegido (y su plan)
