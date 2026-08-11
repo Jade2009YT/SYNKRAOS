@@ -2704,16 +2704,38 @@ const Views = (() => {
       return d !== null && d >= 0 && d <= 30;
     });
 
+    /* A quién hay que llamar porque se le acaba la ITV o la revisión.
+
+       Esto no es cobrar: es lo contrario. Es el motivo por el que un taller
+       vuelve a hablar con un cliente que hace un año que no aparece. Un coche
+       al que se le pasa la ITV va a ir a ALGÚN taller — la única pregunta es
+       si al tuyo, y avisar quince días antes es lo que lo decide. */
+    const porAvisar = Cobrar.revisionesPorAvisar();
+
     return `
       ${pageHeader({
         title: 'Vehículos',
         subtitle: `${all.length} fichas en el taller`,
-        actions: [{ label: 'Nuevo vehículo', action: 'vehiculos:new', icon: '＋' }],
+        actions: [
+          { label: 'Nuevo vehículo', action: 'vehiculos:new', icon: '＋' },
+          porAvisar.length
+            ? { label: `Avisar de ITV y revisiones (${porAvisar.length})`, action: 'vehiculos:avisar-todos', icon: '📲', variant: 'btn--ghost' }
+            : null,
+        ].filter(Boolean),
       })}
+      ${
+        porAvisar.length
+          ? `<div class="note note--accion">
+               <strong>${porAvisar.length} ${porAvisar.length === 1 ? 'aviso pendiente' : 'avisos pendientes'}.</strong>
+               A esos clientes se les acaba la ITV o la revisión. Avisarles es la forma más barata
+               de que vuelvan: si no, la pasarán en otro sitio.
+             </div>`
+          : ''
+      }
       ${statGrid([
         { icon: '🚗', label: 'Vehículos', value: String(all.length) },
         { icon: '⛔', label: 'ITV vencida', value: String(itvVencida.length), sub: itvVencida.map((v) => v.matricula).join(', ') || 'Ninguno', tone: itvVencida.length ? 'danger' : 'ok' },
-        { icon: '⏳', label: 'ITV este mes', value: String(itvProxima.length), sub: 'Oportunidad de aviso', tone: itvProxima.length ? 'warn' : undefined },
+        { icon: '⏳', label: 'ITV este mes', value: String(itvProxima.length), sub: itvProxima.length ? 'Avísales antes de que la pasen en otro sitio' : 'Nada a la vista', tone: itvProxima.length ? 'warn' : undefined },
         { icon: '🧾', label: 'Órdenes abiertas', value: String(bucket().ordenes.filter((o) => !['facturada', 'rechazada'].includes(o.estado)).length) },
       ])}
       <label class="search">
@@ -3190,12 +3212,36 @@ const Views = (() => {
       return new Date(Number(anio), Number(m) - 1, 1).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
     })();
 
+    /* Los atrasados de OTROS meses, no los de este.
+
+       Es dinero parado: un colegio de 200 alumnos con 30 recibos de 40 €
+       atrasados tiene 1.200 € sin cobrar, y nadie los reclama uno a uno. El
+       botón junta la tanda. Solo cuenta lo de meses ya pasados: reclamar el
+       del mes en curso el día 2 es quedar de agobiado con una familia que
+       todavía está en plazo. */
+    const porReclamar = Cobrar.recibosPorReclamar();
+    const parado = Cobrar.dineroParado();
+
     return `
       ${pageHeader({
         title: 'Recibos',
         subtitle: S.capitalize(nombreMes),
-        actions: [{ label: 'Emitir los del mes', action: 'recibos:emitir', icon: '＋' }],
+        actions: [
+          { label: 'Emitir los del mes', action: 'recibos:emitir', icon: '＋' },
+          porReclamar.length
+            ? { label: `Reclamar atrasados (${porReclamar.length})`, action: 'recibos:reclamar-todos', icon: '📲', variant: 'btn--ghost' }
+            : null,
+        ].filter(Boolean),
       })}
+      ${
+        porReclamar.length
+          ? `<div class="note note--accion">
+               <strong>${money(parado)} sin cobrar de meses anteriores.</strong>
+               Hay ${porReclamar.length} ${porReclamar.length === 1 ? 'familia' : 'familias'} a las que todavía
+               no se ha reclamado. Se avisa a todas de una vez por WhatsApp.
+             </div>`
+          : ''
+      }
       <label class="field field--half" style="margin-bottom:16px">
         <span class="field__label">Mes</span>
         <input type="month" class="field__control" value="${esc(mes)}" data-input="recibos:mes">

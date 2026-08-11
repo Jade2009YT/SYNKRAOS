@@ -1354,34 +1354,33 @@
     // cita: si no se apuntó, el botón simplemente no aparece en la lista.
     /* --- Que no se pierdan citas --------------------------------------- */
 
-    S.action('agenda:recordar-todos', async () => {
-      const pendientes = Citas.paraRecordar();
-      if (!pendientes.length) return S.toast('No queda nadie por avisar para mañana.', 'info');
-
-      /* Se abre una lista con un botón por persona, en vez de lanzar los
-         WhatsApp en cadena. Dos motivos: el navegador bloquea la segunda
-         ventana en adelante —así que la cadena no funcionaría—, y quien
-         atiende quiere poder saltarse a alguien concreto sin abortar la
-         tanda entera. */
+    /**
+     * El cartel de «avisar a varios de una vez».
+     *
+     * Lo usan las tres tandas que hay —citas de mañana, recibos atrasados e
+     * ITV que vencen— porque las tres son el mismo gesto: una lista de
+     * personas, un botón por cada una, y que se vea por dónde vas.
+     *
+     * Se abren de uno en uno a propósito, no en cadena. Dos motivos: el
+     * navegador bloquea la segunda ventana en adelante, así que la cadena
+     * sencillamente no funcionaría; y quien atiende quiere poder saltarse a
+     * alguien concreto sin abortar la tanda entera.
+     */
+    async function tandaDeAvisos({ titulo, explicacion, items, nombreDe, detalleDe, alEnviar }) {
       await S.Modal.open({
-        title: `Recordar a los de mañana · ${pendientes.length}`,
+        title: `${titulo} · ${items.length}`,
         size: 'md',
         build: (api) => {
           const caja = S.el('div', { class: 'modal__body' });
-          caja.append(
-            S.el('p', {
-              class: 'panel__text',
-              text: 'Se abre WhatsApp con el mensaje escrito. Cada uno se marca solo al enviarlo, así que puedes parar y seguir después sin repetir a nadie.',
-            })
-          );
+          caja.append(S.el('p', { class: 'panel__text', text: explicacion }));
 
           const filas = S.el('div', { class: 'lista' });
-          for (const cita of pendientes) {
+          for (const item of items) {
             const fila = S.el('div', { class: 'lista__fila' });
             fila.append(
               S.el('div', {}, [
-                S.el('strong', { text: cita.cliente }),
-                S.el('div', { class: 'lista__sub', text: `${cita.hora} · ${cita.telefono}` }),
+                S.el('strong', { text: nombreDe(item) }),
+                S.el('div', { class: 'lista__sub', text: detalleDe(item) }),
               ])
             );
             const boton = S.el('button', {
@@ -1390,7 +1389,7 @@
               text: 'Enviar',
               on: {
                 click: () => {
-                  Citas.recordar(cita.id);
+                  alEnviar(item);
                   boton.textContent = '✓ Enviado';
                   boton.disabled = true;
                   fila.classList.add('is-hecho');
@@ -1410,6 +1409,23 @@
         },
       });
       refresh();
+    }
+
+
+    S.action('agenda:recordar-todos', async () => {
+      const pendientes = Citas.paraRecordar();
+      if (!pendientes.length) return S.toast('No queda nadie por avisar para mañana.', 'info');
+
+      await tandaDeAvisos({
+        titulo: 'Recordar a los de mañana',
+        explicacion:
+          'Se abre WhatsApp con el mensaje escrito. Cada uno se marca solo al enviarlo, ' +
+          'así que puedes parar y seguir después sin repetir a nadie.',
+        items: pendientes,
+        nombreDe: (c) => c.cliente,
+        detalleDe: (c) => `${c.hora} · ${c.telefono}`,
+        alEnviar: (c) => Citas.recordar(c.id),
+      });
     });
 
     S.action('agenda:no-vino', async ({ id }) => {
@@ -3649,6 +3665,24 @@
         (v) => v.id !== exceptId && S.normalize(v.matricula).replace(/\s+/g, '') === S.normalize(matricula).replace(/\s+/g, '')
       );
 
+    S.action('vehiculos:avisar-todos', async () => {
+      const pendientes = Cobrar.revisionesPorAvisar();
+      if (!pendientes.length) return S.toast('No hay ninguna ITV ni revisión a la vista.', 'info');
+
+      await tandaDeAvisos({
+        titulo: 'Avisar de ITV y revisiones',
+        explicacion:
+          'A estos clientes se les acaba la ITV o la revisión. Avisarles es la forma más barata de que ' +
+          'vuelvan: un coche al que se le pasa la ITV va a ir a algún taller, y la pregunta es si al tuyo.',
+        items: pendientes,
+        nombreDe: (a) => `${a.cliente?.nombre || 'Sin nombre'} · ${a.vehiculo.matricula}`,
+        detalleDe: (a) =>
+          `${S.capitalize(a.que)} ${a.dias < 0 ? `vencida hace ${Math.abs(a.dias)} días` : a.dias === 0 ? 'vence hoy' : `en ${a.dias} días`}` +
+          ` · ${`${a.vehiculo.marca || ''} ${a.vehiculo.modelo || ''}`.trim()}`,
+        alEnviar: (a) => Cobrar.avisarRevision(a.vehiculo.matricula, a.campo),
+      });
+    });
+
     S.action('vehiculos:new', async () => {
       if (!Store.bucket().clientes.length) {
         S.toast('Antes de dar de alta un vehículo, crea la ficha de su titular en Clientes.', 'warning', 6000);
@@ -4580,6 +4614,24 @@
     // faltaba. En un colegio de 200 alumnos, perseguir cuotas sin cobrar es
     // trabajo de todos los meses — que sea un toque en vez de copiar el
     // número a mano a otra aplicación es la diferencia entre hacerlo y no.
+    S.action('recibos:reclamar-todos', async () => {
+      const pendientes = Cobrar.recibosPorReclamar();
+      if (!pendientes.length) {
+        return S.toast('No hay recibos atrasados por reclamar. Los del mes en curso todavía están en plazo.', 'info', 6000);
+      }
+
+      await tandaDeAvisos({
+        titulo: 'Reclamar recibos atrasados',
+        explicacion:
+          `Son ${S.money(Cobrar.dineroParado())} de meses anteriores. Se abre WhatsApp con el mensaje escrito ` +
+          'y cada familia se marca sola al enviarlo, así que no se reclama dos veces lo mismo.',
+        items: pendientes,
+        nombreDe: (r) => Views.alumnoName(r.alumnoId),
+        detalleDe: (r) => `${Cobrar.nombreDelMes(r.mes)} · ${S.money(r.importe)}`,
+        alEnviar: (r) => Cobrar.reclamarRecibo(r.id),
+      });
+    });
+
     S.action('recibos:whatsapp', ({ id }) => {
       const recibo = Store.bucket().recibos.find((r) => r.id === id);
       if (!recibo) return;

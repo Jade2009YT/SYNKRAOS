@@ -44,6 +44,7 @@ const SHELL = [
   './js/diagnostico.js',
   './js/avisos.js',
   './js/citas.js',
+  './js/cobrar.js',
   './js/sync.js',
   './js/app.js',
   './assets/icon.svg',
