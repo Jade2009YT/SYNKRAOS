@@ -8,7 +8,14 @@
    - Recursos estáticos → caché primero y actualización en segundo plano.
    ========================================================================== */
 
-const VERSION = 'synkraos-v2.6.0';
+/* La versión de la caché. Este valor es el de trabajo: al empaquetar,
+   `build.mjs` lo sustituye por el de package.json.
+
+   Importa más de lo que parece. Mientras esta cadena no cambie, una tablet ya
+   instalada da por bueno el service worker que tiene y no vuelve a pedir ni un
+   archivo: se publica una versión nueva y no la recibe nadie, sin ningún error
+   por ningún lado. Por eso ya no se escribe a mano. */
+const VERSION = 'synkraos-v2.7.0';
 
 /*
    Todo lo que hace falta para arrancar sin conexión.

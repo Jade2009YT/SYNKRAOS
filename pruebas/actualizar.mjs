@@ -146,6 +146,44 @@ const boton = await p.evaluate(() =>
   document.querySelector('[data-action="app:actualizar"]')?.textContent.trim() || '');
 paso('el botón dice lo que va a pasar de verdad', /actualizar ahora/i.test(boton), boton);
 
+/* ------- Que la versión llegue de verdad a una tablet ya instalada ------ */
+
+/*
+   El fallo que esto sujeta no da ningún error: si la versión del service
+   worker no cambia, el navegador da por bueno el que ya tiene y no vuelve a
+   pedir ni un archivo. Se publica una versión nueva y no la recibe nadie,
+   sin nada en rojo por ningún lado. La versión estaba escrita a mano y se
+   había quedado clavada mientras la aplicación crecía, así que ahora la pone
+   `build.mjs` desde package.json — y esto comprueba que sigue haciéndolo.
+*/
+{
+  const { readFileSync, existsSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { RAIZ } = await import('./ayuda.mjs');
+
+  const version = JSON.parse(readFileSync(join(RAIZ, 'package.json'), 'utf8')).version;
+
+  for (const carpeta of ['www', 'www-produccion']) {
+    const ruta = join(RAIZ, carpeta, 'sw.js');
+    if (!existsSync(ruta)) continue; // esa variante no se ha construido
+    const sw = readFileSync(ruta, 'utf8');
+    paso(
+      `el sw.js de ${carpeta} lleva la versión de package.json`,
+      sw.includes(`const VERSION = 'synkraos-v${version}'`),
+      (sw.match(/const VERSION = '[^']*'/) || [])[0]
+    );
+  }
+
+  // Y la config que va al lado, para que la app sepa qué versión es.
+  const cfg = existsSync(join(RAIZ, 'www', 'js', 'config.js'))
+    ? readFileSync(join(RAIZ, 'www', 'js', 'config.js'), 'utf8')
+    : '';
+  if (cfg) {
+    paso('y la config empaquetada dice la misma versión', cfg.includes(`version: '${version}'`),
+      (cfg.match(/version: '[^']*'/) || [])[0]);
+  }
+}
+
 sinErrores('las actualizaciones no sueltan ningún error');
 
 await cerrar();
