@@ -13,7 +13,7 @@ const Views = (() => {
   /* ------------------------------------------------------- COMPONENTES -- */
 
   const TONE_BY_STATE = {
-    pendiente: 'warn', confirmada: 'ok', completada: 'info', cancelada: 'danger',
+    pendiente: 'warn', confirmada: 'ok', completada: 'info', cancelada: 'danger', no_vino: 'danger',
     activo: 'ok', inactivo: 'muted', terminado: 'muted',
     aprobada: 'ok', denegada: 'danger',
     libre: 'ok', ocupada: 'danger', reservada: 'warn',
@@ -481,12 +481,36 @@ const Views = (() => {
     const items = filterByRange(agendaItems(), range).sort(byDateTime);
     const label = isRestaurant() ? 'reserva' : 'cita';
 
+    /* Los de mañana a quienes todavía no se ha avisado.
+
+       Esto es lo que más dinero mueve de la pantalla: sin recordatorio falla
+       entre el 20 % y el 30 % de la gente, y recordar el día antes corta esa
+       cifra por la mitad. Por eso el número va en el botón y en grande, y no
+       escondido en un menú. */
+    const porRecordar = Citas.paraRecordar();
+    const enEspera = Citas.esperas();
+
     return `
       ${pageHeader({
         title: isRestaurant() ? 'Reservas' : 'Citas',
         subtitle: `${items.length} ${items.length === 1 ? label : label + 's'} en este periodo`,
-        actions: [{ label: `Nueva ${label}`, action: 'agenda:new', icon: '＋' }],
+        actions: [
+          { label: `Nueva ${label}`, action: 'agenda:new', icon: '＋' },
+          porRecordar.length
+            ? { label: `Recordar a los de mañana (${porRecordar.length})`, action: 'agenda:recordar-todos', icon: '📲', variant: 'btn--ghost' }
+            : null,
+          { label: `Lista de espera${enEspera.length ? ` (${enEspera.length})` : ''}`, action: 'agenda:espera', icon: '⏳', variant: 'btn--ghost' },
+        ].filter(Boolean),
       })}
+      ${
+        porRecordar.length
+          ? `<div class="note note--accion">
+               <strong>${porRecordar.length} ${porRecordar.length === 1 ? `${label} mañana` : `${label}s mañana`} sin avisar.</strong>
+               Recordarlo el día antes es lo que evita que la gente falle: sin aviso no viene
+               entre el 20 % y el 30 %.
+             </div>`
+          : ''
+      }
       ${filterBar('agenda', [
         { value: 'today', label: 'Hoy' },
         { value: 'week', label: 'Próximos 7 días' },
@@ -499,9 +523,17 @@ const Views = (() => {
             title: item.cliente,
             sub: item.detalle,
             meta: `${formatDate(item.fecha, { weekday: 'short', day: 'numeric', month: 'short' })} · ${item.hora}`,
-            badge: stateBadge(item.estado),
+            badge: [
+              stateBadge(item.estado),
+              item.recordadoEl === item.fecha ? '<span class="badge badge--muted">Avisado</span>' : '',
+            ].filter(Boolean).join(' '),
             actions: [
               item.estado !== 'completada' && { icon: '✓', label: 'Marcar completada', action: 'agenda:complete', id: item.id, tone: 'ok' },
+              // Apuntar quién no vino no es para castigar a nadie: es lo que
+              // permite avisar la próxima vez, antes de guardarle el hueco.
+              item.estado !== 'completada' && item.estado !== 'no_vino'
+                ? { icon: '🚫', label: 'No vino', action: 'agenda:no-vino', id: item.id, tone: 'danger' }
+                : null,
               item.telefono && { icon: '📲', label: `Confirmar por WhatsApp`, action: 'agenda:whatsapp', id: item.id },
               { icon: '✏️', label: 'Editar', action: 'agenda:edit', id: item.id },
               { icon: '🗑️', label: 'Eliminar', action: 'agenda:delete', id: item.id, tone: 'danger' },

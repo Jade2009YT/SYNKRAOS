@@ -47,6 +47,9 @@ const Store = (() => {
     // La cadena de facturación (VeriFactu). Ver `js/facturacion.js`: se
     // rellena sola, no hace falta tocarla desde aquí.
     'registrosFacturacion',
+    // Quien espera un hueco. Va con la agenda: cuando se cancela una cita,
+    // ese hueco tiene quien lo quiera y perderlo es perder dinero.
+    'esperas',
     // Lo que le ha fallado a cada aparato. Va aquí, y no en un sitio aparte,
     // porque tiene que VIAJAR: una avería que se queda dentro de la tablet
     // que la sufrió es una avería de la que nadie se entera hasta que el

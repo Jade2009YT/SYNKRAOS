@@ -1289,6 +1289,23 @@
       });
       if (!values) return;
 
+      /* Si esa persona ya ha faltado dos veces, se dice ANTES de guardar.
+
+         Aquí es donde el dato sirve: cuando todavía se puede pedir señal,
+         confirmar por teléfono o dar la hora a otro. Dicho después sería una
+         curiosidad. Y se avisa, no se impide: quien atiende conoce a su
+         clientela mucho mejor que un contador. */
+      const aviso = Citas.avisoDePlantón(values.cliente, values.telefono);
+      if (aviso) {
+        const seguir = await S.confirm({
+          title: 'Ojo con esta persona',
+          message: `${aviso}\n\nPuedes darle la hora igual — es solo para que lo sepas antes de guardar el hueco.`,
+          confirmLabel: 'Darle la hora igual',
+          cancelLabel: 'Mejor no',
+        });
+        if (!seguir) return;
+      }
+
       addTo(agendaCollection(), { id: S.uid('agd'), ...values, createdAt: new Date().toISOString() });
       Store.logAction('agenda_create', `${label()} de ${values.cliente}`);
       commit(`${S.capitalize(label())} creada`);
@@ -1335,6 +1352,165 @@
     // hora de consulta pagada a nadie, y en un restaurante una mesa
     // reservada que se queda vacía. El teléfono es opcional al crear la
     // cita: si no se apuntó, el botón simplemente no aparece en la lista.
+    /* --- Que no se pierdan citas --------------------------------------- */
+
+    S.action('agenda:recordar-todos', async () => {
+      const pendientes = Citas.paraRecordar();
+      if (!pendientes.length) return S.toast('No queda nadie por avisar para mañana.', 'info');
+
+      /* Se abre una lista con un botón por persona, en vez de lanzar los
+         WhatsApp en cadena. Dos motivos: el navegador bloquea la segunda
+         ventana en adelante —así que la cadena no funcionaría—, y quien
+         atiende quiere poder saltarse a alguien concreto sin abortar la
+         tanda entera. */
+      await S.Modal.open({
+        title: `Recordar a los de mañana · ${pendientes.length}`,
+        size: 'md',
+        build: (api) => {
+          const caja = S.el('div', { class: 'modal__body' });
+          caja.append(
+            S.el('p', {
+              class: 'panel__text',
+              text: 'Se abre WhatsApp con el mensaje escrito. Cada uno se marca solo al enviarlo, así que puedes parar y seguir después sin repetir a nadie.',
+            })
+          );
+
+          const filas = S.el('div', { class: 'lista' });
+          for (const cita of pendientes) {
+            const fila = S.el('div', { class: 'lista__fila' });
+            fila.append(
+              S.el('div', {}, [
+                S.el('strong', { text: cita.cliente }),
+                S.el('div', { class: 'lista__sub', text: `${cita.hora} · ${cita.telefono}` }),
+              ])
+            );
+            const boton = S.el('button', {
+              class: 'btn btn--primary',
+              type: 'button',
+              text: 'Enviar',
+              on: {
+                click: () => {
+                  Citas.recordar(cita.id);
+                  boton.textContent = '✓ Enviado';
+                  boton.disabled = true;
+                  fila.classList.add('is-hecho');
+                },
+              },
+            });
+            fila.append(boton);
+            filas.append(fila);
+          }
+          caja.append(filas);
+          caja.append(
+            S.el('div', { class: 'modal__actions' }, [
+              S.el('button', { class: 'btn btn--ghost', type: 'button', text: 'Cerrar', on: { click: () => api.close(true) } }),
+            ])
+          );
+          return caja;
+        },
+      });
+      refresh();
+    });
+
+    S.action('agenda:no-vino', async ({ id }) => {
+      const item = findIn(agendaCollection(), id);
+      if (!item) return;
+      const ok = await S.confirm({
+        title: 'No se presentó',
+        message: `Se apunta que ${item.cliente} no vino a la ${Citas.palabra()} del ${S.formatDate(item.fecha)}.\n\n` +
+          'Sirve para avisarte la próxima vez que le des hora. No se le manda nada ni lo ve nadie de fuera.',
+        confirmLabel: 'Apuntarlo',
+        tone: 'danger',
+      });
+      if (!ok) return;
+      Citas.noVino(id);
+      // El hueco que se acaba de quedar libre puede tener quien lo quiera.
+      const esperando = Citas.encajanEn(item.fecha);
+      commit(
+        esperando.length
+          ? `Apuntado. Hay ${esperando.length} en lista de espera para ese día.`
+          : 'Apuntado'
+      );
+    });
+
+    S.action('agenda:espera', async () => {
+      const enLista = Citas.esperas();
+      await S.Modal.open({
+        title: 'Lista de espera',
+        size: 'md',
+        build: (api) => {
+          const caja = S.el('div', { class: 'modal__body' });
+          caja.append(
+            S.el('p', {
+              class: 'panel__text',
+              text: enLista.length
+                ? 'Cuando se cancele algo, ofrécele el hueco a quien lleve más tiempo esperando.'
+                : 'Aquí se apunta quien quiere hueco pero no lo hay. Cuando alguien cancele, se le ofrece en vez de perderlo.',
+            })
+          );
+
+          const filas = S.el('div', { class: 'lista' });
+          for (const e of enLista) {
+            const fila = S.el('div', { class: 'lista__fila' });
+            fila.append(
+              S.el('div', {}, [
+                S.el('strong', { text: e.cliente }),
+                S.el('div', {
+                  class: 'lista__sub',
+                  text: [e.detalle, e.telefono, e.avisadoEl ? 'ya avisado' : ''].filter(Boolean).join(' · '),
+                }),
+              ])
+            );
+            const acciones = S.el('div', { class: 'lista__acciones' });
+            if (S.waLink(e.telefono, '')) {
+              acciones.append(
+                S.el('button', {
+                  class: 'btn btn--ghost', type: 'button', text: '📲 Ofrecer hueco',
+                  on: { click: () => Citas.ofrecerHueco(e.id, S.today(), '') },
+                })
+              );
+            }
+            acciones.append(
+              S.el('button', {
+                class: 'btn btn--ghost', type: 'button', text: '🗑️',
+                on: { click: () => { Citas.quitarDeEspera(e.id); fila.remove(); } },
+              })
+            );
+            fila.append(acciones);
+            filas.append(fila);
+          }
+          caja.append(filas);
+          caja.append(
+            S.el('div', { class: 'modal__actions' }, [
+              S.el('button', {
+                class: 'btn btn--primary', type: 'button', text: '＋ Apuntar a alguien',
+                on: { click: () => api.close('nuevo') },
+              }),
+              S.el('button', { class: 'btn btn--ghost', type: 'button', text: 'Cerrar', on: { click: () => api.close(true) } }),
+            ])
+          );
+          return caja;
+        },
+      }).then(async (r) => {
+        if (r !== 'nuevo') return;
+        const values = await S.formModal({
+          title: 'Apuntar en la lista de espera',
+          fields: [
+            { name: 'cliente', label: 'Nombre', required: true },
+            { name: 'telefono', label: 'Teléfono', type: 'tel', width: 'half', placeholder: '+240 222 100 200' },
+            { name: 'detalle', label: 'Qué quiere', width: 'half', placeholder: 'Corte y tinte' },
+            { name: 'desde', label: 'A partir de', type: 'date', width: 'half', value: S.today() },
+            { name: 'hasta', label: 'Hasta (opcional)', type: 'date', width: 'half' },
+          ],
+          submitLabel: 'Apuntar',
+        });
+        if (!values) return;
+        Citas.apuntarEnEspera(values);
+        commit('Apuntado en la lista de espera');
+      });
+      refresh();
+    });
+
     S.action('agenda:whatsapp', ({ id }) => {
       const item = findIn(agendaCollection(), id);
       if (!item) return;

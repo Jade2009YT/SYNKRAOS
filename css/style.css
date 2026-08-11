@@ -837,6 +837,36 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   border-radius: var(--radius-sm);
 }
 
+/* Un aviso que pide hacer algo, no que solo informa: lleva el color de
+   acento para que se distinga de las notas de ayuda que hay por todas las
+   pantallas y que la gente ya ha aprendido a saltarse. */
+.note--accion {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  border-left-color: var(--accent);
+}
+
+/* --- Filas dentro de un modal (recordatorios, lista de espera) --------- */
+
+.lista { display: grid; gap: 8px; margin: 12px 0; }
+.lista__fila {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.lista__sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.lista__acciones { display: flex; gap: 6px; flex-shrink: 0; }
+/* Lo ya enviado se apaga en vez de desaparecer: quien está mandando treinta
+   recordatorios necesita ver por dónde iba. */
+.lista__fila.is-hecho { opacity: 0.5; }
+
+@media (max-width: 520px) {
+  .lista__fila { flex-wrap: wrap; }
+  .lista__acciones { width: 100%; justify-content: flex-end; }
+}
+
 /* --------------------------------------------------------------- LISTAS -- */
 
 .list { display: grid; gap: 8px; }
