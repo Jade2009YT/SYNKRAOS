@@ -172,16 +172,20 @@ paso('marcar algo como hecho lo saca de lo pendiente de hoy',
 
 // Mover un apunte de día tiene que estrenar su aviso: si no, uno que ya sonó
 // el lunes no volvería a sonar al pasarlo al viernes.
-await p.evaluate((id) => Avisos.editar(id, { avisadoEl: '2020-01-01T00:00:00Z', hecho: false }), idLlamada);
 const trasMover = await p.evaluate((id) => {
+  Avisos.marcarHecho(id, false);
+  const antes = Store.synkra.apuntes.find((a) => a.id === id);
+  antes.avisados = ['2026-01-01'];
   Avisos.editar(id, { fecha: '2030-06-01' });
-  return Avisos.mios().find((a) => a.id === id);
+  const despues = Store.synkra.apuntes.find((a) => a.id === id);
+  return { avisados: despues.avisados, fecha: despues.fecha };
 }, idLlamada);
-paso('cambiarlo de día estrena su aviso', trasMover.avisadoEl === null,
+paso('cambiarlo de día estrena su aviso', trasMover.avisados.length === 0,
   'si no, un apunte movido nunca volvería a sonar');
 
 await p.evaluate((id) => Avisos.borrar(id), idLlamada);
-paso('borrar lo borra', !(await p.evaluate((id) => Avisos.mios().some((a) => a.id === id), idLlamada)));
+paso('borrar lo borra',
+  !(await p.evaluate((id) => Store.synkra.apuntes.some((a) => a.id === id), idLlamada)));
 
 /* ------------------------ 7. Moverse por los meses -------------------- */
 
@@ -194,6 +198,133 @@ const meses = await p.evaluate(() => {
 paso('pasar de diciembre lleva a enero del año siguiente',
   meses.despues.anio === 2027 && meses.despues.mes === 0,
   `${meses.despues.mes + 1}/${meses.despues.anio}`);
+
+/* ------------------------ 8. Lo que se repite -------------------------- */
+
+/* Una agenda sin repeticiones es media agenda: «cobrar la licencia el día 1»
+   es justo lo que no se quiere estar apuntando doce veces. */
+const serie = await p.evaluate(() => {
+  const a = Avisos.apuntar({
+    titulo: 'Cobrar la licencia', fecha: '2026-01-01', hora: '09:00',
+    tipo: 'pago', repite: 'mes', repiteHasta: '2026-06-30',
+  });
+  return { id: a.id, fechas: Avisos.fechasDe(a, '2026-01-01', '2026-12-31') };
+});
+paso('un apunte mensual cae todos los meses hasta su fin',
+  serie.fechas.length === 6 && serie.fechas[0] === '2026-01-01' && serie.fechas[5] === '2026-06-01',
+  serie.fechas.join(' '));
+
+const guardados = await p.evaluate(() => Store.synkra.apuntes.length);
+paso('y se guarda UNA vez, no seis', guardados > 0 && guardados < 6,
+  `${guardados} apuntes guardados en total`);
+
+const laborables = await p.evaluate(() =>
+  Avisos.fechasDe(
+    { fecha: '2026-08-10', repite: 'laborables', repiteHasta: '' }, '2026-08-10', '2026-08-16'));
+paso('«de lunes a viernes» se salta el fin de semana',
+  laborables.length === 5 && !laborables.includes('2026-08-15') && !laborables.includes('2026-08-16'),
+  laborables.join(' '));
+
+/* Marcar hecho un mes NO puede dar por hechos los demás. */
+const porDias = await p.evaluate((id) => {
+  Avisos.marcarHecho(`${id}@2026-01-01`, true);
+  const enero = Avisos.mios({ desde: '2026-01-01', hasta: '2026-01-31' })[0];
+  const febrero = Avisos.mios({ desde: '2026-02-01', hasta: '2026-02-28' })[0];
+  return { enero: enero?.hecho, febrero: febrero?.hecho };
+}, serie.id);
+paso('dar por hecho un mes deja pendientes los demás',
+  porDias.enero === true && porDias.febrero === false,
+  `enero ${porDias.enero} · febrero ${porDias.febrero}`);
+
+/* Y no se repite hasta el infinito si nadie pone fecha de fin. */
+const sinFin = await p.evaluate(() =>
+  Avisos.fechasDe({ fecha: '2020-01-01', repite: 'dia', repiteHasta: '' }, '2020-01-01', '2200-01-01').length);
+paso('un «todos los días» sin fin no se dispara sin control', sinFin <= 400, `${sinFin} ocurrencias`);
+
+/* ------------------- 9. Lo que vence solo, en el calendario ----------- */
+
+// Los datos de ejemplo no traen licencias emitidas, así que se pone una: lo
+// que se prueba es que una fecha ya guardada en el sistema aparezca en el
+// calendario, no que la demo venga con licencias.
+const vencen = await p.evaluate(() => {
+  Store.data.licencias.push({
+    id: 'lic_prueba', businessId: Store.data.businesses[0]?.id,
+    businessName: 'Colegio de prueba', expiresAt: '2026-09-15',
+  });
+  const lista = Avisos.vencimientos({ desde: '2026-09-01', hasta: '2026-09-30' });
+  const licencia = lista.find((v) => /licencia/i.test(v.titulo));
+  return {
+    cuantos: lista.length,
+    licencia: licencia?.titulo || null,
+    marcado: licencia?.esVencimiento,
+    // Van ordenados por fecha, no por tipo: es lo que hace falta para
+    // contestar «¿qué me viene primero?».
+    ordenados: lista.every((v, i) => i === 0 || lista[i - 1].fecha <= v.fecha),
+  };
+});
+paso('una licencia que caduca sale en el calendario',
+  Boolean(vencen.licencia), vencen.licencia || `${vencen.cuantos} vencimientos, ninguno de licencia`);
+paso('y va marcada como vencimiento, no como apunte tuyo', vencen.marcado === true,
+  'no se puede editar ni borrar desde aquí');
+paso('los vencimientos salen ordenados por fecha', vencen.ordenados);
+
+/* ---------------- 10. Llevárselo al calendario del móvil -------------- */
+
+const ics = await p.evaluate(() => Avisos.comoIcal({ desde: '2020-01-01' }));
+paso('el archivo del calendario tiene la forma que espera un teléfono',
+  ics.startsWith('BEGIN:VCALENDAR') && ics.trimEnd().endsWith('END:VCALENDAR'));
+paso('lleva la regla de repetición en vez de cien copias',
+  ics.includes('RRULE:FREQ=MONTHLY'), (ics.match(/RRULE:[^\r\n]+/) || [])[0]);
+paso('y el aviso, que es lo que hará sonar el teléfono', ics.includes('BEGIN:VALARM'));
+paso('las líneas acaban en CRLF, como pide el formato', ics.includes('\r\n'));
+
+/* Un título con coma parte el campo si no se escapa: el teléfono se comería
+   media frase o rechazaría el archivo entero. */
+const escapado = await p.evaluate(() => {
+  Avisos.apuntar({ titulo: 'Llamar a Ana, y a Luis; urgente', fecha: '2026-05-05' });
+  return Avisos.comoIcal({ desde: '2026-01-01' });
+});
+paso('un título con comas y puntos y coma va escapado',
+  escapado.includes('Ana\\, y a Luis\\;'),
+  (escapado.match(/SUMMARY:[^\r\n]*Ana[^\r\n]*/) || [])[0]);
+
+const largo = await p.evaluate(() => {
+  Avisos.apuntar({ titulo: 'X'.repeat(200), fecha: '2026-05-06' });
+  return Avisos.comoIcal({ desde: '2026-01-01' })
+    .split('\r\n').every((l) => l.length <= 75);
+});
+paso('ninguna línea pasa de 75 caracteres', largo,
+  'una nota larga sin plegar rompe el archivo y el móvil lo rechaza entero');
+
+/* ------------------- 11. Está en el panel, al entrar ------------------ */
+
+/* Se parte de limpio: a estas alturas la prueba ha dejado una docena de
+   apuntes viejos, y el panel enseña solo los seis primeros — con los
+   atrasados delante, que es lo correcto. Comprobar un título concreto sin
+   vaciar antes sería comprobar el orden de la lista, no que el panel
+   funcione. */
+await p.evaluate(() => {
+  Store.synkra.apuntes.length = 0;
+  Avisos.apuntar({ titulo: 'Cosa de hoy', fecha: S.today(), hora: '23:00' });
+});
+await ir(p, 'panel');
+const panel = await p.evaluate(() => document.querySelector('#view')?.textContent || '');
+paso('lo de hoy sale en el panel sin ir a buscarlo', panel.includes('Cosa de hoy'),
+  'una agenda que hay que acordarse de mirar acaba sin mirarse');
+
+/* Y si no hay nada, no se deja un hueco vacío que diga «nada»: eso es ruido
+   en la pantalla que más se mira. */
+const panelVacio = await p.evaluate(async () => {
+  Store.synkra.apuntes.length = 0;
+  Store.data.licencias.length = 0;
+  document.querySelector('.nav-item[data-view="calendario"]').click();
+  await new Promise((r) => setTimeout(r, 200));
+  document.querySelector('.nav-item[data-view="panel"]').click();
+  await new Promise((r) => setTimeout(r, 200));
+  return document.querySelector('#view')?.textContent || '';
+});
+paso('y sin nada apuntado no se deja un hueco vacío en el panel',
+  !/Lo tuyo de hoy/.test(panelVacio));
 
 sinErrores('el calendario no suelta ningún error');
 

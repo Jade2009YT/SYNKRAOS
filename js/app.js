@@ -1124,7 +1124,7 @@
     /* — Navegación — */
     S.action('nav:go', ({ view }) => navigate(view));
     S.action('nav:more', showMoreMenu);
-    for (const shortcut of ['inicio', 'agenda', 'pos', 'ventas', 'inventario', 'tareas', 'equipo', 'soporte', 'clientes', 'vehiculos', 'asistencia', 'alumnos', 'notas', 'recibos', 'licencias', 'facturacion', 'contratosSynkra', 'crm', 'alertas', 'negocios']) {
+    for (const shortcut of ['inicio', 'agenda', 'pos', 'ventas', 'inventario', 'tareas', 'equipo', 'soporte', 'clientes', 'vehiculos', 'asistencia', 'alumnos', 'notas', 'recibos', 'licencias', 'facturacion', 'contratosSynkra', 'crm', 'alertas', 'negocios', 'calendario']) {
       S.action(`nav:${shortcut}`, () => navigate(shortcut));
     }
 
@@ -6220,6 +6220,17 @@
           { value: 'no', label: 'No me avises' },
         ],
       },
+      {
+        name: 'repite', label: 'Se repite', type: 'select', value: valores.repite || '', width: 'half',
+        options: [
+          { value: '', label: 'No se repite' },
+          ...Object.entries(Avisos.REPETICIONES).map(([v, r]) => ({ value: v, label: r.label })),
+        ],
+      },
+      {
+        name: 'repiteHasta', label: 'Hasta', type: 'date', value: valores.repiteHasta || '', width: 'half',
+        hint: 'Solo si se repite. Vacío = sin fin',
+      },
       { name: 'notas', label: 'Notas', type: 'textarea', value: valores.notas || '' },
     ];
 
@@ -6245,7 +6256,9 @@
     });
 
     S.action('agenda:editar', async ({ id }) => {
-      const apunte = Store.synkra.apuntes.find((a) => a.id === id);
+      // Puede llegar el identificador de un día suelto de una serie
+      // (`apu_1@2026-08-11`); lo que se edita es la serie entera.
+      const apunte = Store.synkra.apuntes.find((a) => a.id === Avisos.serieDe(id));
       if (!apunte) return;
       const valores = await S.formModal({
         title: 'Editar',
@@ -6258,16 +6271,34 @@
     });
 
     S.action('agenda:borrar', async ({ id }) => {
-      if (!(await confirmDelete('este apunte'))) return;
+      const apunte = Store.synkra.apuntes.find((a) => a.id === Avisos.serieDe(id));
+      if (!apunte) return;
+
+      // Borrar un día de una serie borra la serie entera, y eso hay que
+      // decirlo antes: quien pulsa sobre el lunes está pensando en ese lunes.
+      const ok = apunte.repite
+        ? await S.confirm({
+            title: 'Borrar la serie entera',
+            message: `«${apunte.titulo}» se repite (${Avisos.REPETICIONES[apunte.repite]?.label.toLowerCase()}).\n\n` +
+              'Se borran TODAS sus veces, no solo la de este día. Si solo quieres saltarte una, márcala como hecha.',
+            confirmLabel: 'Borrar todas',
+            tone: 'danger',
+          })
+        : await confirmDelete('este apunte');
+      if (!ok) return;
       Avisos.borrar(id);
-      commit('Borrado');
+      commit(apunte.repite ? 'Serie borrada' : 'Borrado');
     });
 
     S.action('agenda:hecho', ({ id }) => {
-      const apunte = Store.synkra.apuntes.find((a) => a.id === id);
+      // El estado es del DÍA, no de la serie: «ya cobré la de enero» no
+      // significa «ya no hay que cobrarla más».
+      const dia = Avisos.diaDe(id);
+      const apunte = Store.synkra.apuntes.find((a) => a.id === Avisos.serieDe(id));
       if (!apunte) return;
-      Avisos.marcarHecho(id, !apunte.hecho);
-      commit(apunte.hecho ? 'Hecho' : 'Vuelve a estar pendiente');
+      const estaba = (apunte.hechos || []).includes(dia || apunte.fecha);
+      Avisos.marcarHecho(id, !estaba);
+      commit(estaba ? 'Vuelve a estar pendiente' : 'Hecho');
     });
 
     S.action('agenda:dia', ({ id }) => {
@@ -6291,6 +6322,16 @@
       Views.ui.agenda.anio = movido.getFullYear();
       Views.ui.agenda.mes = movido.getMonth();
       refresh();
+    });
+
+    S.action('agenda:ical', () => {
+      const cuantos = Avisos.mios().length;
+      if (!cuantos) return S.toast('No hay nada apuntado que llevarse.', 'info');
+      Avisos.descargarIcal();
+      S.toast(
+        'Descargado. Ábrelo en el móvil y se añade a tu calendario: a partir de ahí te avisa el teléfono, aunque SynkraOS esté cerrada.',
+        'success', 9000
+      );
     });
 
     S.action('agenda:permiso', async () => {

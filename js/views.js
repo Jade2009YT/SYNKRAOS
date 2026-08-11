@@ -3838,6 +3838,34 @@ const Views = (() => {
         { icon: '⏰', label: 'Pendiente de cobro', value: money(pendiente), sub: `${money(cobradoMes)} cobrado este mes`, tone: pendiente ? 'warn' : undefined },
       ])}
 
+      ${(() => {
+        /* Lo tuyo de hoy, nada más entrar.
+
+           Es media docena de líneas y es lo que hace que una agenda sirva:
+           una que hay que acordarse de ir a mirar acaba sin mirarse, y
+           entonces da igual lo bien hecha que esté. Solo sale si hay algo —un
+           panel con un hueco vacío que dice «nada» es ruido. */
+        const hoy = Avisos.todo({ desde: S.today(), hasta: S.today() }).filter((a) => !a.hecho);
+        const tarde = Avisos.atrasados();
+        if (!hoy.length && !tarde.length) return '';
+
+        return section(
+          tarde.length ? `Hoy · y ${tarde.length} sin hacer de días pasados` : 'Lo tuyo de hoy',
+          listOf(
+            [...tarde, ...hoy].slice(0, 6),
+            (a) =>
+              listRow({
+                title: `${a.esVencimiento ? '⏳' : Avisos.TIPOS[a.tipo]?.icono || '📌'} ${esc(a.titulo)}`,
+                sub: [a.fecha < S.today() ? formatDate(a.fecha) : a.hora || 'Todo el día', a.notas]
+                  .filter(Boolean).join(' · '),
+                badge: a.fecha < S.today() ? '<span class="badge badge--danger">Se pasó</span>' : '',
+                actions: [{ icon: '📅', label: 'Abrir el calendario', action: 'nav:calendario', id: '' }],
+              }),
+            { icon: '📭', title: '', text: '' }
+          )
+        );
+      })()}
+
       <div class="quick-actions">
         <button class="quick-action" data-action="crm:new"><span class="quick-action__icon">🎯</span><span class="quick-action__label">Nuevo lead</span></button>
         <button class="quick-action" data-action="facturacion:new"><span class="quick-action__icon">🧾</span><span class="quick-action__label">Emitir factura</span></button>
@@ -4171,7 +4199,10 @@ const Views = (() => {
     const diasDelMes = new Date(anio, mes + 1, 0).getDate();
     const ultimo = `${anio}-${String(mes + 1).padStart(2, '0')}-${String(diasDelMes).padStart(2, '0')}`;
 
-    const delMes = Avisos.mios({ desde: primero, hasta: ultimo });
+    // Lo apuntado a mano Y lo que vence solo: es la pregunta que se hace de
+    // verdad al abrir un calendario, «¿qué me viene?», y separarlo en dos
+    // pantallas obligaba a cruzarlas de cabeza.
+    const delMes = Avisos.todo({ desde: primero, hasta: ultimo });
     const porDia = new Map();
     for (const a of delMes) {
       if (!porDia.has(a.fecha)) porDia.set(a.fecha, []);
@@ -4212,28 +4243,44 @@ const Views = (() => {
     const atrasados = Avisos.atrasados();
     const avisosPuestos = Avisos.permisoDado();
 
+    /* Un vencimiento no es un apunte: no se puede editar ni borrar desde aquí
+       porque vive en su propia pantalla. Se distingue con su etiqueta y con
+       un solo botón, «Ir», en vez de ofrecer tres que no harían nada. */
     const fila = (a) =>
-      listRow({
-        title: `${Avisos.TIPOS[a.tipo]?.icono || '📌'} ${esc(a.titulo)}`,
-        sub: [a.hora || 'Todo el día', a.notas].filter(Boolean).join(' · '),
-        meta: a.fecha !== diaAbierto ? formatDate(a.fecha) : '',
-        badge: a.hecho
-          ? '<span class="badge badge--ok">Hecho</span>'
-          : a.avisar === null
-          ? ''
-          : `<span class="badge">${a.avisar ? `Aviso ${a.avisar} min antes` : 'Aviso a la hora'}</span>`,
-        actions: [
-          { icon: a.hecho ? '↩️' : '✅', label: a.hecho ? 'Volver a pendiente' : 'Hecho', action: 'agenda:hecho', id: a.id },
-          { icon: '✏️', label: 'Editar', action: 'agenda:editar', id: a.id },
-          { icon: '🗑️', label: 'Borrar', action: 'agenda:borrar', id: a.id, tone: 'danger' },
-        ],
-      });
+      a.esVencimiento
+        ? listRow({
+            title: `⏳ ${esc(a.titulo)}`,
+            sub: a.notas || '',
+            meta: a.fecha !== diaAbierto ? formatDate(a.fecha) : '',
+            badge: '<span class="badge badge--warn">Vence</span>',
+            actions: [{ icon: '→', label: 'Ir', action: a.ir, id: '' }],
+          })
+        : listRow({
+            title: `${Avisos.TIPOS[a.tipo]?.icono || '📌'} ${esc(a.titulo)}`,
+            sub: [a.hora || 'Todo el día', a.notas].filter(Boolean).join(' · '),
+            meta: a.fecha !== diaAbierto ? formatDate(a.fecha) : '',
+            badge: [
+              a.hecho ? '<span class="badge badge--ok">Hecho</span>' : '',
+              a.esSerie ? `<span class="badge">${esc(Avisos.REPETICIONES[a.repite]?.label || 'Se repite')}</span>` : '',
+              !a.hecho && a.avisar !== null
+                ? `<span class="badge">${a.avisar ? `Aviso ${a.avisar} min antes` : 'Aviso a la hora'}</span>`
+                : '',
+            ].filter(Boolean).join(' '),
+            actions: [
+              { icon: a.hecho ? '↩️' : '✅', label: a.hecho ? 'Volver a pendiente' : 'Hecho', action: 'agenda:hecho', id: a.id },
+              { icon: '✏️', label: a.esSerie ? 'Editar la serie' : 'Editar', action: 'agenda:editar', id: a.id },
+              { icon: '🗑️', label: a.esSerie ? 'Borrar la serie' : 'Borrar', action: 'agenda:borrar', id: a.id, tone: 'danger' },
+            ],
+          });
 
     return `
       ${pageHeader({
         title: 'Mi calendario',
         subtitle: 'Tus cosas. Cada admin ve las suyas',
-        actions: [{ label: 'Apuntar algo', action: 'agenda:nuevo', icon: '＋' }],
+        actions: [
+          { label: 'Apuntar algo', action: 'agenda:nuevo', icon: '＋' },
+          { label: 'Llevar al móvil', action: 'agenda:ical', variant: 'btn--ghost', icon: '📲' },
+        ],
       })}
 
       ${
@@ -4247,6 +4294,11 @@ const Views = (() => {
 
       ${statGrid([
         { icon: '📅', label: 'Hoy', value: String(Avisos.deHoy().length), sub: 'Sin marcar como hecho' },
+        {
+          icon: '⏳', label: 'Vence este mes',
+          value: String(delMes.filter((a) => a.esVencimiento).length),
+          sub: 'Licencias, facturas y contratos',
+        },
         {
           icon: '⏰', label: 'Se te ha pasado', value: String(atrasados.length),
           tone: atrasados.length ? 'danger' : 'ok',
@@ -4280,6 +4332,13 @@ const Views = (() => {
            ${celdas.join('')}
          </div>`
       )}
+
+      <p class="note">
+        Lo que veas con ⏳ no se apunta a mano: sale solo de las licencias, las facturas
+        y los contratos, y se cambia en su pantalla.
+        Con <strong>Llevar al móvil</strong> te descargas todo esto para el calendario del
+        teléfono — y ahí los avisos te llegan aunque SynkraOS esté cerrada.
+      </p>
 
       ${section(
         S.capitalize(S.formatDateLong(diaAbierto)),

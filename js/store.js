@@ -642,7 +642,7 @@ const Store = (() => {
       planes: License.PLAN_PRESETS.map(License.normalizePlan),
       tarifa: { ...DEFAULT_TARIFA },
       licencias: [],
-      synkra: { leads: [], facturas: [], contratos: [], nominas: [], referidos: [], wiki: [] },
+      synkra: { leads: [], facturas: [], contratos: [], nominas: [], referidos: [], wiki: [], apuntes: [] },
       auditLog: [],
       // Registro de cambios pendientes de subir al servidor. Ver `track()`.
       outbox: [],
