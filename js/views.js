@@ -4474,6 +4474,52 @@ const Views = (() => {
     );
   }
 
+  /**
+   * Sincronización de los datos propios de Synkra.
+   *
+   * Va aparte del panel de arriba, y no por orden: por seguridad. Ese
+   * sincroniza contra el servidor del LOCAL DEL CLIENTE, y ahí no pueden
+   * acabar los leads de otros clientes, los precios ni las facturas. Son dos
+   * servidores distintos porque son dos cosas distintas, y juntarlos en una
+   * sola casilla sería invitar a cruzarlos un día con prisa.
+   */
+  function syncSynkraPanel() {
+    if (!Store.isSynkraAdmin()) return '';
+    const c = Sync.config();
+    const cuantos = ['leads', 'facturas', 'contratos', 'nominas', 'referidos', 'wiki', 'apuntes']
+      .reduce((n, k) => n + (Store.synkra[k]?.length || 0), 0);
+
+    return section(
+      'Tus datos de Synkra',
+      `<p class="panel__text">
+        El CRM, las facturas, los contratos, la wiki y tu calendario. Ahora mismo hay
+        <strong>${cuantos}</strong> registros.
+      </p>
+      ${
+        c.synkraActivo && c.synkraUrl
+          ? `<dl class="details">
+               <div><dt>Estado</dt><dd><span class="badge badge--ok">Se sincroniza</span></dd></div>
+               <div><dt>Servidor</dt><dd>${esc(c.synkraUrl)}</dd></div>
+             </dl>`
+          : `<p class="panel__text panel__text--dim">
+               <strong>Solo están en este aparato.</strong> Si se pierde o se rompe, se pierden con él:
+               ni el CRM ni la agenda salen de aquí mientras no haya un servidor propio.
+               Las copias de seguridad sí los guardan.
+             </p>`
+      }
+      <div class="panel__actions">
+        <button class="btn btn--primary" data-action="sync:synkra-config">
+          ${c.synkraUrl ? 'Cambiar el servidor' : 'Configurar un servidor'}
+        </button>
+        ${c.synkraUrl ? '<button class="btn btn--ghost" data-action="sync:synkra-now">🔄 Sincronizar ahora</button>' : ''}
+      </div>
+      <p class="note">
+        Tiene que ser un servidor <strong>tuyo</strong>, no el del local de un cliente:
+        ahí dentro van los datos de todos los negocios y no pueden acabar en el NAS de ninguno.
+      </p>`
+    );
+  }
+
   const NOMBRES_COLECCION = {
     asistencias: 'Asistencia', alumnos: 'Alumnos', clases: 'Clases',
     calificaciones: 'Notas', recibos: 'Recibos', ventas: 'Ventas',
@@ -5057,6 +5103,7 @@ const Views = (() => {
       )}
       ${businessSections}
       ${syncPanel()}
+      ${syncSynkraPanel()}
       ${actualizacionPanel()}
       ${miCuentaPanel()}
       ${seguridadPanel()}

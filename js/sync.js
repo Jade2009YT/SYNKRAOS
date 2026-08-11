@@ -34,6 +34,44 @@ const Sync = (() => {
   let ultimo = null; // { at, ok, subidos, bajados, error }
   const oyentes = new Set();
 
+  /* ------------------------------------------------- LOS DATOS DE SYNKRA --- */
+
+  /*
+     El CRM, las facturas, los contratos, la wiki y la agenda de Synkra no son
+     de ningún negocio: son de la empresa. Y hasta ahora eso significaba que
+     NO VIAJABAN. Se anotaban con `businessId: null`, y como `ahora()` exige un
+     negocio abierto —y un admin de Synkra no tiene ninguno abierto— no se
+     subían jamás. Todo eso vivía en un solo aparato: el portátil que se
+     rompiera se llevaba el CRM entero.
+
+     Se arregla tratándolos como un negocio más, con este identificador
+     reservado. Así se reutiliza tal cual todo el mecanismo —cursores, cola de
+     salida, protocolo del servidor— sin inventar un segundo camino que
+     mantener.
+
+     PERO NO PUEDEN IR AL MISMO SERVIDOR, y esto es lo importante.
+
+     El servidor de sincronización es el del LOCAL DEL CLIENTE: el NAS del
+     colegio, el mini-PC del restaurante. Subir ahí los datos de Synkra
+     pondría los leads de otros clientes, los precios y las facturas al
+     alcance de quien tenga la clave de ese local. Por eso los datos de
+     Synkra llevan su propio destino, aparte, y si no está configurado
+     sencillamente no se sincronizan — que es lo que pasaba antes, solo que
+     ahora se dice.
+  */
+  const ID_SYNKRA = '__synkra__';
+  const PREFIJO_SYNKRA = 'synkra.';
+  const esSynkra = (id) => id === ID_SYNKRA;
+
+  /* En la cola de salida los cambios de Synkra van con `businessId: null`. */
+  const negocioDe = (entrada) => entrada.businessId ?? ID_SYNKRA;
+
+  /* Se anotan como `synkra.wiki`, pero dentro del contenedor la lista se
+     llama `wiki` a secas. */
+  const claveEnBucket = (col) => (col.startsWith(PREFIJO_SYNKRA) ? col.slice(PREFIJO_SYNKRA.length) : col);
+
+  const bucketDe = (bid) => (esSynkra(bid) ? Store.synkra : Store.data.businessData[bid] || {});
+
   /* ------------------------------------------------------ IDENTIDAD --- */
 
   /**
@@ -160,7 +198,13 @@ const Sync = (() => {
      de la app, así que la tiene cualquiera— y por eso no autoriza nada por sí
      sola: quien autoriza es `clave`, la del negocio. Las tablas están cerradas
      con RLS justamente para que esta no sirva para leer nada. */
-  const configDefecto = { destino: 'local', url: '', clave: '', anon: '', activo: false, cursores: {} };
+  const configDefecto = {
+    destino: 'local', url: '', clave: '', anon: '', activo: false, cursores: {},
+    /* El destino de los datos de Synkra, aparte del del negocio y por el
+       motivo explicado arriba: no pueden acabar en el servidor de un cliente.
+       Apagado mientras no haya un servidor propio, que es hoy. */
+    synkraActivo: false, synkraDestino: 'local', synkraUrl: '', synkraClave: '', synkraAnon: '',
+  };
 
   function config() {
     const guardada = S.storage.json(CONFIG_KEY, null);
@@ -321,14 +365,14 @@ const Sync = (() => {
    * que además garantiza que se envía la última versión y no una intermedia.
    */
   function empaquetar(businessId) {
-    const bucket = Store.data.businessData[businessId] || {};
+    const bucket = bucketDe(businessId);
     const vistos = new Set();
     const paquete = [];
     let hastaSeq = 0;
 
     // De atrás hacia delante: de cada registro solo interesa su último estado.
     for (const entrada of [...Store.pendingChanges()].reverse()) {
-      if (entrada.businessId !== businessId) continue;
+      if (negocioDe(entrada) !== businessId) continue;
       // Hasta dónde se ha enviado se decide aquí, no al volver la respuesta:
       // lo que se anote mientras el envío viaja no se ha enviado, y darlo por
       // enviado era perderlo.
@@ -337,7 +381,7 @@ const Sync = (() => {
       if (vistos.has(clave)) continue;
       vistos.add(clave);
 
-      const lista = bucket[entrada.collection];
+      const lista = bucket[claveEnBucket(entrada.collection)];
       const registro = Array.isArray(lista) ? lista.find((x) => x.id === entrada.id) : null;
 
       // Si el registro ya no está, es un borrado aunque la anotación dijera
@@ -363,7 +407,7 @@ const Sync = (() => {
    * y la sincronización no pararía nunca.
    */
   function aplicar(businessId, cambios) {
-    const bucket = Store.ensureBusinessData(businessId);
+    const bucket = esSynkra(businessId) ? Store.synkra : Store.ensureBusinessData(businessId);
     let aplicados = 0;
     let tocadoElStock = false;
 
@@ -379,8 +423,9 @@ const Sync = (() => {
 
       // `hasOwn` y no `in`: `bucket['constructor']` existe en todo objeto y
       // no es una colección de nadie.
-      if (!Object.prototype.hasOwnProperty.call(bucket, cambio.collection)) continue;
-      const lista = bucket[cambio.collection];
+      const clave = claveEnBucket(cambio.collection);
+      if (!Object.prototype.hasOwnProperty.call(bucket, clave)) continue;
+      const lista = bucket[clave];
       if (!Array.isArray(lista)) continue; // colección de una versión más nueva
 
       const indice = lista.findIndex((x) => x.id === cambio.id);
@@ -487,6 +532,47 @@ const Sync = (() => {
    * Una vuelta completa: subir lo mío, bajar lo de los demás.
    * Devuelve el resumen; nunca lanza.
    */
+  /**
+   * Sube y baja los datos propios de Synkra (CRM, facturas, contratos, wiki,
+   * la agenda personal).
+   *
+   * Va contra SU servidor, no contra el del cliente. Si no está configurado
+   * no hace nada y lo dice: es mejor un «no está configurado» que una
+   * sensación de que los datos están a salvo cuando no lo están.
+   *
+   * `markSynced` recibe `null` y no `ID_SYNKRA`: en la cola de salida estas
+   * entradas llevan `businessId: null`, y ese es el valor con el que hay que
+   * buscarlas. Confundirlo dejaría los cambios sin marcar y se reenviarían
+   * para siempre.
+   */
+  async function ahoraSynkra({ silencioso = true } = {}) {
+    const c = config();
+    if (!c.synkraActivo || !c.synkraUrl) return { ok: false, motivo: 'synkra_sin_configurar' };
+    if (!Store.isSynkraAdmin?.()) return { ok: false, motivo: 'no_eres_synkra' };
+
+    try {
+      const { paquete, hastaSeq } = empaquetar(ID_SYNKRA);
+      const respuesta = await pedir(
+        '/sync',
+        { businessId: ID_SYNKRA, deviceId: deviceId(), desde: cursor(ID_SYNKRA), cambios: paquete },
+        c.synkraUrl,
+        c.synkraClave,
+        { destino: c.synkraDestino, anon: c.synkraAnon }
+      );
+
+      const bajados = aplicar(ID_SYNKRA, respuesta.cambios || []);
+      guardarCursor(ID_SYNKRA, Number(respuesta.seq) || cursor(ID_SYNKRA));
+      if (paquete.length) Store.markSynced(hastaSeq, null);
+      if (bajados) Store.guardarYa();
+
+      if (!silencioso) S.toast(`Datos de Synkra al día · ${paquete.length} enviados, ${bajados} recibidos`, 'success');
+      return { ok: true, subidos: paquete.length, bajados };
+    } catch (error) {
+      if (!silencioso) S.toast(`No se pudieron sincronizar los datos de Synkra: ${error.message}`, 'error', 6000);
+      return { ok: false, error: error.message };
+    }
+  }
+
   async function ahora({ silencioso = true } = {}) {
     const ajustes = config();
     const business = Store.business;
@@ -562,19 +648,32 @@ const Sync = (() => {
   // Se guarda para poder quitarlo: `arrancar` se llama en cada entrada y cada
   // vez que se cambia la configuración, y sin esto se iba acumulando un
   // oyente más en cada llamada. Al volver la wifi disparaban todos a la vez.
-  const alVolverLaRed = () => ahora();
+  const alVolverLaRed = () => {
+    if (config().activo) ahora();
+    if (config().synkraActivo) ahoraSynkra();
+  };
 
   function arrancar() {
     parar();
-    if (!config().activo) return;
+    const c = config();
+    // Las dos son independientes: un aparato puede llevar solo los datos de
+    // Synkra (el portátil de la oficina, que no es de ningún negocio) o solo
+    // los de un negocio (la tablet del colegio, que no debe ver nada de
+    // Synkra).
+    if (!c.activo && !c.synkraActivo) return;
 
     // Al volver la conexión se sincroniza en cuanto se puede, sin esperar al
     // siguiente turno: es el momento en que hay más cosas que subir.
     window.addEventListener('online', alVolverLaRed);
     temporizador = setInterval(() => {
-      if (navigator.onLine !== false) ahora();
+      if (navigator.onLine === false) return;
+      if (config().activo) ahora();
+      if (config().synkraActivo) ahoraSynkra();
     }, INTERVALO_MS);
-    setTimeout(() => ahora(), 2500);
+    setTimeout(() => {
+      if (config().activo) ahora();
+      if (config().synkraActivo) ahoraSynkra();
+    }, 2500);
   }
 
   function parar() {
@@ -599,6 +698,7 @@ const Sync = (() => {
 
   return {
     estado, config, guardarConfig, normalizarUrl, probar, probarClave,
+    ahoraSynkra, ID_SYNKRA,
     ahora, arrancar, parar, alCambiar, deviceId,
   };
 })();

@@ -22,6 +22,7 @@ está en la pestaña **Actions** del repositorio.
 | `restaurante-sala.mjs` | Lo mismo, pero pulsando los botones de verdad | ~1 min |
 | `movil.mjs` | Que quepa en un teléfono: recorre todas las pantallas de los seis tipos de negocio a 390 y a 320 px y avisa de lo que se sale y no se puede alcanzar | ~1½ min |
 | `calendario.mjs` | La agenda personal de Synkra: que sea de cada uno y no se vea la del compañero, que dar por hecho un mes de una serie no apague los demás, que un aviso suene una vez, y que el archivo para el calendario del móvil no se rompa con una coma | ~6 s |
+| `synkrasync.mjs` | Que el CRM, las facturas y la agenda de Synkra viajen entre TUS aparatos — y que no acaben en el servidor del local de un cliente, que es lo que de verdad se vigila | ~7 s |
 | `soporte.mjs` | Ayudar a distancia sin colarse: que el permiso del cliente sea de verdad (se prueba el «no» tanto como el «sí»), que no valga para siempre, y que el parte de estado no lleve ni un dato del negocio | ~15 s |
 | `servidor.mjs` | El servidor de respaldos en las condiciones del contenedor | ~5 s |
 

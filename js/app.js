@@ -4511,6 +4511,80 @@
       refresh();
     });
 
+    /* --- El servidor de los datos de Synkra, que es OTRO --- */
+
+    S.action('sync:synkra-config', async () => {
+      const actual = Sync.config();
+      const values = await S.formModal({
+        title: 'Servidor para tus datos de Synkra',
+        subtitle: 'El CRM, las facturas, los contratos, la wiki y tu calendario',
+        fields: [
+          {
+            name: 'synkraDestino', label: '¿Dónde está?', type: 'select', required: true,
+            options: [
+              { value: 'local', label: '🏠 Un servidor tuyo (NAS o mini-PC)' },
+              { value: 'supabase', label: '☁️ En Supabase' },
+            ],
+            hint: 'Tiene que ser TUYO. Aquí van los datos de todos tus clientes juntos, así que no puede ser el servidor del local de ninguno de ellos: quien tenga la clave de ese local vería los leads y los precios de los demás.',
+          },
+          { name: 'synkraUrl', label: 'Dirección', required: true, placeholder: '192.168.1.60' },
+          {
+            name: 'synkraAnon', label: 'Clave pública de Supabase', type: 'password',
+            hint: 'Solo para Supabase. Vacío si es un servidor del local.',
+          },
+          { name: 'synkraClave', label: 'Clave', type: 'password', required: true },
+          { name: 'synkraActivo', label: 'Sincronizar automáticamente', type: 'checkbox', value: true },
+        ],
+        values: {
+          synkraDestino: actual.synkraDestino || 'local',
+          synkraUrl: actual.synkraUrl, synkraClave: actual.synkraClave,
+          synkraAnon: actual.synkraAnon, synkraActivo: actual.synkraActivo || !actual.synkraUrl,
+        },
+        submitLabel: 'Comprobar y guardar',
+        onValidate: async (data) => {
+          if (data.synkraDestino === 'supabase' && !String(data.synkraAnon || '').trim()) {
+            return { synkraAnon: 'Con Supabase hace falta la clave pública del proyecto.' };
+          }
+          // Que no sea, por error, el mismo servidor del negocio abierto: es
+          // el fallo fácil de cometer y el que peor consecuencia tiene.
+          if (actual.url && Sync.normalizarUrl(data.synkraUrl) === Sync.normalizarUrl(actual.url)) {
+            return {
+              synkraUrl: 'Ese es el servidor del negocio. Tus datos de Synkra no pueden ir ahí: quien tenga la clave de ese local los vería.',
+            };
+          }
+          const extra = { destino: data.synkraDestino, anon: data.synkraAnon };
+          try {
+            await Sync.probar(data.synkraUrl, data.synkraClave, extra);
+          } catch (error) {
+            return { synkraUrl: error.message };
+          }
+          try {
+            await Sync.probarClave(data.synkraUrl, data.synkraClave, extra);
+            return null;
+          } catch (error) {
+            return { synkraClave: error.message };
+          }
+        },
+      });
+      if (!values) return;
+
+      Sync.guardarConfig({
+        synkraDestino: values.synkraDestino,
+        synkraUrl: Sync.normalizarUrl(values.synkraUrl),
+        synkraClave: values.synkraClave,
+        synkraAnon: String(values.synkraAnon || '').trim(),
+        synkraActivo: values.synkraActivo,
+      });
+      Sync.arrancar();
+      commit('Servidor guardado. Tus datos de Synkra dejan de vivir en un solo aparato.');
+      if (values.synkraActivo) Sync.ahoraSynkra({ silencioso: false });
+    });
+
+    S.action('sync:synkra-now', async () => {
+      await Sync.ahoraSynkra({ silencioso: false });
+      refresh();
+    });
+
     S.action('sync:toggle', () => {
       const activo = !Sync.config().activo;
       Sync.guardarConfig({ activo });

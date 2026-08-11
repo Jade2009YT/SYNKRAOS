@@ -133,6 +133,27 @@ va a dar permiso. Esa diferencia está escrita en `Geo.PIDEN_PERMISO` y la
 defiende una comprobación de la batería, para que nadie la borre por
 descuido un martes.
 
+### 10. Los datos de Synkra no acaban en el servidor de un cliente
+
+El CRM, las facturas, los contratos y la wiki son de la empresa, y ahí dentro
+está lo de **todos** los clientes a la vez: quién es lead de quién, a qué
+precio se le vendió a cada uno, qué factura está sin cobrar.
+
+El servidor de sincronización, en cambio, es el del **local del cliente**: el
+NAS del colegio, el mini-PC del restaurante. Subir ahí los datos de Synkra
+se los regalaría a cualquiera con la clave de ese local.
+
+Por eso van por un **destino propio**, configurado aparte en
+Ajustes → *Tus datos de Synkra*. Y el formulario **rechaza** la dirección si
+coincide con la del negocio abierto: es el error fácil de cometer con prisa y
+el que peor consecuencia tiene. `pruebas/synkrasync.mjs` pregunta al servidor
+del cliente por todo lo que tiene y comprueba que no hay ni un registro de
+Synkra dentro.
+
+Mientras no configures ese servidor, esos datos **no salen del aparato** —y
+la pantalla lo dice con esas palabras, en vez de dar a entender que están a
+salvo.
+
 ---
 
 ## Lo que NO está protegido (y su plan)
