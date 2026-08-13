@@ -21,6 +21,7 @@ está en la pestaña **Actions** del repositorio.
 | `restaurante.mjs` | Que el dinero cuadre: cuentas de mesa, reparto, propinas, alérgenos y pases | ~5 s |
 | `restaurante-sala.mjs` | Lo mismo, pero pulsando los botones de verdad | ~1 min |
 | `movil.mjs` | Que quepa en un teléfono: recorre todas las pantallas de los seis tipos de negocio a 390 y a 320 px y avisa de lo que se sale y no se puede alcanzar | ~1½ min |
+| `tabletlenta.mjs` | Que aguante una tablet de 80 €: llena un colegio de 400 alumnos con un curso entero de listas, frena la CPU 6 veces y mide cada pantalla. Si algo pasa de 1,5 s, salta | ~10 s |
 | `citas.mjs` | Que no se pierdan citas: recordar a los de mañana en tanda sin avisar dos veces (el fallo que arruinaría la función), y avisar de quien ha faltado antes de darle hora | ~4 s |
 | `cobrar.mjs` | Que no se quede dinero sin cobrar: reclamar recibos atrasados del colegio sin agobiar a quien está en plazo, y avisar de las ITV que vencen en el taller sin repetirse | ~8 s |
 | `calendario.mjs` | La agenda personal de Synkra: que sea de cada uno y no se vea la del compañero, que dar por hecho un mes de una serie no apague los demás, que un aviso suene una vez, y que el archivo para el calendario del móvil no se rompa con una coma | ~6 s |

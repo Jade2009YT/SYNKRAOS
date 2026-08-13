@@ -159,9 +159,19 @@ paso('el botón dice lo que va a pasar de verdad', /actualizar ahora/i.test(boto
 {
   const { readFileSync, existsSync } = await import('node:fs');
   const { join } = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
   const { RAIZ } = await import('./ayuda.mjs');
 
   const version = JSON.parse(readFileSync(join(RAIZ, 'package.json'), 'utf8')).version;
+
+  /* Se construye aquí mismo en vez de fiarse de que alguien lo haya hecho
+     antes. Lo que se comprueba es que `build.mjs` pone bien la versión, no
+     que quede una carpeta de una construcción anterior: en CI no la hay, y en
+     local puede ser de hace tres versiones — que es justo lo que pasó y lo
+     que hizo fallar esta prueba sin que nada estuviera roto. */
+  for (const modo of [[], ['--produccion']]) {
+    execFileSync(process.execPath, [join(RAIZ, 'build.mjs'), ...modo], { cwd: RAIZ, stdio: 'ignore' });
+  }
 
   for (const carpeta of ['www', 'www-produccion']) {
     const ruta = join(RAIZ, carpeta, 'sw.js');
