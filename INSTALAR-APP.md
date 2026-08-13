@@ -169,6 +169,63 @@ Esto lo escribo con la información que tengo y las condiciones de Apple cambian
 a menudo; si algún día importa de verdad, hay que mirarlo en su web antes de
 decidir nada. Pero el resumen práctico no cambia: **para iPhone, Safari.**
 
+## ¿Y por MEGA, MediaFire o WhatsApp?
+
+Sí, con un matiz que decide bastante. Hay dos cosas distintas:
+
+### El archivo suelto: SÍ funciona, y mejor de lo que parece
+
+`dist/synkraos.html` es la aplicación entera en un archivo. Se puede subir a
+MEGA, mandar por WhatsApp o llevar en un pendrive. Se descarga, doble clic, y
+va. Está comprobado, no supuesto:
+
+| | |
+|---|---|
+| Se abre con doble clic | sí |
+| Entrar con usuario y contraseña | sí (el cifrado funciona) |
+| Guardar datos | sí, y sobreviven a cerrar y abrir |
+| Funcionar sin internet | sí, todo está dentro del archivo |
+| Sincronizar con otras tablets | sí, contra el servidor del local |
+
+Para **enseñar la aplicación** o para un negocio de un solo aparato, esta vía
+sirve perfectamente y no cuesta nada.
+
+### Lo que esa vía NO da
+
+1. **No se instala como aplicación.** No hay icono en el escritorio ni
+   pantalla completa: se abre como una pestaña del navegador.
+2. **No se actualiza sola.** Cada versión nueva hay que volver a mandarla y
+   que la descarguen. Es justo lo que se quería evitar al dejar el `.apk`.
+3. **En iPhone y iPad no vale.** Safari no abre archivos HTML del sistema de
+   ficheros de forma útil. Ahí hace falta una dirección web sí o sí.
+4. **Cuidado con tener dos copias en el mismo ordenador.** Todos los archivos
+   abiertos como `file://` comparten el mismo almacén: si abres la demo y
+   luego la de producción en el mismo portátil, la segunda ve los datos de la
+   primera. Para hacer demostraciones, usa un navegador distinto o la ventana
+   de incógnito.
+
+### Por qué MEGA no puede servir la aplicación instalable
+
+MEGA y MediaFire guardan archivos, no sirven páginas web: entregan el archivo
+para descargar, no lo publican en una dirección. Y sin dirección con HTTPS no
+hay *service worker*, que es la pieza que da el icono, la pantalla completa y
+las actualizaciones automáticas.
+
+### La alternativa que sí, y es igual de fácil
+
+Si lo que buscabas era «subirlo a un sitio sin complicaciones», eso existe y
+es gratis:
+
+- **Netlify Drop** ([app.netlify.com/drop](https://app.netlify.com/drop)) —
+  arrastras la carpeta `www-produccion` a la página y te da una dirección
+  HTTPS al momento. Sin cuenta, sin tarjeta, sin configurar nada.
+- **Cloudflare Pages** — lo mismo, con cuenta gratuita.
+
+Desde ahí sí se instala como aplicación, con su icono, y se actualiza sola.
+Es literalmente lo que buscabas de MEGA, pero sirviendo web de verdad.
+
+---
+
 ## Compilarlo en tu ordenador (si alguna vez lo necesitas)
 
 Solo hace falta si quieres probar cambios sin esperar a GitHub.
