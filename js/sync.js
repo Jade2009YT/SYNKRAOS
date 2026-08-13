@@ -257,9 +257,23 @@ const Sync = (() => {
       };
     }
 
-    // `/salud` no tiene función propia: se comprueba que la de sincronizar
-    // responde, que es lo que de verdad importa saber.
-    const funcion = ruta === '/salud' ? 'sincronizar' : ruta.replace(/^\//, '');
+    /* En Supabase TODAS las rutas las atiende la misma función.
+
+       El servidor del local distingue por ruta (`/sync`, `/salud`); en
+       Supabase solo hay una Edge Function, y se llama `sincronizar` —así lo
+       exige `supabase/LEEME.md`, y el nombre no es negociable porque es lo
+       que forma la dirección.
+
+       Aquí antes se derivaba el nombre de la ruta, así que `/sync` acababa
+       pidiendo `/functions/v1/sync`: una función que no existe. Resultado:
+       404 en todas las sincronizaciones contra Supabase, y ninguna posible.
+
+       Lo peor era el diagnóstico. `/salud` sí apuntaba bien a `sincronizar`,
+       de modo que al configurar el servidor la comprobación de conexión
+       pasaba y fallaba la de la clave —con un «El servidor respondió 404»
+       encima del campo de la clave—. Quien lo viera habría estado un rato
+       revisando una clave que estaba perfecta. */
+    const funcion = 'sincronizar';
     return {
       url: `${cfg.url.replace(/\/+$/, '')}/functions/v1/${funcion}`,
       cabeceras: {

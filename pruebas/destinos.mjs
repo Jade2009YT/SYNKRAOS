@@ -91,8 +91,18 @@ paso('y sin arrastrar nada de Supabase', !alNas?.cabeceras.apikey);
 /* --------------------------- 2. Contra Supabase ------------------------- */
 
 const aSupabase = await sincronizarCon('supabase', 'clave-publica-de-prueba');
-paso('contra Supabase se llama a su función',
-  aSupabase?.ruta === '/functions/v1/sync', aSupabase?.ruta);
+
+/* La función se llama `sincronizar`, y el nombre no es negociable: forma
+   parte de la dirección.
+
+   Esta comprobación esperaba `/functions/v1/sync` y por eso pasaba en verde
+   sobre un fallo que impedía sincronizar con Supabase del todo. Estaba
+   escrita mirando lo que el código hacía en vez de lo que tenía que hacer, y
+   así una prueba deja de avisar y se dedica a cristalizar el error. Al
+   comprobarlo contra `supabase/LEEME.md` —que manda ese nombre con todas las
+   letras— salió a la primera. */
+paso('contra Supabase se llama a su función, que se llama «sincronizar»',
+  aSupabase?.ruta === '/functions/v1/sincronizar', aSupabase?.ruta);
 paso('mandando la clave pública, que es como enruta al proyecto',
   aSupabase?.cabeceras.apikey === 'clave-publica-de-prueba' &&
   aSupabase?.cabeceras.authorization === 'Bearer clave-publica-de-prueba');
