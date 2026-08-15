@@ -96,6 +96,34 @@ dice en ese momento y no dos días después.
 
 ---
 
+## Comprobar que ha quedado bien
+
+Cuando termines los cinco pasos, no te fíes: pregúntaselo. Desde la carpeta
+del proyecto, en tu ordenador:
+
+```bash
+node comprobar-supabase.mjs https://TU-REF.supabase.co LA-ANON LA-CLAVE-DEL-NEGOCIO REST-001
+```
+
+Hace de tablet: llama a la función igual que lo haría la aplicación, sube un
+dato de prueba, comprueba que otro aparato lo ve y lo borra al terminar. No
+deja basura.
+
+Si todo está bien, lo dice y ya puedes configurar las tablets. Si algo falla,
+te dice **cuál de los cinco pasos** te falta y qué tocar:
+
+| Lo que sale | Lo que falta |
+|---|---|
+| «La función `sincronizar` no está desplegada» | El paso 3, o le pusiste otro nombre |
+| «La función exige un JWT de Supabase» | Desactivar *Verify JWT* en la función |
+| «Faltan las tablas» | El paso 2: pegar `esquema.sql` |
+| «La clave del negocio no vale» | El paso 4: `alta_negocio(...)` |
+| «No se llega al proyecto» | La dirección está mal escrita |
+
+Cuando cambies algo, vuelve a ejecutarlo. Tarda dos segundos.
+
+---
+
 ## Las dos claves, que no son lo mismo
 
 **La pública** (`anon`) va dentro de la app, así que la tiene cualquiera que
