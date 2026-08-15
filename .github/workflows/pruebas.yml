@@ -57,6 +57,22 @@ jobs:
       - name: Comprobar el empaquetado
         run: node build.mjs
 
+      # La función de Supabase es TypeScript para Deno y NO la ejecuta ninguna
+      # prueba: `pruebas/supabase.mjs` comprueba el contrato contra un remedo,
+      # que es otra cosa. Sin esto, un error de tipos o una importación mal
+      # escrita no se descubriría hasta el `deploy`, con el cliente esperando.
+      #
+      # Va aquí y no en la batería local porque hace falta bajar el paquete de
+      # Supabase desde jsr.io, y el contenedor de desarrollo no llega. En CI
+      # sí, así que este es el único sitio donde se puede comprobar de verdad.
+      - name: Comprobar que la función de Supabase compila
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: deno check de la función
+        run: deno check supabase/functions/sincronizar/index.ts
+
       - name: Ejecutar las pruebas
         run: npm test
 
