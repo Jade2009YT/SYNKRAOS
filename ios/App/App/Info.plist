@@ -2,10 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- Español: es el idioma de los diálogos que pone el sistema («Permitir
+	     que SynkraOS use tu ubicación»), no solo el de la aplicación. -->
 	<key>CFBundleDevelopmentRegion</key>
-	<string>en</string>
+	<string>es</string>
 	<key>CFBundleDisplayName</key>
-        <string>SynkraOS</string>
+	<string>SynkraOS</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -20,16 +22,56 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+
+	<!-- ==================================================================
+	     PERMISOS
+
+	     Esto no es papeleo: en iOS, una aplicación que pide la cámara o la
+	     ubicación SIN haber declarado aquí para qué, no falla ni avisa —
+	     el sistema la MATA en el acto. La app se cierra sola y no queda
+	     ningún mensaje que explique por qué.
+
+	     Faltaban las cuatro. O sea que al abrir el mapa de un aparato o al
+	     escanear un albarán, la aplicación se habría cerrado en el iPhone
+	     sin dar la cara.
+
+	     Los textos salen tal cual en el aviso del sistema, así que están
+	     escritos para una persona, no para un revisor: dicen qué se hace
+	     con el permiso y nada más.
+	     ================================================================== -->
+
+	<!-- geo.js · localizar una tablet perdida -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Para apuntar dónde está este aparato y poder encontrarlo si se pierde o se lo llevan. Solo se registra al desbloquear y cuando la dirección lo pide.</string>
+
+	<!-- app.js · escanear albaranes y hacer fotos a un parte -->
+	<key>NSCameraUsageDescription</key>
+	<string>Para fotografiar albaranes y documentos y que se lean solos, sin teclearlos a mano.</string>
+
+	<!-- Cuando en vez de hacer la foto se elige una del carrete -->
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Para adjuntar una foto que ya tengas hecha: un albarán, un contrato o el estado de un vehículo.</string>
+
+	<!-- seguridad.js · desbloquear con Face ID en vez de contraseña -->
+	<key>NSFaceIDUsageDescription</key>
+	<string>Para desbloquear SynkraOS con tu cara en lugar de escribir la contraseña cada vez.</string>
+
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
 	<string>Main</string>
+
+	<!-- `arm64` y no `armv7`: armv7 son los iPhone de 32 bits, que Apple dejó
+	     de admitir hace años. Lo pone así la plantilla de Capacitor y no
+	     rompe nada, pero declarar lo que de verdad se necesita evita sorpresas
+	     al subir la aplicación a cualquier sitio. -->
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
-		<string>armv7</string>
+		<string>arm64</string>
 	</array>
+
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
