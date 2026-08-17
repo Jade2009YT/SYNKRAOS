@@ -155,6 +155,16 @@ que no servía para nada. El proyecto de Xcode sigue en `ios/` y el trabajo
 está en el historial de git: el día que un cliente pague la cuenta de Apple,
 se recupera tal cual.
 
+### Probarla en TU iPhone con Xcode
+
+Para probar en tus propios aparatos **no hacen falta los 99 €**: con un Apple
+ID normal, Xcode instala en los tuyos. Dura siete días y luego hay que
+reinstalar, pero para ver cómo se comporta en un iPhone de verdad vale.
+
+El paso a paso está en **[PROBAR-EN-IPHONE.md](PROBAR-EN-IPHONE.md)**, con el
+detalle que no aparece en ninguna documentación: la primera vez la aplicación
+se instala pero **no abre** hasta que la autorizas desde Ajustes.
+
 ### Y las vías «sin App Store» de las que se habla
 
 Por la normativa europea (DMA) Apple tuvo que abrir dos caminos nuevos:
