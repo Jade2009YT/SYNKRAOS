@@ -27,6 +27,41 @@ la tablet a un cliente, no.
 
 ---
 
+## Lo más cómodo: el simulador, sin cable y sin caducidad
+
+Antes de enredar con el iPhone físico: **Xcode trae un iPhone y un iPad de
+mentira dentro**. Para eso no hace falta ni Apple ID, ni cable, ni firmar
+nada — y **no caduca a los siete días**.
+
+```bash
+npm install
+npm run ios
+```
+
+En Xcode, arriba, donde se elige el aparato, escoge cualquier **iPhone 15** o
+**iPad Pro** de la lista de simuladores. Play. Se abre una ventana con un
+iPhone dentro y la aplicación funcionando.
+
+Para el 90 % de lo que hay que mirar —que las pantallas quepan, que los
+botones se alcancen con el pulgar, que la letra se lea, que el teclado no
+tape el campo— el simulador vale igual y se tiene en un minuto.
+
+**Lo que el simulador NO puede enseñarte**, y por lo que en algún momento hay
+que pasar al aparato de verdad:
+
+- **Face ID y Touch ID** reales. El simulador los finge desde *Features →
+  Face ID*: sirve para ver la pantalla, no para probar el chip.
+- **La cámara**: el simulador no tiene, así que escanear un albarán no se
+  puede probar ahí.
+- **El GPS** de verdad (se puede fingir una posición fija, nada más).
+- **Cómo va de rápido.** El simulador usa el procesador del Mac, que es mucho
+  mejor que el de cualquier tablet: ahí todo va suave aunque no lo esté.
+
+O sea: el simulador para el día a día, y el iPhone conectado cuando toque
+probar cámara, huella o velocidad.
+
+---
+
 ## Paso a paso
 
 ### 1. Preparar el proyecto
@@ -101,6 +136,43 @@ npm run ios
 ```
 
 Y al play otra vez en Xcode. No hace falta volver a configurar nada.
+
+---
+
+## Y en el propio Mac, sin iPhone de por medio
+
+Tres formas, de menos a más:
+
+**1. En el navegador, que es como se trabaja día a día:**
+
+```bash
+./abrir.sh
+```
+
+Levanta un servidor local y abre el navegador. Dos segundos. Se sirve por
+`localhost` y no como archivo suelto a propósito: el navegador solo considera
+«contexto seguro» a localhost y a https, y sin eso no funcionan ni el cifrado
+de las contraseñas ni la instalación como aplicación.
+
+**2. Como aplicación de escritorio del Mac**, con su icono en el Dock:
+
+```bash
+npm install
+node build.mjs
+npx tauri build --bundles dmg
+```
+
+Sale un `.dmg` en `src-tauri/target/release/bundle/`. El flujo de GitHub solo
+genera el de Windows, así que este hay que pedirlo a mano con `--bundles`.
+macOS avisará de que el desarrollador no está identificado: se abre con clic
+derecho → Abrir.
+
+**3. Editando el código.** Vale cualquier editor —VS Code va perfecto— porque
+esto es JavaScript, HTML y CSS sin compilar nada. Guardas, recargas el
+navegador, y ya está: no hay ningún paso de compilación que esperar.
+
+Para tocar la parte de iOS (permisos, iconos, pantalla de arranque) sí hace
+falta Xcode, porque son archivos suyos.
 
 ---
 
