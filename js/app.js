@@ -2013,14 +2013,18 @@
       });
       if (!values) return;
 
-      Store.data.users.push({
+      const nuevo = {
         id: S.uid('usr'),
         businessId: Store.business.id,
         ...values,
         salary: Number(values.salary) || 0,
         mustSetPassword: true,
         createdAt: new Date().toISOString(),
-      });
+      };
+      Store.data.users.push(nuevo);
+      // Sin esto la cuenta se queda en ESTA tablet: en la de al lado esa
+      // persona no existe y no puede entrar.
+      Store.touch('users', nuevo, Store.business.id);
       Store.logAction('user_create', `${values.name} añadido al equipo`);
       commit(`${values.name} añadido. Podrá entrar con su email y crear su contraseña.`);
     });
@@ -2043,6 +2047,7 @@
       if (!values) return;
 
       Object.assign(user, values, { salary: Number(values.salary) || 0 });
+      Store.touch('users', user, user.businessId);
       commit('Datos actualizados');
     });
 
@@ -2060,6 +2065,9 @@
       if (!confirmed) return;
 
       Store.data.users = Store.data.users.filter((candidate) => candidate.id !== id);
+      // El borrado también tiene que viajar: si no, la persona a la que se le
+      // quitó el acceso lo conserva en las demás tablets.
+      Store.track('users', id, 'delete', user.businessId);
       Store.logAction('user_delete', `${user.name} eliminado`);
       commit('Persona eliminada');
     });
@@ -5017,7 +5025,7 @@
 
       Store.data.businesses.push(business);
       Store.ensureBusinessData(code);
-      Store.data.users.push({
+      const cuentaAdmin = {
         id: S.uid('usr'),
         businessId: code,
         name: `Administración · ${values.name}`,
@@ -5029,7 +5037,9 @@
         status: 'activo',
         mustSetPassword: true,
         createdAt: new Date().toISOString(),
-      });
+      };
+      Store.data.users.push(cuentaAdmin);
+      Store.touch('users', cuentaAdmin, code);
 
       Store.logAction('business_create', `${values.name} (${code})`);
 
@@ -7195,6 +7205,7 @@
       Store.user.salt = salt;
       Store.user.passwordHash = hash;
       delete Store.user.mustSetPassword;
+      if (Store.user.businessId) Store.touch('users', Store.user, Store.user.businessId);
       Store.logAction('clave_cambiada', `${Store.user.email} cambió su contraseña`);
       await Store.guardarYa();
       commit('Contraseña cambiada');

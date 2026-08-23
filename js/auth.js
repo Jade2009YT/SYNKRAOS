@@ -358,6 +358,12 @@ const Auth = (() => {
     user.passwordHash = hash;
     user.mustSetPassword = false;
     delete user.legacyPassword;
+    /* Que la contraseña recién estrenada viaje a las demás tablets. Sin esto,
+       el empleado la crea en la tablet de la barra y en la de la sala se la
+       vuelven a pedir — con la misma cuenta y sin entender por qué. Solo se
+       comparte lo que ya se guardaba: el hash PBKDF2 y su semilla, nunca la
+       contraseña. */
+    if (user.businessId) Store.touch('users', user, user.businessId);
 
     // La licencia se comprueba también aquí, igual que en el acceso normal.
     // Faltaba, y era la puerta de atrás del producto: estrenando contraseña

@@ -72,6 +72,27 @@ const Sync = (() => {
 
   const bucketDe = (bid) => (esSynkra(bid) ? Store.synkra : Store.data.businessData[bid] || {});
 
+  /*
+     Las cuentas de las personas son un caso aparte, y hasta hoy NO viajaban.
+
+     `data.users` es una lista global del aparato, con la gente de todos los
+     negocios mezclada, no una colección dentro del bucket de uno. Como no
+     estaba en `COLLECTIONS` y nadie llamaba a `touch('users', ...)`, las altas
+     y bajas de empleados se quedaban en la tablet donde se hicieron.
+
+     Lo que eso significa en un negocio de verdad: das de alta a un camarero en
+     la tablet de la barra y en la de la sala no existe. No puede entrar. Hay
+     que crearlo otra vez a mano en cada aparato, con el riesgo de que acabe
+     con dos fichas distintas y los fichajes repartidos entre ambas.
+
+     Aquí se tratan como una colección más, pero filtrando por negocio: al
+     sincronizar el colegio viajan los usuarios del colegio y ninguno más. Eso
+     importa porque la lista es global: sin el filtro, la tablet de un cliente
+     recibiría las cuentas de los demás.
+  */
+  const COL_USUARIOS = 'users';
+  const usuariosDe = (bid) => (Store.data.users || []).filter((u) => u && u.businessId === bid);
+
   /* ------------------------------------------------------ IDENTIDAD --- */
 
   /**
@@ -395,7 +416,10 @@ const Sync = (() => {
       if (vistos.has(clave)) continue;
       vistos.add(clave);
 
-      const lista = bucket[claveEnBucket(entrada.collection)];
+      const lista =
+        entrada.collection === COL_USUARIOS
+          ? usuariosDe(businessId)
+          : bucket[claveEnBucket(entrada.collection)];
       const registro = Array.isArray(lista) ? lista.find((x) => x.id === entrada.id) : null;
 
       // Si el registro ya no está, es un borrado aunque la anotación dijera
@@ -435,17 +459,43 @@ const Sync = (() => {
       if (!cambio || typeof cambio !== 'object') continue;
       if (typeof cambio.collection !== 'string' || typeof cambio.id !== 'string' || !cambio.id) continue;
 
-      // `hasOwn` y no `in`: `bucket['constructor']` existe en todo objeto y
-      // no es una colección de nadie.
-      const clave = claveEnBucket(cambio.collection);
-      if (!Object.prototype.hasOwnProperty.call(bucket, clave)) continue;
-      const lista = bucket[clave];
+      /* Las cuentas no viven en el bucket del negocio sino en la lista
+         global del aparato, así que se atienden aparte. Al escribirlas se
+         les fuerza el `businessId` de ESTA sincronización: un servidor que
+         devolviera una cuenta con otro negocio dentro no puede colar gente
+         en un negocio que no es el suyo. */
+      let lista;
+      if (cambio.collection === COL_USUARIOS) {
+        if (!Array.isArray(Store.data.users)) Store.data.users = [];
+        if (cambio.record && typeof cambio.record === 'object') cambio.record.businessId = businessId;
+        lista = Store.data.users;
+      } else {
+        // `hasOwn` y no `in`: `bucket['constructor']` existe en todo objeto y
+        // no es una colección de nadie.
+        const clave = claveEnBucket(cambio.collection);
+        if (!Object.prototype.hasOwnProperty.call(bucket, clave)) continue;
+        lista = bucket[clave];
+      }
       if (!Array.isArray(lista)) continue; // colección de una versión más nueva
 
       const indice = lista.findIndex((x) => x.id === cambio.id);
 
       if (cambio.op === 'delete') {
         if (indice >= 0) {
+          /* Un negocio solo puede borrar cuentas SUYAS.
+
+             La lista de usuarios es global —está la gente de todos los
+             negocios del aparato— y sin esta comprobación el canal del
+             restaurante podía tirar la cuenta de la directora del colegio.
+             Y no hacía falta mala fe: basta con que una cuenta ajena se
+             anote por error en la cola de salida. Al empaquetar no se
+             encuentra entre las del negocio, así que sale como borrado, y
+             al aplicarlo la otra tablet la borraba de verdad.
+
+             Con la ficha ya borrada, esa persona no puede entrar en su
+             propio negocio y nadie sabe por qué. */
+          if (cambio.collection === COL_USUARIOS && lista[indice]?.businessId !== businessId) continue;
+
           lista.splice(indice, 1);
           if (cambio.collection === 'movimientos' || cambio.collection === 'productos') tocadoElStock = true;
           aplicados += 1;

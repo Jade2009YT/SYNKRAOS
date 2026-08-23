@@ -27,6 +27,7 @@ está en la pestaña **Actions** del repositorio.
 | `cobrar.mjs` | Que no se quede dinero sin cobrar: reclamar recibos atrasados del colegio sin agobiar a quien está en plazo, y avisar de las ITV que vencen en el taller sin repetirse | ~8 s |
 | `calendario.mjs` | La agenda personal de Synkra: que sea de cada uno y no se vea la del compañero, que dar por hecho un mes de una serie no apague los demás, que un aviso suene una vez, y que el archivo para el calendario del móvil no se rompa con una coma | ~6 s |
 | `supabase.mjs` | Que la app y la función de Supabase se entiendan: la ruta, las tres cabeceras, el CORS, y que la función no use tablas ni columnas que el esquema no cree. Aquí salió que la app llamaba a una función que no existe | ~8 s |
+| `cuentas.mjs` | Que el personal llegue a todas las tablets: altas, bajas y la contraseña estrenada. Y que el canal de un negocio no pueda borrar cuentas de otro | ~8 s |
 | `synkrasync.mjs` | Que el CRM, las facturas y la agenda de Synkra viajen entre TUS aparatos — y que no acaben en el servidor del local de un cliente, que es lo que de verdad se vigila | ~7 s |
 | `soporte.mjs` | Ayudar a distancia sin colarse: que el permiso del cliente sea de verdad (se prueba el «no» tanto como el «sí»), que no valga para siempre, y que el parte de estado no lleve ni un dato del negocio | ~15 s |
 | `servidor.mjs` | El servidor de respaldos en las condiciones del contenedor | ~5 s |
