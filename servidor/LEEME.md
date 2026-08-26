@@ -102,18 +102,28 @@ Nada grave, y esto es lo importante:
 
 ## Cómo resuelve los conflictos
 
-Si dos dispositivos tocan lo mismo, **gana el cambio más reciente**. Para lo
-que hace un negocio es lo correcto: si dos profesores marcan al mismo alumno,
-vale la última marca.
+Si dos dispositivos tocan lo mismo, **gana el cambio más reciente**. Para casi
+todo lo que hace un negocio es lo correcto: si alguien corrige el teléfono de
+un cliente por segunda vez, vale la corrección buena.
 
 Un borrado deja una **lápida**, no desaparece sin más. Sin eso, la siguiente
 tablet que sincronizara devolvería a la vida lo que alguien acaba de borrar.
 
-> **Limitación conocida.** El stock de un producto se resuelve también por
-> «gana el último», no sumando. Si dos dispositivos venden la misma unidad a la
-> vez, el recuento puede quedar corto. Para un colegio o una clínica no aplica;
-> en una tienda con dos cajas a la vez, sí. Está pendiente de resolver sumando
-> los descuentos en lugar de sustituir el valor.
+Dos casos NO se resuelven así, porque «gana el último» perdía datos de verdad:
+
+- **El stock.** Dos aparatos vendiendo a la vez se pisaban: A vendía 2 y
+  escribía 38, B vendía 3 y escribía 37, y el almacén perdía una de las dos
+  ventas. Ahora las existencias son la **suma de los movimientos**, así que dan
+  igual el orden de llegada y los relojes. Lo defiende `pruebas/stock.mjs`.
+- **La asistencia.** La hoja del día la comparten todas las clases, así que la
+  lista de un maestro borraba la del otro. Ahora las dos versiones **se unen**
+  en vez de elegir una. Lo defiende `pruebas/asistencia.mjs`.
+
+> **Limitación conocida.** El resto de colecciones sigue con «gana el más
+> reciente» a nivel de registro entero. Dos personas editando **campos
+> distintos** de la misma ficha sin cobertura pierden uno de los dos cambios,
+> sin que nadie vea un error. Está analizado, con plan y con condición de
+> cuándo abordarlo, en `ARQUITECTURA-REGISTRO.md`.
 
 ## Copias de seguridad
 

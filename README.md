@@ -218,13 +218,19 @@ turnos, contratos y nóminas apuntan todos al mismo `userId`.
 ### Sincronización entre dispositivos
 
 Cada dispositivo trabaja contra sus propios datos y anota los cambios
-(`Store.track`). Cada 45 segundos los envía al **servidor del local** y se trae
-los de los demás.
+(`Store.track`). Cada 45 segundos los envía al servidor y se trae los de los
+demás.
 
-El servidor (`servidor/synkra-server.mjs`) va **en la red del cliente**, no en
-internet: así sigue funcionando cuando se cae la línea exterior, no cuesta una
-cuota mensual —la licencia se vende una sola vez— y los datos no salen del
-negocio. Detalles en [servidor/LEEME.md](servidor/LEEME.md).
+Hay **dos destinos posibles**, y la app habla igual con los dos:
+
+| Destino | Cuándo | Dónde se documenta |
+|---|---|---|
+| ☁️ **Supabase** | Desde el primer día, sin montar nada en el local. La tablet en el negocio y el ordenador en casa se ven igual | [supabase/LEEME.md](supabase/LEEME.md) |
+| 🏠 **Servidor del local** (`servidor/synkra-server.mjs`) | Cuando el cliente tenga NAS o mini-PC: sigue funcionando con la línea exterior caída, no cuesta cuota mensual y los datos no salen del negocio | [servidor/LEEME.md](servidor/LEEME.md) |
+
+**Mudarse de uno a otro es cambiar un ajuste**, y lo que estuviera sin subir se
+sube al nuevo, porque la cola de cambios es de la app y no del destino. Eso no
+es una promesa: lo comprueba `pruebas/destinos.mjs` en cada push.
 
 Tres decisiones que conviene conocer:
 
@@ -233,10 +239,14 @@ Tres decisiones que conviene conocer:
 - **Lo recibido no se vuelve a anotar** en el registro de cambios. Si se
   anotara, cada dispositivo devolvería lo que acaba de recibir y la
   sincronización no pararía nunca.
-- **Gana el cambio más reciente.** Para un negocio es lo correcto: si dos
-  profesores marcan al mismo alumno, vale la última marca. La excepción
-  conocida es el stock, que debería sumar los descuentos en lugar de
-  sustituir el valor; está documentada y pendiente.
+- **Gana el cambio más reciente**, salvo donde eso pierde datos. Para casi
+  todo es lo correcto: si dos profesores corrigen la misma ficha, vale la
+  última. Dos sitios demostraron que no: el **stock**, donde dos tablets
+  vendiendo a la vez se pisaban y ahora las existencias son la SUMA de los
+  movimientos (`Store.moverStock`), y la **asistencia**, donde la hoja del día
+  la comparten todas las clases y ahora las dos versiones se unen en vez de
+  elegir una (`Store.absorberAsistencia`). Las defienden `pruebas/stock.mjs` y
+  `pruebas/asistencia.mjs`.
 
 Sin servidor configurado la aplicación funciona igual, con cada dispositivo
 guardando lo suyo.
@@ -312,10 +322,10 @@ añade peso.
 
 ---
 
-## Preparado para sincronizar
+## Las piezas de la sincronización
 
 El montaje de tablet en barra + móviles + pantalla de cocina necesita que los
-dispositivos compartan datos. La base ya está puesta:
+dispositivos compartan datos. Estas son las piezas que lo sostienen:
 
 - Cada registro que se crea o edita pasa por `Store.touch()`, que sella
   `updatedAt` y `updatedBy`.
@@ -326,9 +336,16 @@ dispositivos compartan datos. La base ya está puesta:
 - `Store.pendingChanges()` da lo que falta por subir y `Store.markSynced(seq)`
   confirma hasta dónde aceptó el servidor.
 
-Falta la otra mitad: el servidor y la política de conflictos por entidad. No
-todos se resuelven igual — en una ficha de cliente gana la última edición, pero
-en el stock hay que **sumar los dos descuentos**, no quedarse con uno.
+Lo que queda abierto es la **política de conflictos por entidad**. Hoy hay dos
+resueltas de verdad —el stock sumando movimientos y la asistencia uniendo las
+dos versiones— y el resto va por «gana el más reciente» a nivel de registro
+entero. Eso significa que dos personas editando campos distintos de la misma
+ficha sin cobertura pierden uno de los dos cambios, sin avisar.
+
+Generalizar la solución que ya funciona en esos dos sitios es lo que plantea
+[ARQUITECTURA-REGISTRO.md](ARQUITECTURA-REGISTRO.md), con una condición escrita
+en el propio documento: **no antes** de que el colegio y la clínica lleven un
+mes estables.
 
 ---
 
