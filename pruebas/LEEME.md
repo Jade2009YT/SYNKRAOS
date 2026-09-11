@@ -30,6 +30,7 @@ está en la pestaña **Actions** del repositorio.
 | `cuentas.mjs` | Que el personal llegue a todas las tablets: altas, bajas y la contraseña estrenada. Y que el canal de un negocio no pueda borrar cuentas de otro | ~8 s |
 | `synkrasync.mjs` | Que el CRM, las facturas y la agenda de Synkra viajen entre TUS aparatos — y que no acaben en el servidor del local de un cliente, que es lo que de verdad se vigila | ~7 s |
 | `soporte.mjs` | Ayudar a distancia sin colarse: que el permiso del cliente sea de verdad (se prueba el «no» tanto como el «sí»), que no valga para siempre, y que el parte de estado no lleve ni un dato del negocio | ~15 s |
+| `recolector.mjs` | Que la copia de Supabase al NAS llegue **entera**: se le plantan 4.500 cambios contra el tope de 2.000 por llamada y se exige que estén los 4.500. Y que el sobre que guarda el NAS se pueda abrir después con las dos mitades de llave | ~6 s |
 | `servidor.mjs` | El servidor de respaldos en las condiciones del contenedor | ~5 s |
 
 `ayuda.mjs` no es una prueba: es el andamio que comparten todas.

@@ -24,12 +24,13 @@
 
 import { readFileSync, writeFileSync, appendFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, basename, resolve } from 'node:path';
-import { createDecipheriv, scryptSync, randomBytes, createHmac, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+// El sobre (cifrado y firma) es el mismo que escribe quien hace la copia:
+// una sola definición compartida, para que no puedan separarse. Ver
+// `respaldo.mjs`.
+import { descifrar, sobreAutentico } from './respaldo.mjs';
 import { createInterface } from 'node:readline';
 import { hostname, userInfo } from 'node:os';
-
-const claveDe = (synkra, cliente = '') =>
-  scryptSync(cliente ? `${synkra}␟${cliente}` : synkra, 'synkraos-respaldo', 32);
 
 /* ------------------------------------------------- CLAVE DEL CLIENTE --- */
 
@@ -195,11 +196,7 @@ cerrarEntrada();
 
 // La firma se comprueba antes de intentar descifrar: si el archivo está
 // manipulado conviene saberlo por separado de «la clave está mal».
-const esperado = createHmac('sha256', claveSynkra)
-  .update(`${sobre.iv}|${sobre.etiqueta}|${sobre.datos}`)
-  .digest();
-const recibido = Buffer.from(String(sobre.hmac || ''), 'base64');
-const firmaOk = esperado.length === recibido.length && timingSafeEqual(esperado, recibido);
+const firmaOk = sobreAutentico(sobre, claveSynkra);
 
 if (sobre.hmac && !firmaOk) {
   console.error('\n  ✕ La clave de Synkra no es correcta, o el archivo se ha modificado.\n');
@@ -208,16 +205,7 @@ if (sobre.hmac && !firmaOk) {
 
 let contenido;
 try {
-  const descifrador = createDecipheriv(
-    'aes-256-gcm',
-    claveDe(claveSynkra, claveCliente),
-    Buffer.from(sobre.iv, 'base64')
-  );
-  descifrador.setAuthTag(Buffer.from(sobre.etiqueta, 'base64'));
-  contenido = Buffer.concat([
-    descifrador.update(Buffer.from(sobre.datos, 'base64')),
-    descifrador.final(),
-  ]).toString('utf8');
+  contenido = descifrar(sobre, claveSynkra, claveCliente);
 } catch (_) {
   console.error(`
   ✕ No se ha podido abrir.

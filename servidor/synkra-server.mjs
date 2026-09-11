@@ -25,7 +25,11 @@ import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { networkInterfaces } from 'node:os';
-import { randomBytes, createCipheriv, scryptSync, timingSafeEqual, createHmac, createHash } from 'node:crypto';
+import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+// El sobre de respaldo (troceo por secciones, cifrado y firma) vive aparte:
+// lo comparten este servidor, el recolector de Supabase y `restaurar.mjs`.
+// Por qué no está copiado en cada uno, en `respaldo.mjs`.
+import { porSecciones, cifrar, sobreAutentico } from './respaldo.mjs';
 
 const PUERTO = Number(process.env.PUERTO) || 8787;
 const DATOS = resolve(process.env.DATOS || './datos');
@@ -139,94 +143,6 @@ function claveLocalValida(recibida) {
   const a = Buffer.from(String(recibida));
   const b = Buffer.from(CLAVE_LOCAL);
   return a.length === b.length && timingSafeEqual(a, b);
-}
-
-/**
- * El respaldo no se guarda como un bloque único, sino troceado por secciones,
- * igual que está organizada la aplicación.
- *
- * Para qué sirve: si a un taller se le pierden las órdenes, se restaura la
- * carpeta de taller y nada más. No hace falta abrir sus ventas, ni sus
- * nóminas, ni los datos de su personal. Cuanto menos se abre, menos riesgo
- * hay y menos tiene que autorizar el cliente.
- */
-const SECCIONES = {
-  agenda: ['citas', 'reservas', 'servicios'],
-  ventas: ['ventas'],
-  inventario: ['productos'],
-  cocina: ['mesas', 'pedidos', 'deliveryOrders'],
-  taller: ['vehiculos', 'ordenes'],
-  colegio: ['alumnos', 'clases', 'asistencias', 'calificaciones', 'recibos'],
-  equipo: ['fichajes', 'descansos', 'vacaciones', 'turnos', 'nominas', 'tareas', 'contratos'],
-  clientes: ['clientes'],
-  mensajes: ['chatMessages', 'mensajes'],
-  aparatos: ['dispositivos'],
-};
-
-/** A qué sección pertenece una colección. Lo no listado va a «otros». */
-const seccionDe = (coleccion) => {
-  for (const [seccion, colecciones] of Object.entries(SECCIONES)) {
-    if (colecciones.includes(coleccion)) return seccion;
-  }
-  return 'otros';
-};
-
-/** Parte el estado de un negocio en un paquete por sección. */
-function porSecciones(estado) {
-  const paquetes = {};
-  for (const registro of Object.values(estado.registros)) {
-    const seccion = seccionDe(registro.collection);
-    if (!paquetes[seccion]) paquetes[seccion] = { seq: estado.seq, registros: {} };
-    paquetes[seccion].registros[`${registro.collection}:${registro.id}`] = registro;
-  }
-  return paquetes;
-}
-
-/**
- * La clave de cifrado se compone de DOS mitades:
- *
- *   RESPALDO_CLAVE  · la de Synkra. Está en el NAS y en el local.
- *   CLAVE_CLIENTE   · la del negocio. Solo está en el local del cliente y en
- *                     un papel que guarda el dueño.
- *
- * El NAS recibe y guarda las copias, pero NO tiene la mitad del cliente, así
- * que no puede abrirlas. Para restaurar hacen falta las dos, lo que convierte
- * «solo entro si el jefe me da permiso» en una imposibilidad matemática y no
- * en una promesa: sin llamar al dueño no hay forma de leer sus datos.
- *
- * Si el cliente no quiere esa protección, se deja `CLAVE_CLIENTE` vacía y la
- * copia se cifra solo con la mitad de Synkra.
- */
-const claveDe = (synkra, cliente = '') =>
-  scryptSync(cliente ? `${synkra}\u241F${cliente}` : synkra, 'synkraos-respaldo', 32);
-
-function cifrar(texto, synkra, cliente) {
-  const iv = randomBytes(12);
-  const cifrador = createCipheriv('aes-256-gcm', claveDe(synkra, cliente), iv);
-  const datos = Buffer.concat([cifrador.update(texto, 'utf8'), cifrador.final()]);
-  const sobre = {
-    v: 2,
-    dosMitades: Boolean(cliente),
-    iv: iv.toString('base64'),
-    etiqueta: cifrador.getAuthTag().toString('base64'),
-    datos: datos.toString('base64'),
-  };
-  // Firma con la mitad de Synkra: permite al NAS comprobar que la copia es
-  // auténtica y no llegó corrupta, SIN poder leer lo que hay dentro.
-  sobre.hmac = createHmac('sha256', synkra)
-    .update(`${sobre.iv}|${sobre.etiqueta}|${sobre.datos}`)
-    .digest('base64');
-  return sobre;
-}
-
-/** Comprueba la firma del sobre. No descifra: solo valida. */
-function sobreAutentico(sobre, synkra) {
-  if (!sobre || !sobre.iv || !sobre.etiqueta || !sobre.datos || !sobre.hmac) return false;
-  const esperado = createHmac('sha256', synkra)
-    .update(`${sobre.iv}|${sobre.etiqueta}|${sobre.datos}`)
-    .digest();
-  const recibido = Buffer.from(String(sobre.hmac), 'base64');
-  return esperado.length === recibido.length && timingSafeEqual(esperado, recibido);
 }
 
 /** Comparación en tiempo constante: una clave no se compara con `===`. */

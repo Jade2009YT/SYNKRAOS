@@ -135,6 +135,13 @@ corte de luz a mitad de una escritura no deja el archivo a medias.
 
 ## Respaldo automático al NAS de Synkra
 
+> **Si el cliente sincroniza contra Supabase, esto no le aplica** y hace falta
+> otra pieza. Lo que manda las copias es este servidor, y cuando las tablets
+> van contra Supabase no hay ningún servidor en el local que las mande: el NAS
+> se queda vacío sin dar un solo error.
+> Ahí entra [COPIA-DESDE-SUPABASE.md](COPIA-DESDE-SUPABASE.md), que hace el
+> mismo envío leyendo de Supabase en vez de disco.
+
 **Aquí es donde el NAS sí encaja.** No sirviendo el día a día del cliente, sino
 guardando copias fuera del local. Si al colegio le entran a robar o se le quema
 el equipo, los datos siguen vivos.

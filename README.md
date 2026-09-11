@@ -194,7 +194,8 @@ js/auth.js          Acceso, verificación de credenciales y primer inicio
 js/views.js         Registro de vistas: cada pantalla y su HTML
 js/reports.js       Informes imprimibles (cierre diario, balance, facturas)
 js/sync.js          Sincronización entre los dispositivos del negocio
-servidor/           Servidor de sincronización, para el local del cliente
+servidor/           Servidor de sincronización, para el local del cliente,
+                    y el recolector que copia de Supabase al NAS
 android/            Proyecto de la app de Android (Capacitor)
 ios/                Proyecto de la app de iOS (Capacitor)
 src-tauri/          Proyecto de la app de Windows (Tauri)
@@ -231,6 +232,13 @@ Hay **dos destinos posibles**, y la app habla igual con los dos:
 **Mudarse de uno a otro es cambiar un ajuste**, y lo que estuviera sin subir se
 sube al nuevo, porque la cola de cambios es de la app y no del destino. Eso no
 es una promesa: lo comprueba `pruebas/destinos.mjs` en cada push.
+
+**Las copias de seguridad fuera del negocio sí cambian según el destino**, y
+es la diferencia que más fácil se pasa por alto: el servidor del local manda
+las suyas al NAS por su cuenta, pero con Supabase no hay servidor en el local
+que las mande y el NAS se queda vacío sin dar ningún error. Esa pieza es
+`servidor/recolector.mjs` —
+[COPIA-DESDE-SUPABASE.md](servidor/COPIA-DESDE-SUPABASE.md).
 
 Tres decisiones que conviene conocer:
 

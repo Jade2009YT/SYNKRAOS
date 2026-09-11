@@ -1,0 +1,11 @@
+[
+  {
+    "id": "COLE-001",
+    "clave": "la-clave-del-negocio-que-pusiste-en-alta_negocio",
+    "claveCliente": "la-mitad-del-cliente-si-la-hay"
+  },
+  {
+    "id": "REST-001",
+    "clave": "otra-clave-larga-y-al-azar"
+  }
+]

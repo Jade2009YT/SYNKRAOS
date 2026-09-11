@@ -159,9 +159,16 @@ Supabase hace las suyas, pero **no dependas solo de eso**: si un día decides
 no pagar el proyecto, esas copias se van con él.
 
 La app trae la suya, que no depende de nadie: **Ajustes → Exportar copia**,
-que descarga un archivo con todo. Es la que de verdad te pertenece.
+que descarga un archivo con todo. Es la que de verdad te pertenece. Pero es
+manual, y una copia que hay que acordarse de hacer acaba teniendo meses.
 
-Cuando esté el NAS, `servidor/` ya guarda copias por su cuenta.
+**Para que se hagan solas contra tu NAS:**
+[servidor/COPIA-DESDE-SUPABASE.md](../servidor/COPIA-DESDE-SUPABASE.md).
+
+Ojo con esto, porque es lo que más se confunde: `servidor/synkra-server.mjs`
+manda sus copias solo, pero **solo si hay un mini-PC en el local del cliente**.
+Sincronizando contra Supabase no lo hay, así que no hay nadie que mande nada
+y el NAS se queda vacío sin avisar. Esa es la pieza que pone `recolector.mjs`.
 
 ---
 

@@ -34,3 +34,10 @@ ios/App/exportar.plist
 .env
 .env.*
 !ejemplo.env
+
+# La lista de negocios del recolector lleva la clave de CADA local. Es el
+# archivo más peligroso del repositorio si se sube: con él se leen los datos
+# de todos los clientes a la vez. La plantilla vacía es
+# `servidor/negocios.ejemplo.json`, y esa sí se sube.
+negocios.json
+servidor/negocios.json
