@@ -45,6 +45,23 @@ git tag v2.5.0
 git push origin v2.5.0
 ```
 
+> **Antes de la primera entrega, pon tu contraseña de dueño.** La versión de
+> producción trae la cuenta con la que entras al panel global. De fábrica es
+> la misma en todas las copias y su contraseña se puede leer en el código de
+> las pruebas. Para que sea la tuya, privada:
+>
+> ```bash
+> node crear-propietario.mjs      # no se ve lo que escribes; guarda solo la huella
+> ```
+>
+> Se guarda en `propietario.json`, que **no** sube al repositorio. A partir de
+> ahí, `build.mjs --produccion` la mete en el paquete. Si empaquetas producción
+> sin ese archivo, el build avisa y sigue con la de por defecto: sirve para
+> probar, no para entregar. Guarda tú ese archivo aparte, porque hace falta
+> para volver a empaquetar. Si compilas por etiqueta en GitHub, esa huella
+> tendría que ir como secreto del repositorio; mientras Actions esté parado,
+> lo normal es empaquetar en tu Mac, donde el archivo ya está.
+
 ---
 
 ## Android · tablets y móviles

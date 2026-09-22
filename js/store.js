@@ -2522,12 +2522,11 @@ const Store = (() => {
    * contraseña escrita tal cual ahí la puede leer cualquiera que abra el
    * archivo con el bloc de notas.
    *
-   * Para cambiarla hay que generar una huella nueva, no editar un texto:
-   *
-   *   node -e "const c=require('node:crypto');
-   *     const s=c.randomBytes(16).toString('hex');
-   *     console.log(s, c.pbkdf2Sync(process.argv[1], Buffer.from(s,'utf8'),
-   *       120000, 32, 'sha256').toString('hex'))" 'LA-NUEVA'
+   * Esta es la cuenta POR DEFECTO, la misma en todas las copias. Para una
+   * entrega de verdad no se edita a mano: `crear-propietario.mjs` genera la
+   * huella de tu contraseña en `propietario.json` (fuera del repositorio, sin
+   * que se vea lo que tecleas) y `build.mjs --produccion` la mete en el
+   * paquete sustituyendo esta. La defiende `pruebas/propietario.mjs`.
    * ------------------------------------------------------------------
    */
   const PROPIETARIO = {

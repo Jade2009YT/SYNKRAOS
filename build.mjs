@@ -13,7 +13,7 @@
    Uso:  node build.mjs  →  dist/synkraos.html
    ========================================================================== */
 
-import { readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync, cpSync } from 'fs';
+import { readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync, cpSync, existsSync } from 'fs';
 
 /**
  * Los módulos y su orden, sacados de index.html.
@@ -48,6 +48,52 @@ const FUENTES = [
 ];
 
 const kb = (texto) => `${Math.round(Buffer.byteLength(texto) / 1024)} KB`;
+
+/*
+   Mete la cuenta del propietario del cliente en el código de `store.js`,
+   sustituyendo la de demostración.
+
+   Verifica de verdad que lo hizo: si el bloque `PROPIETARIO` cambia de forma
+   en el futuro y la sustitución no encaja, esto PARA en vez de seguir y
+   entregar producción con la contraseña pública dentro. Un respaldo silencioso
+   a la contraseña de demo es exactamente el fallo que este build evita.
+*/
+function inyectarPropietario(codigo, prop) {
+  const bloque = /const PROPIETARIO = \{[\s\S]*?\};/;
+  const original = codigo.match(bloque);
+  if (!original) {
+    console.error('\n  ✕ No encuentro el bloque PROPIETARIO en store.js. ¿Ha cambiado? Revísalo antes de entregar.\n');
+    process.exit(1);
+  }
+  // La huella de demo se lee del propio bloque que vamos a sustituir, no de una
+  // copia pegada aquí que podría quedar obsoleta si algún día cambia en store.js.
+  const huellaDemo = (original[0].match(/hash: '([a-f0-9]+)'/) || [])[1];
+
+  // Cada valor se serializa con JSON.stringify, que escapa comillas, barras
+  // invertidas y demás: un nombre o un correo con una comilla (`o'hara@…`) ya
+  // no rompe —ni inyecta— el JS del paquete. La sustitución usa una función
+  // para que las secuencias `$` de los valores no las interprete replace().
+  const nuevo =
+    'const PROPIETARIO = {\n' +
+    `    nombre: ${JSON.stringify(String(prop.nombre || 'Propietario'))},\n` +
+    `    email: ${JSON.stringify(String(prop.email))},\n` +
+    `    salt: ${JSON.stringify(String(prop.salt))},\n` +
+    `    hash: ${JSON.stringify(String(prop.hash))},\n` +
+    '  };';
+  const resultado = codigo.replace(bloque, () => nuevo);
+
+  // Cinturón y tirantes: si por lo que sea la huella de demo sigue ahí, o la
+  // del cliente no entró, no se entrega.
+  if (huellaDemo && resultado.includes(huellaDemo)) {
+    console.error('\n  ✕ La contraseña de demostración sigue en el paquete. No se entrega así.\n');
+    process.exit(1);
+  }
+  if (!resultado.includes(prop.hash)) {
+    console.error('\n  ✕ La cuenta del propietario no se pudo inyectar. Revisa propietario.json.\n');
+    process.exit(1);
+  }
+  return resultado;
+}
 
 /*
    El service worker tiene que precargar TODOS los módulos.
@@ -93,11 +139,53 @@ console.log(`Tipografías incrustadas: ${FUENTES.length} · hoja de estilos ${kb
 // limpia, sin el colegio de ejemplo ni las 14 cuentas de demostración.
 const PRODUCCION = process.argv.includes('--produccion');
 
+// La cuenta del propietario para producción. Si existe `propietario.json`
+// —lo genera `crear-propietario.mjs`, fuera del repositorio—, su cuenta
+// SUSTITUYE a la que trae el código por defecto. Así cada entrega puede
+// llevar una contraseña de administrador distinta y privada, en vez de la
+// del repositorio, que es la misma para todos y se puede leer en las pruebas.
+//
+// Si no existe, se empaqueta con la de por defecto (para poder probar y para
+// no romper el build), pero avisando fuerte: entregar así a un cliente es
+// darle una contraseña de dueño que otros clientes también tienen.
+//
+// La ruta se puede mover con SYNKRA_PROPIETARIO. Sirve para guardar el
+// archivo donde uno quiera, y sobre todo para que la prueba que empaqueta con
+// una cuenta de mentira use un temporal aparte: si escribiera en la raíz y la
+// tanda se cortara, ese archivo se quedaría y el SIGUIENTE build de cualquier
+// otra prueba hornearía la cuenta falsa sin enterarse.
+const RUTA_PROPIETARIO = process.env.SYNKRA_PROPIETARIO || 'propietario.json';
+let propietario = null;
+if (PRODUCCION) {
+  if (existsSync(RUTA_PROPIETARIO)) {
+    try {
+      propietario = JSON.parse(readFileSync(RUTA_PROPIETARIO, 'utf8'));
+    } catch (error) {
+      console.error(`\n  ✕ ${RUTA_PROPIETARIO} no es JSON válido: ${error.message}\n`);
+      process.exit(1);
+    }
+    for (const campo of ['email', 'salt', 'hash']) {
+      if (!propietario[campo]) {
+        console.error(`\n  ✕ ${RUTA_PROPIETARIO} no tiene «${campo}». Vuelve a crearlo con crear-propietario.mjs.\n`);
+        process.exit(1);
+      }
+    }
+    console.log(`  Propietario: ${propietario.email} (de ${RUTA_PROPIETARIO})`);
+  } else {
+    console.log('\n  ⚠  Sin propietario.json: se empaqueta con la cuenta de dueño POR DEFECTO,');
+    console.log('     que es la misma en todas las copias. Antes de entregar a un cliente,');
+    console.log('     ponle la tuya:  node crear-propietario.mjs\n');
+  }
+}
+
 const js = ORDEN_SCRIPTS.map((archivo) => {
   let codigo = readFileSync(archivo, 'utf8');
   if (archivo === 'js/config.js') {
     codigo = codigo.replace(/version: '[^']*'/, `version: '${VERSION_APP}'`);
     if (PRODUCCION) codigo = codigo.replace(/modo: 'demo'/, "modo: 'produccion'");
+  }
+  if (archivo === 'js/store.js' && propietario) {
+    codigo = inyectarPropietario(codigo, propietario);
   }
   console.log(`  ${archivo.padEnd(18)} ${kb(codigo).padStart(7)}`);
   return `/* ===== ${archivo} ===== */\n${codigo}`;
@@ -210,6 +298,15 @@ for (const carpeta of ['css', 'js', 'assets']) {
   let cfg = readFileSync(`${destinoWww}/js/config.js`, 'utf8').replace(/version: '[^']*'/, `version: '${VERSION_APP}'`);
   if (PRODUCCION) cfg = cfg.replace(/modo: 'demo'/, "modo: 'produccion'");
   writeFileSync(`${destinoWww}/js/config.js`, cfg);
+}
+// La cuenta del propietario también en la copia que se empaqueta como app.
+// Sin esto, la inyección solo llegaba al HTML de un archivo y el APK/MSI
+// —que salen de aquí— se entregaban con la cuenta de dueño POR DEFECTO. Es
+// justo el camino de entrega que más importa, así que va con su propia
+// comprobación en `pruebas/propietario.mjs` (que entra de verdad en la app).
+if (PRODUCCION && propietario) {
+  const store = readFileSync(`${destinoWww}/js/store.js`, 'utf8');
+  writeFileSync(`${destinoWww}/js/store.js`, inyectarPropietario(store, propietario));
 }
 console.log(`${destinoWww}/ preparado para empaquetar como aplicación (${PRODUCCION ? 'producción' : 'demo'})`);
 

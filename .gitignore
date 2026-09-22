@@ -3,6 +3,12 @@ node_modules/
 .DS_Store
 dist/
 
+# La cuenta del propietario para producción. La genera `crear-propietario.mjs`
+# y lleva la huella de tu contraseña de administrador: NO puede subir al
+# repositorio. `build.mjs --produccion` la lee de aquí. Guárdala tú aparte,
+# porque hace falta para volver a empaquetar.
+propietario.json
+
 # Generado por `node build.mjs`: es una copia de la app para empaquetarla.
 # `www/` es la de pruebas y `www-produccion/` la de lanzamiento.
 www/
