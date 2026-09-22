@@ -2510,44 +2510,50 @@ const Store = (() => {
    * de administración.
    *
    * ------------------------------------------------------------------
-   * Lo que hay aquí NO es la contraseña: es su huella.
+   * SIN contraseña de fábrica: la estrena el dueño al primer acceso.
    *
-   * `PROPIETARIO.hash` es el resultado de pasar la contraseña por PBKDF2 con
-   * 120.000 vueltas y esta sal, exactamente lo mismo que hace
-   * `hashPassword()` cuando alguien la escribe en la pantalla de acceso. De
-   * la huella no se puede volver a la contraseña.
+   * `salt` y `hash` van VACÍOS a propósito. Una cuenta sin huella entra por el
+   * mismo camino que las de los empleados: la primera vez que alguien pone
+   * este correo, la app no le pide una contraseña que adivinar, le pide que
+   * CREE la suya. Así no hay ninguna contraseña de dueño escrita en el código
+   * —que además sería la misma en todas las copias y se podría leer abriendo
+   * el archivo— y cada instalación acaba con la contraseña que puso su dueño.
    *
-   * Se guarda así y no en claro porque este archivo viaja: está en el
-   * repositorio, y va dentro de cada copia que se entrega a un cliente. Una
-   * contraseña escrita tal cual ahí la puede leer cualquiera que abra el
-   * archivo con el bloc de notas.
+   * Es el mismo trato que ya tienen todas las cuentas de negocio
+   * (`mustSetPassword`), ahora también para el propietario.
    *
-   * Esta es la cuenta POR DEFECTO, la misma en todas las copias. Para una
-   * entrega de verdad no se edita a mano: `crear-propietario.mjs` genera la
-   * huella de tu contraseña en `propietario.json` (fuera del repositorio, sin
-   * que se vea lo que tecleas) y `build.mjs --produccion` la mete en el
-   * paquete sustituyendo esta. La defiende `pruebas/propietario.mjs`.
+   * Si en algún caso se quiere entregar con la contraseña YA puesta, se puede:
+   * `crear-propietario.mjs` genera su huella en `propietario.json` (fuera del
+   * repositorio) y `build.mjs --produccion` la mete en el paquete rellenando
+   * este `hash`. Sin ese archivo, se estrena al primer acceso, que es lo
+   * normal. Lo defiende `pruebas/propietario.mjs`.
    * ------------------------------------------------------------------
    */
   const PROPIETARIO = {
-    nombre: 'Álvaro Rodrigo',
-    email: 'synkraos@gmail.com',
-    salt: '0a214bc895445190d6e1d9d6d7001c0b',
-    hash: 'e0c202304f1c39fd731649bdeb17abf3bca032b2b38a2102764b90d1b1ea9852',
+    nombre: 'Rodrigo Álvaro',
+    email: 'rodrigorodrigoalvaro723@gmail.com',
+    salt: '',
+    hash: '',
   };
 
   async function sembrarPropietario(quien = {}) {
     const { nombre, email, salt, hash } = { ...PROPIETARIO, ...quien };
     data = emptyData();
+    // Sin huella (lo normal), la cuenta estrena contraseña al primer acceso,
+    // igual que las de los empleados: la app pide crearla en vez de una que
+    // adivinar. Con huella —si se horneó una con crear-propietario.mjs— entra
+    // con esa contraseña ya puesta.
+    const tieneHuella = Boolean(salt && hash);
     data.synkraUsers = [
       {
         id: S.uid('usr'),
         name: nombre,
         email,
-        salt,
-        passwordHash: hash,
         role: 'synkra_admin',
         propietario: true,
+        ...(tieneHuella
+          ? { salt, passwordHash: hash }
+          : { mustSetPassword: true }),
         // Marca de «esta cuenta la puso la instalación, nadie la ha usado
         // todavía». Se quita en cuanto se entra con ella. Ver `sembradoCaduco`.
         sembradoAuto: true,
@@ -2581,9 +2587,11 @@ const Store = (() => {
 
     const unico = data.synkraUsers[0];
 
-    // Con la marca puesta basta con que la identidad no cuadre.
+    // Con la marca puesta basta con que la identidad no cuadre. Se mira el
+    // correo, no la huella: ahora la cuenta se siembra sin contraseña (se
+    // estrena al primer acceso), así que comparar huellas no dice nada.
     if (unico.sembradoAuto) {
-      return unico.email !== PROPIETARIO.email || unico.passwordHash !== PROPIETARIO.hash;
+      return unico.email !== PROPIETARIO.email;
     }
 
     /*
@@ -2614,8 +2622,12 @@ const Store = (() => {
 
     data = emptyData();
 
+    // La demo lleva su propio correo de dueño (fijo, con `admin123`) para poder
+    // enseñarla y probarla. No usa PROPIETARIO.email a propósito: ese es el de
+    // producción, que ahora se estrena al primer acceso y no tiene contraseña
+    // que enseñar en una tarjeta de demostración.
     data.synkraUsers = [
-      { ...(await make('Álvaro Rodrigo', PROPIETARIO.email, 'admin123', 'synkra_admin')), propietario: true },
+      { ...(await make('Álvaro Rodrigo', 'synkraos@gmail.com', 'admin123', 'synkra_admin')), propietario: true },
       await make('Santiago López', 'santiago@synkra.es', 'santiago123', 'synkra_admin'),
       await make('Nerea Ortiz', 'nerea@synkra.es', 'nerea123', 'synkra_admin'),
     ];

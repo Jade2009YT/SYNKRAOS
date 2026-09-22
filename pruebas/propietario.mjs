@@ -52,11 +52,11 @@ const empaquetar = (ruta) =>
     env: { ...process.env, SYNKRA_PROPIETARIO: ruta },
   });
 
-// La huella de por defecto que trae el código, la que NO debe acabar en el
-// paquete cuando se pone una propia. Se lee del propio store.js para que, si
-// algún día cambia, esta prueba siga apuntando a la de verdad.
+// El correo del propietario por defecto, el que trae el código sin hornear
+// nada. Se lee del propio store.js para que, si cambia, la prueba lo siga. La
+// cuenta propia que se inyecta tiene que SUSTITUIRLO en el bloque sembrado.
 const store = readFileSync(join(RAIZ, 'js', 'store.js'), 'utf8');
-const huellaDefecto = (store.match(/const PROPIETARIO = \{[\s\S]*?hash: '([a-f0-9]+)'/) || [])[1];
+const emailDefecto = (store.match(/const PROPIETARIO = \{[\s\S]*?email: '([^']+)'/) || [])[1];
 
 try {
   // La cuenta de prueba. La contraseña solo vive aquí, para comprobar que su
@@ -80,10 +80,8 @@ try {
   // pasar es que la cuenta SEMBRADA sea la de por defecto.
   const bloque = (paquete.match(/const PROPIETARIO = \{[\s\S]*?\};/) || [''])[0];
   paso('la cuenta que se siembra es la mía, no la de por defecto',
-    bloque.includes('duena@ejemplo.test') && !bloque.includes('synkraos@gmail.com'));
-  paso('y la huella de por defecto no queda en ninguna parte del paquete',
-    Boolean(huellaDefecto) && !paquete.includes(huellaDefecto),
-    huellaDefecto ? `${huellaDefecto.slice(0, 12)}…` : 'no encontré la huella por defecto en store.js');
+    bloque.includes('duena@ejemplo.test') && Boolean(emailDefecto) && !bloque.includes(emailDefecto),
+    emailDefecto || 'no encontré el correo por defecto en store.js');
   paso('nunca se empaqueta la contraseña en claro, solo su huella',
     !paquete.includes(CONTRASENA));
 
@@ -109,12 +107,15 @@ try {
   await cerrar();
 
   // Sin cuenta propia (ruta que no existe) el build no se rompe y vuelve la de
-  // por defecto. Se apunta a una ruta inexistente en vez de a la raíz para que
-  // dé igual que haya un propietario.json de verdad puesto.
+  // por defecto, que ahora se estrena al primer acceso (sin huella). Se apunta
+  // a una ruta inexistente en vez de a la raíz para que dé igual que haya un
+  // propietario.json de verdad puesto. Se mira el BLOQUE del propietario, no
+  // todo el paquete: el correo de la demo aparece en otros sitios del código.
   empaquetar(NO_EXISTE);
   const porDefecto = readFileSync(PAQUETE, 'utf8');
-  paso('sin cuenta propia el build no se rompe y vuelve la de por defecto',
-    porDefecto.includes('synkraos@gmail.com') && !porDefecto.includes('duena@ejemplo.test'));
+  const bloqueDefecto = (porDefecto.match(/const PROPIETARIO = \{[\s\S]*?\};/) || [''])[0];
+  paso('sin cuenta propia el build vuelve a la de por defecto, sin huella',
+    bloqueDefecto.includes(emailDefecto) && /hash: ''/.test(bloqueDefecto) && !bloqueDefecto.includes('duena@ejemplo.test'));
 } finally {
   if (existsSync(CUENTA_TMP)) rmSync(CUENTA_TMP);
   // Deja el www-produccion/dist compartidos en la cuenta de por defecto, pase

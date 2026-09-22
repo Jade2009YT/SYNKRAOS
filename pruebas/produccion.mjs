@@ -26,9 +26,8 @@ const arranque = await p.evaluate(() => ({
   synkra: Store.data.synkraUsers.map((u) => ({
     email: u.email,
     guardaHuella: Boolean(u.passwordHash),
+    estrena: Boolean(u.mustSetPassword),
   })),
-  // El código fuente entero, tal como se entrega, para poder registrarlo.
-  fuente: document.documentElement.outerHTML,
 }));
 
 paso('la copia va en modo producción', arranque.modo === 'produccion', arranque.modo);
@@ -36,46 +35,59 @@ paso('no trae ningún negocio de ejemplo', arranque.negocios === 0, `${arranque.
 paso('ni ninguna cuenta de negocio', arranque.usuarios === 0, `${arranque.usuarios} usuarios`);
 paso('solo hay una cuenta, la del propietario', arranque.synkra.length === 1,
   arranque.synkra.map((u) => u.email).join(', '));
-paso('y es la suya', arranque.synkra[0]?.email === 'synkraos@gmail.com', arranque.synkra[0]?.email);
+const OWNER = 'rodrigorodrigoalvaro723@gmail.com';
+paso('y es la suya', arranque.synkra[0]?.email === OWNER, arranque.synkra[0]?.email);
 
 /*
-   Lo más importante del archivo: la copia que se entrega NO puede llevar la
-   contraseña escrita. Lleva su huella, que es de ida y vuelta imposible.
-
-   Se busca la contraseña de verdad dentro del código fuente entregado. Si
-   algún día alguien la pone en claro «para probar», esta comprobación se
-   pone roja antes de que salga por la puerta.
+   Lo más importante del archivo: la copia que se entrega NO lleva NINGUNA
+   contraseña de dueño. Ni en claro ni en huella: la cuenta se estrena al
+   primer acceso, igual que las de los empleados. Así no hay una contraseña de
+   dueño —la misma en todas las copias— que alguien pueda leer abriendo el
+   archivo.
 */
-paso('la contraseña no aparece escrita en la copia que se entrega',
-  !arranque.fuente.includes('Rodrigo20099152026*'));
-paso('lo que se guarda es su huella', arranque.synkra[0]?.guardaHuella === true);
+paso('la cuenta del dueño no trae contraseña de fábrica, se estrena al entrar',
+  arranque.synkra[0]?.guardaHuella === false && arranque.synkra[0]?.estrena === true,
+  `huella=${arranque.synkra[0]?.guardaHuella} estrena=${arranque.synkra[0]?.estrena}`);
 
 const tarjetas = await p.$$eval('.demo-card', (n) => n.length).catch(() => 0);
 paso('la pantalla de acceso no ofrece cuentas de demostración', tarjetas === 0, `${tarjetas} tarjetas`);
 
-/* ----------------------- 2. El propietario entra con su clave ----------- */
+/* ----------------------- 2. El propietario estrena su contraseña -------- */
 
-// Primero, que una contraseña equivocada no entre.
-await p.fill('#login-email', 'synkraos@gmail.com');
-await p.fill('#login-password', 'Rodrigo2009915202');
+// Un correo que no existe no abre el formulario de estrenar: eso convertiría
+// la pantalla en una lista de qué correos son válidos.
+await p.fill('#login-email', 'otro@correo.es');
+await p.fill('#login-password', 'loquesea1');
 await p.click('#login-submit');
 await p.waitForTimeout(1200);
-const coló = await p.evaluate(() => !document.querySelector('#app')?.hidden);
-paso('con la contraseña equivocada no entra', !coló);
+const formularioAjeno = await p.evaluate(() =>
+  !document.querySelector('#set-password-form')?.hidden);
+paso('un correo que no es el suyo no abre el estreno de contraseña', !formularioAjeno);
 
-await p.fill('#login-email', 'synkraos@gmail.com');
-await p.fill('#login-password', 'Rodrigo20099152026*');
+// Con su correo, el primer acceso pide CREAR la contraseña, no adivinarla.
+await p.fill('#login-email', OWNER);
+await p.fill('#login-password', 'loquesea1');
 await p.click('#login-submit');
+const pideEstrenar = await p.waitForSelector('#set-password-form:not([hidden])', { timeout: 8000 })
+  .then(() => true).catch(() => false);
+paso('su primer acceso pide crear la contraseña, no una de fábrica', pideEstrenar);
+
+// La crea, y a partir de ahí entra.
+await p.fill('#set-password', 'MiClaveNueva2026');
+await p.fill('#set-password-confirm', 'MiClaveNueva2026');
+await p.click('#set-password-form button[type="submit"]');
 
 const dentro = await p.waitForSelector('#app:not([hidden])', { timeout: 10000 }).then(() => true).catch(() => false);
-paso('y con la suya entra directamente', dentro);
+paso('y con la contraseña que ha creado entra', dentro);
 
 if (dentro) {
   const sesion = await p.evaluate(() => ({
     quien: Store.user?.email,
     propietario: Boolean(Store.user?.propietario),
+    guardaHuella: Boolean(Store.user?.passwordHash),
   }));
-  paso('entra como propietario', sesion.quien === 'synkraos@gmail.com' && sesion.propietario, sesion.quien);
+  paso('entra como propietario', sesion.quien === OWNER && sesion.propietario, sesion.quien);
+  paso('y su contraseña ya queda guardada como huella', sesion.guardaHuella === true);
 }
 
 /* ------------------- 3. Desde el panel global se crea el negocio -------- */
@@ -160,7 +172,7 @@ await p.waitForTimeout(1600);
 
 const puestaAlDia = await p.evaluate(() => Store.data.synkraUsers.map((u) => u.email));
 paso('una instalación sin estrenar se pone al día con la cuenta nueva',
-  puestaAlDia.length === 1 && puestaAlDia[0] === 'synkraos@gmail.com', puestaAlDia.join(', '));
+  puestaAlDia.length === 1 && puestaAlDia[0] === OWNER, puestaAlDia.join(', '));
 
 // El caso de verdad: aparatos instalados ANTES de que existiera la marca
 // `sembradoAuto`. Sin contemplarlos, el arreglo no arreglaba nada en las
@@ -181,7 +193,7 @@ await p.waitForTimeout(1600);
 
 const sinMarca = await p.evaluate(() => Store.data.synkraUsers.map((u) => u.email));
 paso('también las instaladas antes de que existiera esa marca',
-  sinMarca.length === 1 && sinMarca[0] === 'synkraos@gmail.com', sinMarca.join(', '));
+  sinMarca.length === 1 && sinMarca[0] === OWNER, sinMarca.join(', '));
 
 // Y ahora al revés: alguien que YA usó el aparato no puede perder su trabajo.
 await p.evaluate(() => {

@@ -5190,33 +5190,31 @@
         fields: [
           { name: 'name', label: 'Nombre completo', type: 'text', required: true },
           { name: 'email', label: 'Email', type: 'email', required: true },
-          { name: 'password', label: 'Contraseña', type: 'password', required: true, minlength: 8, hint: 'Mínimo 8 caracteres con letras y números' },
         ],
+        // No se le pone contraseña aquí: la estrena él la primera vez que entre,
+        // igual que las cuentas de negocio. Así nadie tiene que pasarle una
+        // contraseña por WhatsApp que luego se queda escrita en cualquier sitio.
         submitLabel: 'Crear administrador',
         onValidate: (data) => {
           if (Store.data.synkraUsers.some((u) => S.normalize(u.email) === S.normalize(data.email))) {
             return { email: 'Ese email ya está registrado' };
-          }
-          if (!/[a-zA-Z]/.test(data.password) || !/[0-9]/.test(data.password)) {
-            return { password: 'Combina letras y números' };
           }
           return null;
         },
       });
       if (!values) return;
 
-      const { salt, hash } = await Store.hashPassword(values.password);
       Store.data.synkraUsers.push({
         id: S.uid('usr'),
         name: values.name,
         email: values.email,
-        salt,
-        passwordHash: hash,
         role: 'synkra_admin',
+        // Estrena contraseña al primer acceso: sin huella y con la marca.
+        mustSetPassword: true,
         createdAt: new Date().toISOString(),
       });
       Store.logAction('synkra_user_create', values.email);
-      commit('Administrador creado');
+      commit('Administrador creado. Estrenará su contraseña al entrar.');
     });
 
     S.action('synkra:delete-user', async ({ id }) => {

@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 /* ==========================================================================
-   SynkraOS · crear la cuenta del propietario para producción
+   SynkraOS · hornear la contraseña del propietario (OPCIONAL)
 
-   Qué resuelve, y por qué NO se hace a mano:
+   Cuándo hace falta esto, que normalmente NO:
 
-   La versión que se instala en un cliente trae dentro la cuenta del
-   propietario —la tuya, con la que entras al panel global y das de alta los
-   negocios—. En el código, esa cuenta lleva la contraseña de DEMOSTRACIÓN,
-   que es pública: está en el repositorio para que cualquiera pruebe la app.
+   Por defecto, la versión de producción trae la cuenta del propietario SIN
+   contraseña: la estrena el dueño la primera vez que entra, igual que las
+   cuentas de los empleados. Eso ya es lo seguro —no hay ninguna contraseña
+   escrita en el código— y para casi todo es lo que quieres.
 
-   Entregar producción con esa contraseña es dejar la puerta de tu panel
-   abierta con la llave puesta. Este asistente la cambia por la tuya.
+   Este asistente es para el caso contrario: entregar el paquete con la
+   contraseña YA puesta (por ejemplo, una tablet que preparas entera antes de
+   dársela a alguien). Genera su huella y `build.mjs --produccion` la hornea en
+   el paquete. Si no lo usas, se estrena al primer acceso y ya está.
 
    Cómo lo hace sin que la contraseña acabe en ningún sitio peligroso:
 

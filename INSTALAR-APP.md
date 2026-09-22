@@ -45,22 +45,24 @@ git tag v2.5.0
 git push origin v2.5.0
 ```
 
-> **Antes de la primera entrega, pon tu contraseña de dueño.** La versión de
-> producción trae la cuenta con la que entras al panel global. De fábrica es
-> la misma en todas las copias y su contraseña se puede leer en el código de
-> las pruebas. Para que sea la tuya, privada:
+> **Tu contraseña de dueño la eliges al primer acceso.** La versión de
+> producción trae la cuenta con la que entras al panel global
+> (`rodrigorodrigoalvaro723@gmail.com`) **sin contraseña puesta**: la primera
+> vez que entres con ese correo, la app te pide crearla, no adivinarla. No hay
+> ninguna contraseña de dueño escrita en el código, así que no hay nada que se
+> pueda leer ni que sea igual en todas las copias. Es el mismo trato que tienen
+> las cuentas de los empleados.
+>
+> **Solo si quieres entregar una tablet con la contraseña YA puesta** (por
+> ejemplo, preparada entera antes de dársela a alguien), puedes hornearla:
 >
 > ```bash
 > node crear-propietario.mjs      # no se ve lo que escribes; guarda solo la huella
 > ```
 >
-> Se guarda en `propietario.json`, que **no** sube al repositorio. A partir de
-> ahí, `build.mjs --produccion` la mete en el paquete. Si empaquetas producción
-> sin ese archivo, el build avisa y sigue con la de por defecto: sirve para
-> probar, no para entregar. Guarda tú ese archivo aparte, porque hace falta
-> para volver a empaquetar. Si compilas por etiqueta en GitHub, esa huella
-> tendría que ir como secreto del repositorio; mientras Actions esté parado,
-> lo normal es empaquetar en tu Mac, donde el archivo ya está.
+> Se guarda en `propietario.json`, que **no** sube al repositorio, y
+> `build.mjs --produccion` la mete en el paquete. Sin ese archivo se estrena al
+> primer acceso, que es lo normal.
 
 ---
 
