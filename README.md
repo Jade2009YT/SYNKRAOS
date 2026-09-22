@@ -378,4 +378,5 @@ antiguos, la app carga pero algunos colores pierden matiz.
 
 ## Soporte
 
-rodri@synkra.es
+synkraos@gmail.com
+
