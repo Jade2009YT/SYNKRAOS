@@ -2587,21 +2587,22 @@ const Store = (() => {
 
     const unico = data.synkraUsers[0];
 
-    // Con la marca puesta basta con que la identidad no cuadre. Se mira el
-    // correo, no la huella: ahora la cuenta se siembra sin contraseña (se
-    // estrena al primer acceso), así que comparar huellas no dice nada.
-    if (unico.sembradoAuto) {
-      return unico.email !== PROPIETARIO.email;
-    }
-
     /*
-       Y sin la marca, que es el caso de los aparatos instalados ANTES de que
-       esta marca existiera. Ahí solo se mira el correo: si el que hay guardado
-       ya no es el del propietario, esa cuenta no sirve para entrar y el
-       aparato estaría muerto —que es exactamente lo que pasaba—.
+       La cuenta sembrada y sin estrenar caduca cuando su correo ya no es el
+       del propietario de esta versión: esa cuenta no sirve para entrar y el
+       aparato estaría muerto —que es exactamente lo que pasaba al actualizar
+       una tablet preparada y guardada en un cajón—.
 
-       Si el correo coincide no se toca, aunque la contraseña sea distinta: eso
-       es alguien que puso la suya, y su instalación es buena.
+       Se mira SOLO el correo, y da igual que la marca `sembradoAuto` esté o no
+       (los aparatos instalados antes de que la marca existiera no la tienen).
+       No se mira la huella: ahora la cuenta se siembra sin contraseña, se
+       estrena al primer acceso, así que comparar huellas no diría nada. Y si
+       el correo coincide no se toca, aunque haya contraseña puesta: eso es
+       alguien que ya la usó, y su instalación es buena.
+
+       El guardia de arriba (ni un negocio ni una cuenta de negocio) es lo que
+       hace esto seguro: sin nada montado, resembrar no le quita el trabajo a
+       nadie.
     */
     return unico.email !== PROPIETARIO.email;
   }

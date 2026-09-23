@@ -5196,8 +5196,16 @@
         // contraseña por WhatsApp que luego se queda escrita en cualquier sitio.
         submitLabel: 'Crear administrador',
         onValidate: (data) => {
-          if (Store.data.synkraUsers.some((u) => S.normalize(u.email) === S.normalize(data.email))) {
+          const correo = S.normalize(data.email);
+          if (Store.data.synkraUsers.some((u) => S.normalize(u.email) === correo)) {
             return { email: 'Ese email ya está registrado' };
+          }
+          // También contra las cuentas de NEGOCIO: el acceso mira primero a los
+          // administradores de Synkra, así que un correo repetido dejaría al
+          // empleado de ese negocio sin poder entrar en su cuenta —lo mandaría
+          // al panel global— sin que nadie entienda por qué.
+          if ((Store.data.users || []).some((u) => S.normalize(u.email) === correo)) {
+            return { email: 'Ese email ya lo usa una cuenta de un negocio' };
           }
           return null;
         },

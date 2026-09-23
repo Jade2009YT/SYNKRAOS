@@ -85,9 +85,15 @@ if (dentro) {
     quien: Store.user?.email,
     propietario: Boolean(Store.user?.propietario),
     guardaHuella: Boolean(Store.user?.passwordHash),
+    reciénSembrada: Boolean(Store.data.synkraUsers[0]?.sembradoAuto),
   }));
   paso('entra como propietario', sesion.quien === OWNER && sesion.propietario, sesion.quien);
   paso('y su contraseña ya queda guardada como huella', sesion.guardaHuella === true);
+  // Estrenar la contraseña cuenta como usar la cuenta: deja de estar marcada
+  // como recién sembrada. Si no, una actualización que cambiara el correo del
+  // dueño en la ventana anterior a crear un negocio la habría borrado con la
+  // contraseña recién puesta dentro.
+  paso('y deja de estar marcada como recién sembrada, sin usar', sesion.reciénSembrada === false);
 }
 
 /* ------------------- 3. Desde el panel global se crea el negocio -------- */

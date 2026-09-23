@@ -358,6 +358,13 @@ const Auth = (() => {
     user.passwordHash = hash;
     user.mustSetPassword = false;
     delete user.legacyPassword;
+    // Estrenar la contraseña ES usar la cuenta: a partir de aquí ya no es «la
+    // que puso la instalación y nadie ha tocado». Sin esto, la cuenta del
+    // propietario seguía marcada como recién sembrada hasta un segundo acceso,
+    // y una actualización que cambiara el correo del dueño en esa ventana la
+    // habría borrado —con la contraseña que se acaba de crear dentro—. El
+    // acceso normal ya lo hacía (más abajo); el primer acceso, no.
+    Store.estrenarCuentaSembrada(user);
     /* Que la contraseña recién estrenada viaje a las demás tablets. Sin esto,
        el empleado la crea en la tablet de la barra y en la de la sala se la
        vuelven a pedir — con la misma cuenta y sin entender por qué. Solo se

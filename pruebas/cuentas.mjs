@@ -197,6 +197,45 @@ paso('el canal de un negocio NO borra cuentas de otro', despues.existe,
 paso('y la cuenta conserva su negocio, no se la queda el que sincronizó',
   despues.negocio === 'PELU-001', `es de «${despues.negocio}»`);
 
+/*
+   La OTRA mitad del mismo agujero: un UPSERT ajeno tampoco puede pisar una
+   cuenta de otro negocio. Se planta la misma cuenta con el mismo id en las dos
+   tablets —una colisión como la de arriba—, pero en la sala es de la
+   peluquería (vieja) y en la barra es del restaurante. La barra la sube como
+   upsert; la sala, al recibirla, no puede sobreescribir la suya ni llevársela
+   al restaurante, porque dejaría a esa persona fuera de la peluquería.
+*/
+const ID_UPSERT = 'usr_colision_upsert';
+await sala.pagina.evaluate((id) => {
+  Store.data.users.push({
+    id, businessId: 'PELU-001', name: 'Lucía de la peluquería',
+    email: 'lucia@estilomadrid.com', role: 'admin', status: 'activo',
+    updatedAt: '2020-01-01T00:00:00.000Z', // vieja: si algo la pisa es por el agujero, no por recencia
+  });
+  Store.guardarYa();
+}, ID_UPSERT);
+
+await barra.pagina.evaluate((id) => {
+  const u = {
+    id, businessId: Store.business.id, name: 'Camarero del restaurante',
+    email: 'otro@lacocina.com', role: 'empleado', status: 'activo',
+  };
+  Store.data.users.push(u);
+  Store.touch('users', u, Store.business.id); // upsert legítimo en la barra
+  Store.guardarYa();
+}, ID_UPSERT);
+
+await sincronizar(barra);
+await sincronizar(sala);
+
+const trasUpsert = await sala.pagina.evaluate((id) => {
+  const u = Store.data.users.find((x) => x.id === id);
+  return { negocio: u?.businessId || null, nombre: u?.name || null };
+}, ID_UPSERT);
+paso('el canal de un negocio NO se queda una cuenta de otro por upsert',
+  trasUpsert.negocio === 'PELU-001',
+  `es de «${trasUpsert.negocio}» (${trasUpsert.nombre})`);
+
 paso('nada de esto suelta errores', errores.length === 0, errores.slice(0, 2).join(' | '));
 
 await navegador.close();

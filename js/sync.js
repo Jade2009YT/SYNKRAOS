@@ -405,6 +405,12 @@ const Sync = (() => {
     const paquete = [];
     let hastaSeq = 0;
 
+    // La lista de usuarios de este negocio se filtra UNA vez, no en cada
+    // vuelta: es un filtro sobre la lista global (la gente de todos los
+    // negocios), y recalcularlo por cada cambio de cuenta era trabajo de más
+    // en cada sincronización.
+    const usuarios = usuariosDe(businessId);
+
     // De atrás hacia delante: de cada registro solo interesa su último estado.
     for (const entrada of [...Store.pendingChanges()].reverse()) {
       if (negocioDe(entrada) !== businessId) continue;
@@ -418,7 +424,7 @@ const Sync = (() => {
 
       const lista =
         entrada.collection === COL_USUARIOS
-          ? usuariosDe(businessId)
+          ? usuarios
           : bucket[claveEnBucket(entrada.collection)];
       const registro = Array.isArray(lista) ? lista.find((x) => x.id === entrada.id) : null;
 
@@ -540,6 +546,18 @@ const Sync = (() => {
         continue;
       }
 
+      /* Una cuenta ajena tampoco se puede PISAR desde el canal de otro
+         negocio, igual que no se puede borrar. Es la otra mitad del mismo
+         agujero: al empaquetar se le fuerza el businessId de este canal
+         (arriba), así que un upsert de la cuenta de la directora del colegio
+         llegado por el canal del restaurante la sobreescribiría Y se la
+         llevaría al restaurante, dejándola fuera de su propio negocio. Se
+         protege solo lo que ya existe y es de otro; una cuenta nueva de este
+         negocio (indice < 0) entra con normalidad. */
+      if (cambio.collection === COL_USUARIOS && indice >= 0 && lista[indice].businessId !== businessId) {
+        continue;
+      }
+
       // El que ya está gana si es más reciente: puede haberse editado aquí
       // mientras el cambio viajaba.
       if (indice >= 0) {
@@ -614,6 +632,16 @@ const Sync = (() => {
     if (!c.synkraActivo || !c.synkraUrl) return { ok: false, motivo: 'synkra_sin_configurar' };
     if (!Store.isSynkraAdmin?.()) return { ok: false, motivo: 'no_eres_synkra' };
 
+    // El mismo cerrojo que la sincronización del negocio, y por dos motivos.
+    // Uno: el arranque, el temporizador y el «ha vuelto la red» pueden disparar
+    // esto a la vez; dos vueltas solapadas empaquetan los mismos cambios y las
+    // dos avanzan el cursor, dando por enviado lo que la segunda aún tenía
+    // pendiente —se pierden o se duplican datos del CRM—. Dos: la cola de
+    // salida y `Store.data` los comparten con la sincronización del negocio,
+    // así que tampoco deben pisarse entre ellas.
+    if (sincronizando) return { ok: false, motivo: 'en_curso' };
+    sincronizando = true;
+
     try {
       const { paquete, hastaSeq } = empaquetar(ID_SYNKRA);
       const respuesta = await pedir(
@@ -624,6 +652,12 @@ const Sync = (() => {
         { destino: c.synkraDestino, anon: c.synkraAnon }
       );
 
+      // Aprender el desfase del reloj del servidor también aquí. En un aparato
+      // que SOLO lleva datos de Synkra (el portátil de la oficina), esta es la
+      // única sincronización que corre; sin esto, un reloj adelantado nunca se
+      // detecta y sus cambios ganarían siempre, que es justo lo que la
+      // maquinaria del reloj existe para impedir.
+      comprobarReloj(respuesta.hora);
       const bajados = aplicar(ID_SYNKRA, respuesta.cambios || []);
       guardarCursor(ID_SYNKRA, Number(respuesta.seq) || cursor(ID_SYNKRA));
       if (paquete.length) Store.markSynced(hastaSeq, null);
@@ -634,6 +668,8 @@ const Sync = (() => {
     } catch (error) {
       if (!silencioso) S.toast(`No se pudieron sincronizar los datos de Synkra: ${error.message}`, 'error', 6000);
       return { ok: false, error: error.message };
+    } finally {
+      sincronizando = false;
     }
   }
 
