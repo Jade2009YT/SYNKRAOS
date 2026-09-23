@@ -72,6 +72,9 @@ for (let i = 1; i <= CUANTOS; i += 1) {
 
 let llamadas = 0;
 let aparatosVistos = new Set();
+// El contador del negocio que devuelve Supabase. Mutable para poder montar,
+// al final, un escenario completo y pequeño con el que probar el modo carpeta.
+let contador = CUANTOS;
 const puertoSupabase = await puertoLibre();
 
 const supabase = createServer((req, res) => {
@@ -93,7 +96,7 @@ const supabase = createServer((req, res) => {
     aparatosVistos.add(cuerpo.deviceId);
     const desde = Number(cuerpo.desde) || 0;
     const pendientes = cambios.filter((c) => c.seq > desde).slice(0, TOPE);
-    responder(200, { cambios: pendientes, seq: CUANTOS, hora: new Date().toISOString() });
+    responder(200, { cambios: pendientes, seq: contador, hora: new Date().toISOString() });
   });
 });
 await new Promise((ok) => supabase.listen(puertoSupabase, ok));
@@ -248,6 +251,56 @@ paso('si Supabase dice tener más de lo que se ha podido recoger, avisa',
 paso('y una copia incompleta termina con error, sin cantar victoria',
   incompleto.codigo !== 0 && !/Todo copiado/i.test(incompleto.salida),
   `salió con ${incompleto.codigo}`);
+
+/* ------------------------- MODO CARPETA (NAS de gama J) ----------------- */
+/*
+   Un Synology DS115j no puede ejecutar Node, así que el recolector escribe los
+   sobres DIRECTAMENTE en una carpeta —el NAS montado por red—. Lo que se
+   defiende aquí es que esa carpeta acaba con lo mismo que dejaría el receptor
+   HTTP, y que restaurar.mjs lo puede abrir: si no, el DS115j guardaría copias
+   ilegibles y no se sabría hasta el día del incendio.
+*/
+import { existsSync, readFileSync as leer, readdirSync } from 'node:fs';
+
+// Un escenario completo y pequeño: dos secciones distintas, contador al día.
+cambios.length = 0;
+cambios.push({ collection: 'alumnos', id: 'a1', op: 'upsert', record: { nombre: 'Ana' }, at: new Date().toISOString(), by: null, seq: 1 });
+cambios.push({ collection: 'ventas', id: 'v1', op: 'upsert', record: { total: 10 }, at: new Date().toISOString(), by: null, seq: 2 });
+contador = 2;
+
+const CARPETA = join(BASE, 'nas-montado');
+mkdirSync(CARPETA, { recursive: true });
+
+// Sin el marcador, para en vez de escribir a ciegas: es lo que protege del
+// NAS que se cayó y dejó una carpeta local vacía.
+const sinMarcador = await correr({ RESPALDO_DIR: CARPETA }, []);
+paso('sin el marcador del NAS no escribe (montaje caído)',
+  sinMarcador.codigo !== 0 && /synkra-nas/.test(sinMarcador.salida),
+  `salió con ${sinMarcador.codigo}`);
+
+// Con el marcador puesto (el NAS está montado de verdad), ya copia.
+writeFileSync(join(CARPETA, '.synkra-nas'), '');
+// Se pasa RESPALDO_DIR además del URL de siempre: el modo carpeta tiene que
+// GANAR cuando están los dos, que es justo lo que se comprueba.
+const enCarpeta = await correr({ RESPALDO_DIR: CARPETA }, []);
+
+paso('en modo carpeta termina bien', enCarpeta.codigo === 0, enCarpeta.salida.trim().split('\n').pop());
+paso('y dice que el destino es la carpeta, no el HTTP', enCarpeta.salida.includes(CARPETA));
+
+const base = join(CARPETA, 'respaldos', 'recolector-supabase', 'COLE-001');
+paso('deja la última copia de cada sección donde restaurar la busca',
+  existsSync(join(base, 'colegio.json')) && existsSync(join(base, 'ventas.json')));
+paso('y una copia fechada en el histórico',
+  existsSync(join(base, 'historico', 'colegio')) &&
+  readdirSync(join(base, 'historico', 'colegio')).some((f) => f.endsWith('.json')));
+
+// Lo que de verdad importa: que el sobre en disco se abra con las dos mitades.
+const guardado = JSON.parse(leer(join(base, 'colegio.json'), 'utf8'));
+paso('el NAS puede comprobar la firma del archivo guardado', sobreAutentico(guardado.sobre, CLAVE_SYNKRA));
+const abierto = JSON.parse(descifrar(guardado.sobre, CLAVE_SYNKRA, CLAVE_CLIENTE));
+paso('y restaurar lo abre con las dos mitades, con el dato dentro',
+  abierto.registros['alumnos:a1']?.record?.nombre === 'Ana',
+  JSON.stringify(abierto.registros['alumnos:a1']?.record));
 
 /* --------------------------------------------------------------- FIN ---- */
 

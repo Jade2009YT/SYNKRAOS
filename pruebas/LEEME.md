@@ -30,7 +30,7 @@ está en la pestaña **Actions** del repositorio.
 | `cuentas.mjs` | Que el personal llegue a todas las tablets: altas, bajas y la contraseña estrenada. Y que el canal de un negocio no pueda borrar cuentas de otro | ~8 s |
 | `synkrasync.mjs` | Que el CRM, las facturas y la agenda de Synkra viajen entre TUS aparatos — y que no acaben en el servidor del local de un cliente, que es lo que de verdad se vigila | ~7 s |
 | `soporte.mjs` | Ayudar a distancia sin colarse: que el permiso del cliente sea de verdad (se prueba el «no» tanto como el «sí»), que no valga para siempre, y que el parte de estado no lleve ni un dato del negocio | ~15 s |
-| `recolector.mjs` | Que la copia de Supabase al NAS llegue **entera**: se le plantan 4.500 cambios contra el tope de 2.000 por llamada y se exige que estén los 4.500. Y que el sobre que guarda el NAS se pueda abrir después con las dos mitades de llave | ~6 s |
+| `recolector.mjs` | Que la copia de Supabase al NAS llegue **entera**: se le plantan 4.500 cambios contra el tope de 2.000 por llamada y se exige que estén los 4.500. El sobre se abre después con las dos mitades de llave. Y el modo carpeta (para un NAS de gama J que no ejecuta Node): que escriba el árbol donde restaurar lo busca y que sin el marcador del NAS montado pare en vez de escribir a ciegas | ~8 s |
 | `propietario.mjs` | Que la versión que se entrega pueda llevar TU contraseña de dueño y no la del repositorio: empaqueta con un `propietario.json` propio y exige que la cuenta de por defecto —y su huella— desaparezcan del paquete | ~8 s |
 | `servidor.mjs` | El servidor de respaldos en las condiciones del contenedor | ~5 s |
 

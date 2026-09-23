@@ -106,6 +106,42 @@ problema está en Supabase, no en el NAS.
 
 ### 3. La copia de verdad
 
+Hay dos caminos según lo que tu NAS pueda hacer. **Elige uno.**
+
+#### Camino A · El NAS es una carpeta (para el Synology DS115j y demás gama J)
+
+Un **DS115j** —y en general la gama J de Synology— no lleva Docker, tiene poca
+RAM y se queda en DSM 6, sin el Node.js moderno que este código necesita. **No
+puede ejecutar el servidor de SynkraOS, y no pasa nada:** no le hace falta. El
+recolector corre en tu Mac y **escribe los archivos cifrados directamente en
+una carpeta compartida del NAS**, montada por red. El NAS solo guarda; no
+ejecuta nada.
+
+1. En el NAS, crea una **carpeta compartida** (p. ej. `synkra`) y deja que solo
+   tu usuario entre. En DSM: *Panel de control → Carpeta compartida → Crear*.
+2. **Móntala en el Mac** (Finder → Ir → Conectar al servidor →
+   `smb://IP-DEL-NAS/synkra`). Queda en algo como `/Volumes/synkra`.
+3. Crea **una vez** el marcador dentro de esa carpeta, que confirma que el NAS
+   está montado de verdad (si un día el montaje se cae, la carpeta local queda
+   vacía sin él y el recolector para en vez de escribir en el sitio equivocado):
+   ```bash
+   touch /Volumes/synkra/.synkra-nas
+   ```
+4. Y a copiar:
+   ```bash
+   SUPABASE_URL=https://TU-REF.supabase.co \
+   SUPABASE_ANON=eyJhbGci... \
+   RESPALDO_DIR=/Volumes/synkra \
+   RESPALDO_CLAVE=la-mitad-de-synkra \
+   ORIGEN=recolector-casa \
+   node recolector.mjs
+   ```
+
+#### Camino B · El NAS ejecuta el receptor (mini-PC, NAS con Docker…)
+
+Si tu NAS sí puede correr Node o Docker, arranca `synkra-server.mjs` como
+receptor ([NAS-PASO-A-PASO.md](NAS-PASO-A-PASO.md)) y apunta el recolector a él:
+
 ```bash
 SUPABASE_URL=https://TU-REF.supabase.co \
 SUPABASE_ANON=eyJhbGci... \
@@ -115,26 +151,34 @@ ORIGEN=recolector-casa \
 node recolector.mjs
 ```
 
+#### Las variables
+
 | Variable | Qué es |
 |---|---|
 | `SUPABASE_URL` | `https://TU-REF.supabase.co` |
 | `SUPABASE_ANON` | La clave `anon public` de Project Settings → API |
-| `RESPALDO_URL` | La dirección de tu Synology **por la VPN**, sin abrir puertos |
-| `RESPALDO_CLAVE` | La mitad de Synkra. La misma que tiene el NAS en su `.env` |
+| `RESPALDO_DIR` | **Camino A:** la carpeta del NAS montada en el Mac |
+| `RESPALDO_URL` | **Camino B:** la dirección del receptor **por la VPN**, sin abrir puertos |
+| `RESPALDO_CLAVE` | La mitad de Synkra, con la que se cifra y se firma. Guárdala tú |
 | `ORIGEN` | Un nombre para saber de dónde vino la copia. Opcional |
 | `NEGOCIOS` | Ruta de la lista. Por defecto `./negocios.json` |
+| `RESPALDO_GUARDAR_DIAS` | Días de histórico. Vacío o 0 = guardarlo todo |
 
-El NAS tiene que estar arrancado como receptor, con esa misma
-`RESPALDO_CLAVE`. Eso es el paso que ya cuenta
-[NAS-PASO-A-PASO.md](NAS-PASO-A-PASO.md), y no cambia.
+Si pones las dos (`RESPALDO_DIR` y `RESPALDO_URL`), gana la carpeta.
 
 ### 4. Una vez al día, solo
 
-En tu Mac, `crontab -e`:
+En tu Mac, `crontab -e`. Con las claves en un `.env` junto al programa (más
+limpio que meterlas en la línea del cron, que se ve con `crontab -l`):
 
 ```
-0 3 * * *  cd /ruta/a/SYNKRAOS/servidor && /usr/local/bin/node recolector.mjs >> ~/synkra-copias.log 2>&1
+0 3 * * *  cd /ruta/a/SYNKRAOS/servidor && set -a && . ./.env && set +a && /usr/local/bin/node recolector.mjs >> ~/synkra-copias.log 2>&1
 ```
+
+Con el NAS montado por carpeta (camino A), el Mac tiene que tener el montaje
+puesto a esa hora. Si no está, el marcador `.synkra-nas` no aparece y el
+recolector para con error en vez de escribir una copia falsa en el disco del
+Mac: mejor un fallo que una copia que no está donde crees.
 
 Sale con código distinto de cero si algún negocio falló **o si alguna copia
 salió incompleta**, así que si algún día quieres que te avise, el cron ya

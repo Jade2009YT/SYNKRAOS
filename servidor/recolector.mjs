@@ -38,19 +38,53 @@
    ========================================================================== */
 
 import { readFileSync, existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { resolve, join } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { porSecciones, cifrar } from './respaldo.mjs';
+import { porSecciones, cifrar, guardarSobreEnCarpeta } from './respaldo.mjs';
 
 /* ------------------------------------------------------ CONFIGURACIÓN --- */
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
 const SUPABASE_ANON = process.env.SUPABASE_ANON || '';
-const RESPALDO_URL = (process.env.RESPALDO_URL || '').replace(/\/+$/, '');
 const RESPALDO_CLAVE = process.env.RESPALDO_CLAVE || '';
 const NEGOCIOS = resolve(process.env.NEGOCIOS || './negocios.json');
 const ORIGEN = process.env.ORIGEN || 'recolector-supabase';
 const PRUEBA = process.argv.includes('--prueba');
+const GUARDAR_DIAS = Number(process.env.RESPALDO_GUARDAR_DIAS) || 0;
+
+/* A dónde van las copias. Dos caminos, y se elige según lo que haya montado:
+ *
+ *   RESPALDO_DIR · una CARPETA (normalmente el NAS montado por red). El
+ *                  recolector escribe los archivos él mismo, y el NAS no
+ *                  ejecuta nada. Es lo que necesita un Synology de gama J
+ *                  —como el DS115j—, que no lleva Docker ni el Node moderno
+ *                  que este código pide.
+ *
+ *   RESPALDO_URL · un servidor `synkra-server.mjs` que RECIBE por HTTP. Para
+ *                  un NAS o mini-PC que sí puede ejecutar Node.
+ *
+ * Si están los dos, gana la carpeta: es el destino más simple y sin piezas
+ * que se puedan caer.
+ */
+const RESPALDO_DIR = process.env.RESPALDO_DIR || '';
+const RESPALDO_URL = (process.env.RESPALDO_URL || '').replace(/\/+$/, '');
+const A_CARPETA = Boolean(RESPALDO_DIR);
+
+/*
+   El marcador que demuestra que el NAS está montado de verdad.
+
+   Un NAS por red se monta en una carpeta del Mac. Si ese montaje se cae —se
+   apaga el NAS, se corta la wifi—, la carpeta sigue EXISTIENDO pero vacía, ya
+   en el disco del Mac. Sin esta comprobación, el recolector escribiría ahí tan
+   contento y diría «copiado»: creerías tener la copia en el NAS y estaría en el
+   portátil. El día que se moje el portátil, no hay nada.
+
+   La defensa: un archivo `.synkra-nas` que tú creas UNA VEZ dentro de la
+   carpeta compartida DEL NAS. Si el montaje está vivo, se ve; si se cayó, la
+   carpeta local vacía no lo tiene y el recolector para en vez de escribir a
+   ciegas en el sitio equivocado.
+*/
+const MARCADOR = '.synkra-nas';
 
 /* Un tope de vueltas para que un error del servidor no deje esto girando
    para siempre. 2.000 × 500 son un millón de cambios: muy por encima de lo
@@ -214,28 +248,51 @@ async function bajarTodo(negocio) {
   return { estado: { seq: desde, registros }, contadorDelNegocio, vueltas };
 }
 
-/* ------------------------------------------------------ MANDAR AL NAS --- */
+/* --------------------------------------------- GUARDAR / MANDAR AL NAS -- */
+
+/** Arma el paquete que se guarda o se manda: los mismos campos en los dos casos. */
+function sobreDeSeccion(negocio, seccion, contenido) {
+  const texto = JSON.stringify(contenido);
+  return {
+    origen: ORIGEN,
+    businessId: negocio.id,
+    seccion,
+    at: new Date().toISOString(),
+    registros: Object.keys(contenido.registros).length,
+    // Las lápidas de los borrados van aparte de los datos vivos: contarlas
+    // como registros engaña a quien mira el NAS para comprobar que la copia
+    // llegó entera. Mismo criterio que el servidor del local.
+    vivos: Object.values(contenido.registros).filter((r) => r.op !== 'delete').length,
+    // La huella va del contenido en claro: cifrar usa un número al azar cada
+    // vez, así que dos sobres del mismo dato salen distintos y no se podría
+    // ver que no ha cambiado nada.
+    huella: createHash('sha256').update(texto).digest('hex'),
+    sobre: cifrar(texto, RESPALDO_CLAVE, negocio.claveCliente || ''),
+  };
+}
 
 async function mandarSeccion(negocio, seccion, contenido) {
+  const paquete = sobreDeSeccion(negocio, seccion, contenido);
+
+  // A una carpeta (el NAS montado por red): lo escribe el recolector con la
+  // misma pieza que usa el receptor, así el árbol en disco es idéntico y
+  // `restaurar.mjs` lo abre igual. El NAS no ejecuta nada.
+  if (A_CARPETA) {
+    // Antes de cada escritura: que el NAS siga montado. Si se cayó a mitad, la
+    // carpeta local vacía no tiene el marcador y paramos aquí en vez de
+    // escribir en el disco del Mac creyendo que va al NAS.
+    if (!existsSync(join(RESPALDO_DIR, MARCADOR))) {
+      throw new Error(`el NAS no parece montado (falta ${MARCADOR} en ${RESPALDO_DIR})`);
+    }
+    guardarSobreEnCarpeta(RESPALDO_DIR, paquete, { guardarDias: GUARDAR_DIAS });
+    return;
+  }
+
+  // O a un servidor que recibe por HTTP.
   const respuesta = await fetch(`${RESPALDO_URL}/respaldo`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-synkra-clave': RESPALDO_CLAVE },
-    body: JSON.stringify({
-      origen: ORIGEN,
-      businessId: negocio.id,
-      seccion,
-      at: new Date().toISOString(),
-      registros: Object.keys(contenido.registros).length,
-      // Las lápidas de los borrados van aparte de los datos vivos: contarlas
-      // como registros engaña a quien mira el NAS para comprobar que la copia
-      // llegó entera. Mismo criterio que el servidor del local.
-      vivos: Object.values(contenido.registros).filter((r) => r.op !== 'delete').length,
-      // La huella va del contenido en claro: cifrar usa un número al azar cada
-      // vez, así que dos sobres del mismo dato salen distintos y el NAS no
-      // podría ver que no ha cambiado nada.
-      huella: createHash('sha256').update(JSON.stringify(contenido)).digest('hex'),
-      sobre: cifrar(JSON.stringify(contenido), RESPALDO_CLAVE, negocio.claveCliente || ''),
-    }),
+    body: JSON.stringify(paquete),
     signal: AbortSignal.timeout(120_000),
   });
   if (!respuesta.ok) throw new Error(`el NAS respondió ${respuesta.status}`);
@@ -246,15 +303,37 @@ async function mandarSeccion(negocio, seccion, contenido) {
 if (!SUPABASE_URL || !SUPABASE_ANON) {
   morir('Faltan SUPABASE_URL y SUPABASE_ANON. Salen de Project Settings → API.');
 }
-if (!PRUEBA && (!RESPALDO_URL || !RESPALDO_CLAVE)) {
-  morir(`Faltan RESPALDO_URL y RESPALDO_CLAVE, que es a dónde va la copia y con qué se cifra.
-     Para ver qué recogería sin mandar nada: node recolector.mjs --prueba`);
+if (!PRUEBA) {
+  if (!RESPALDO_DIR && !RESPALDO_URL) {
+    morir(`No hay a dónde guardar la copia. Pon una de las dos:
+       RESPALDO_DIR · una carpeta (el NAS montado por red). Lo normal para un
+                      Synology que no ejecuta Node, como el DS115j.
+       RESPALDO_URL · un servidor synkra-server.mjs que recibe por HTTP.
+     Para ver qué recogería sin guardar nada: node recolector.mjs --prueba`);
+  }
+  if (!RESPALDO_CLAVE) {
+    morir('Falta RESPALDO_CLAVE, la mitad de Synkra con la que se cifra y se firma la copia.');
+  }
+  if (RESPALDO_DIR && !existsSync(RESPALDO_DIR)) {
+    morir(`RESPALDO_DIR no existe: ${RESPALDO_DIR}
+     ¿Está montado el NAS? Si es una carpeta de red, móntala antes de esto.`);
+  }
+  if (RESPALDO_DIR && !existsSync(join(RESPALDO_DIR, MARCADOR))) {
+    morir(`No encuentro ${MARCADOR} dentro de ${RESPALDO_DIR}.
+     Ese archivo confirma que la carpeta es de verdad el NAS montado y no una
+     carpeta local vacía porque el montaje se cayó. Créalo UNA VEZ, dentro de
+     la carpeta compartida del NAS (no en el Mac):
+         touch "${join(RESPALDO_DIR, MARCADOR)}"
+     Si el NAS está bien montado, ese touch escribe en el NAS. Si esto falla,
+     es que no lo está.`);
+  }
 }
 
 const negocios = cargarNegocios();
+const destino = PRUEBA ? 'PRUEBA, no se guarda nada' : A_CARPETA ? RESPALDO_DIR : RESPALDO_URL;
 
 console.log(`\n  SynkraOS · copia de Supabase al NAS`);
-console.log(gris(`  ${negocios.length} negocio(s) · ${PRUEBA ? 'PRUEBA, no se manda nada' : RESPALDO_URL}\n`));
+console.log(gris(`  ${negocios.length} negocio(s) · ${destino}\n`));
 
 let conError = 0;
 let incompletos = 0;

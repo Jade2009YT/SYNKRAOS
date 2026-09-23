@@ -27,6 +27,8 @@
    ========================================================================== */
 
 import { randomBytes, createCipheriv, createDecipheriv, scryptSync, timingSafeEqual, createHmac } from 'node:crypto';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 
 /**
  * El respaldo no se guarda como un bloque único, sino troceado por secciones,
@@ -145,4 +147,98 @@ export function descifrar(sobre, synkra, cliente = '') {
     descifrador.update(Buffer.from(sobre.datos, 'base64')),
     descifrador.final(),
   ]).toString('utf8');
+}
+
+/* ==========================================================================
+   Guardar un sobre en una carpeta de respaldos.
+
+   Lo usan el receptor del NAS (`synkra-server.mjs`) y el recolector de
+   Supabase (`recolector.mjs`) cuando escribe directamente en una carpeta —el
+   caso de un NAS que no puede ejecutar Node, como un Synology de gama J—. Es
+   una sola implementación a propósito: el formato en disco tiene que ser
+   idéntico venga de donde venga, porque es lo que abre `restaurar.mjs`. Si
+   hubiera dos copias y se separaran, unas copias no se podrían restaurar y no
+   se sabría hasta el día del incendio.
+
+   El árbol que deja:
+
+     <base>/respaldos/<origen>/<negocio>/<seccion>.json         ← la última
+     <base>/respaldos/<origen>/<negocio>/historico/<seccion>/<sello>.json
+   ========================================================================== */
+
+const limpioNombre = (texto) => String(texto).replace(/[^\w.-]/g, '_');
+
+/** Huella de la última copia fechada de una sección, para no repetirla. */
+export function ultimaHuella(carpeta) {
+  try {
+    const copias = readdirSync(carpeta).filter((f) => f.endsWith('.json')).sort();
+    if (!copias.length) return null;
+    const ultima = JSON.parse(readFileSync(join(carpeta, copias[copias.length - 1]), 'utf8'));
+    return ultima.huella || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/** Tira las copias fechadas más viejas que `guardarDias`. 0 = guardarlas todas. */
+export function limpiarHistorico(carpeta, guardarDias = 0) {
+  if (!guardarDias) return;
+  const corte = Date.now() - guardarDias * 86_400_000;
+  try {
+    for (const nombre of readdirSync(carpeta)) {
+      if (!nombre.endsWith('.json')) continue;
+      // El nombre es la fecha ISO con los dos puntos y el punto cambiados por guiones.
+      const iso = nombre.replace(/\.json$/, '').replace(/-(\d{2})-(\d{2})-(\d{3})Z$/, ':$1:$2.$3Z');
+      const cuando = Date.parse(iso);
+      if (Number.isFinite(cuando) && cuando < corte) unlinkSync(join(carpeta, nombre));
+    }
+  } catch (error) {
+    console.error(`[respaldo] no se pudo limpiar el histórico: ${error.message}`);
+  }
+}
+
+/**
+ * Escribe un sobre en el árbol de respaldos: la última copia de la sección y,
+ * si el contenido cambió respecto a la anterior, una copia fechada más.
+ *
+ * `cuerpo` es lo que se guarda tal cual en el archivo:
+ *   { at, businessId, origen, seccion, registros, vivos, huella, sobre }
+ *
+ * Escritura atómica (a un `.tmp` y luego renombrar): un corte de luz a mitad
+ * no deja un archivo de respaldo a medias, que sería peor que no tenerlo.
+ *
+ * Devuelve `{ fechada }`: si guardó una copia nueva en el histórico o si la
+ * descartó por ser idéntica a la última (en vacaciones, un colegio no cambia).
+ */
+export function guardarSobreEnCarpeta(baseDir, cuerpo, { guardarDias = 0 } = {}) {
+  // Un sobre sin `at` dejaría la copia fechada como `undefined.json`: siempre
+  // la misma, pisándose, y sin poder podarse (Date.parse('undefined') es NaN).
+  // Antes que eso, se le pone la hora de ahora.
+  if (!cuerpo.at) cuerpo = { ...cuerpo, at: new Date().toISOString() };
+
+  const carpeta = join(baseDir, 'respaldos', limpioNombre(cuerpo.origen), limpioNombre(cuerpo.businessId));
+  mkdirSync(carpeta, { recursive: true });
+
+  const texto = JSON.stringify(cuerpo, null, 2);
+  const seccion = limpioNombre(cuerpo.seccion || 'todo');
+
+  // La última siempre en el mismo sitio: es lo que se lee para restaurar sin
+  // tener que buscar cuál es la más nueva.
+  const destino = join(carpeta, `${seccion}.json`);
+  writeFileSync(`${destino}.tmp`, texto, 'utf8');
+  renameSync(`${destino}.tmp`, destino);
+
+  // Y una copia fechada que no se pisa nunca, salvo que sea idéntica a la
+  // última: guardar cada día la misma copia no protege de nada y llena disco.
+  const historia = join(carpeta, 'historico', seccion);
+  mkdirSync(historia, { recursive: true });
+  if (cuerpo.huella && ultimaHuella(historia) === cuerpo.huella) {
+    return { fechada: false };
+  }
+  const sello = String(cuerpo.at).replace(/[:.]/g, '-');
+  const copia = join(historia, `${sello}.json`);
+  writeFileSync(`${copia}.tmp`, texto, 'utf8');
+  renameSync(`${copia}.tmp`, copia);
+  limpiarHistorico(historia, guardarDias);
+  return { fechada: true };
 }

@@ -22,14 +22,14 @@
    ========================================================================== */
 
 import { createServer } from 'node:http';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync, unlinkSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 // El sobre de respaldo (troceo por secciones, cifrado y firma) vive aparte:
 // lo comparten este servidor, el recolector de Supabase y `restaurar.mjs`.
 // Por qué no está copiado en cada uno, en `respaldo.mjs`.
-import { porSecciones, cifrar, sobreAutentico } from './respaldo.mjs';
+import { porSecciones, cifrar, sobreAutentico, guardarSobreEnCarpeta } from './respaldo.mjs';
 
 const PUERTO = Number(process.env.PUERTO) || 8787;
 const DATOS = resolve(process.env.DATOS || './datos');
@@ -158,37 +158,12 @@ function claveValida(recibida) {
  *
  * Por defecto no se borra nada: el disco de un NAS es barato y el respaldo que
  * hace falta es siempre el que ya no está.
+ *
+ * El guardado en carpeta (última + histórico + descartar duplicados) vive en
+ * `respaldo.mjs`, compartido con el recolector, para que el árbol en disco sea
+ * idéntico venga de donde venga.
  */
 const GUARDAR_DIAS = Number(process.env.RESPALDO_GUARDAR_DIAS) || 0;
-
-/** Huella de la última copia guardada de una sección, para no repetirla. */
-function ultimaHuella(carpeta) {
-  try {
-    const copias = readdirSync(carpeta).filter((f) => f.endsWith('.json')).sort();
-    if (!copias.length) return null;
-    const ultima = JSON.parse(readFileSync(join(carpeta, copias[copias.length - 1]), 'utf8'));
-    return ultima.huella || null;
-  } catch (_) {
-    return null;
-  }
-}
-
-/** Tira las copias fechadas más viejas que RESPALDO_GUARDAR_DIAS. */
-function limpiarHistorico(carpeta) {
-  if (!GUARDAR_DIAS) return;
-  const corte = Date.now() - GUARDAR_DIAS * 86_400_000;
-  try {
-    for (const nombre of readdirSync(carpeta)) {
-      if (!nombre.endsWith('.json')) continue;
-      // El nombre es la fecha ISO con los dos puntos cambiados por guiones.
-      const iso = nombre.replace(/\.json$/, '').replace(/-(\d{2})-(\d{2})-(\d{3})Z$/, ':$1:$2.$3Z');
-      const cuando = Date.parse(iso);
-      if (Number.isFinite(cuando) && cuando < corte) unlinkSync(join(carpeta, nombre));
-    }
-  } catch (error) {
-    console.error(`[respaldo] no se pudo limpiar el histórico: ${error.message}`);
-  }
-}
 
 async function enviarRespaldo() {
   if (!RESPALDO_URL || !RESPALDO_CLAVE) return;
@@ -469,49 +444,21 @@ const servidor = createServer(async (req, res) => {
     }
 
     try {
-      // Una carpeta por negocio y un archivo por sección: restaurar «los
-      // vehículos del taller» no obliga a abrir el resto de sus datos.
-      const limpio = (texto) => String(texto).replace(/[^\w.-]/g, '_');
-      const carpeta = join(DATOS, 'respaldos', limpio(origen), limpio(businessId));
-      mkdirSync(carpeta, { recursive: true });
-
-      const cuerpo = JSON.stringify({ at, businessId, origen, seccion, registros, vivos, huella, sobre }, null, 2);
-
-      // El último respaldo siempre en el mismo sitio: es lo que se lee para
-      // restaurar y no hay que buscar cuál es el más nuevo.
-      const destino = join(carpeta, `${limpio(seccion)}.json`);
-      writeFileSync(`${destino}.tmp`, cuerpo, 'utf8');
-      renameSync(`${destino}.tmp`, destino);
-
-      /*
-         Y además una copia fechada que no se pisa nunca.
-
-         Hasta ahora cada respaldo sobreescribía el anterior: solo existía el
-         último. Eso deja sin defensa justo el caso que más miedo da, que no es
-         perder el aparato (para eso basta el último) sino que alguien borre
-         doscientos alumnos y nadie lo note hasta la semana siguiente. Para
-         entonces el respaldo bueno ya estaba pisado.
-
-         Un NAS de 16 TB aguanta el histórico completo sin notarlo: un colegio
-         de 500 alumnos son unos 38 MB por copia, así que cinco años de copias
-         diarias son 69 GB, el 0,4 % del disco. Si aun así hiciera falta
-         recortar, RESPALDO_GUARDAR_DIAS pone un tope en días.
-      */
-      const historia = join(carpeta, 'historico', limpio(seccion));
-      mkdirSync(historia, { recursive: true });
-
-      // Guardar cada día una copia idéntica no protege de nada y llena el
-      // disco: en vacaciones los datos de un colegio no cambian. Si la huella
-      // repite la de la última copia, no se guarda otra.
-      const ultima = ultimaHuella(historia);
-      if (huella && ultima === huella) {
+      // Una carpeta por negocio y un archivo por sección, con su copia fechada
+      // aparte. El guardado (última + histórico + descartar duplicados) es la
+      // misma pieza que usa el recolector, para que el árbol en disco sea
+      // idéntico y `restaurar.mjs` lo abra igual venga de donde venga. Por qué
+      // el histórico y no solo la última: el caso que más miedo da no es perder
+      // el aparato —para eso basta la última—, sino que alguien borre
+      // doscientos alumnos y nadie lo note hasta la semana que viene, cuando el
+      // respaldo bueno ya estaría pisado.
+      const { fechada } = guardarSobreEnCarpeta(
+        DATOS,
+        { at, businessId, origen, seccion, registros, vivos, huella, sobre },
+        { guardarDias: GUARDAR_DIAS }
+      );
+      if (!fechada) {
         console.log(`[respaldo] ${origen}/${businessId}/${seccion} · sin cambios desde la última copia`);
-      } else {
-        const sello = String(at).replace(/[:.]/g, '-');
-        const copia = join(historia, `${sello}.json`);
-        writeFileSync(`${copia}.tmp`, cuerpo, 'utf8');
-        renameSync(`${copia}.tmp`, copia);
-        limpiarHistorico(historia);
       }
 
       const tam = Math.round(Buffer.from(sobre.datos, 'base64').length / 1024);
